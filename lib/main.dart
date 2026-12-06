@@ -53,6 +53,7 @@ class _HomePageState extends State<HomePage> {
   bool connectionBusy = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
+  String searchQuery = '';
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
 
   @override
@@ -184,6 +185,66 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // تشخیص کشور از برچسب کانفیگ، دامنه و متادیتای VMess؛ کانفیگ مبهم وارد نمی‌شود.
+  String? _allowedCountry(String link) {
+    final parts = <String>[link];
+    final uri = Uri.tryParse(link);
+    if (uri != null) {
+      parts.add(uri.host);
+      if (uri.fragment.isNotEmpty) {
+        try { parts.add(Uri.decodeComponent(uri.fragment)); } catch (_) { parts.add(uri.fragment); }
+      }
+      if (uri.userInfo.isNotEmpty) parts.add(uri.userInfo);
+    }
+    if (link.toLowerCase().startsWith('vmess://')) {
+      try {
+        final raw = link.substring(8).split('#').first;
+        final decoded = utf8.decode(base64.decode(base64.normalize(raw)), allowMalformed: true);
+        parts.add(decoded);
+        final data = jsonDecode(decoded);
+        if (data is Map) {
+          for (final key in ['ps', 'add', 'host', 'sni', 'remark']) {
+            if (data[key] != null) parts.add(data[key].toString());
+          }
+        }
+      } catch (_) {}
+    }
+    final value = parts.join(' ').toLowerCase();
+    const patterns = <String, List<String>>{
+      'آمریکا': ['🇺🇸','usa','us-','us_','united states','america','امریکا','آمریکا','.us'],
+      'کانادا': ['🇨🇦','canada','ca-','ca_','کانادا','.ca'],
+      'آلمان': ['🇩🇪','germany','de-','de_','deutschland','آلمان','.de'],
+      'سوئد': ['🇸🇪','sweden','se-','se_','sverige','سوئد','.se'],
+      'انگلیس': ['🇬🇧','🇬🇧','uk-','uk_','gb-','gb_','united kingdom','england','britain','انگلیس','بریتانیا','.uk'],
+    };
+    for (final entry in patterns.entries) {
+      if (entry.value.any(value.contains)) return entry.key;
+    }
+    return null;
+  }
+
+  Future<void> importFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final raw = data?.text ?? '';
+    final parsed = raw.split(RegExp(r'\\r?\\n'))
+      .map((e) => e.trim())
+      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e))
+      .toSet().toList();
+    if (parsed.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ معتبری در حافظه کپی پیدا نشد')));
+      return;
+    }
+    const group = 'کانفیگ‌های واردشده';
+    setState(() {
+      personalGroups.putIfAbsent(group, () => []);
+      for (final link in parsed) {
+        if (!personalGroups[group]!.contains(link)) personalGroups[group]!.add(link);
+      }
+    });
+    await _savePersonalConfigs();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ وارد شد')));
+  }
+
   Future<void> refreshFeeds() async {
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
     final grouped = <String, List<String>>{};
@@ -213,9 +274,7 @@ class _HomePageState extends State<HomePage> {
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
           if (RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) {
-            sourceNodes.add(item);
-            // منبع دوم: حداکثر ۱۰۰ کانفیگ معتبر و یکتا وارد برنامه شود.
-            if (feed['url'] == feeds[1]['url'] && sourceNodes.length >= 100) break;
+            if (_allowedCountry(item) != null) sourceNodes.add(item);
           }
         }
         grouped[feed['name']!] = sourceNodes.toList();
@@ -247,8 +306,8 @@ class _HomePageState extends State<HomePage> {
     final all = <String>{...groups.values.expand((e) => e)};
     if (all.isEmpty) return;
     setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
-    // تست هر گروه به‌صورت مستقل؛ دو تست هم‌زمان برای جلوگیری از تداخل موتور native.
-    const batchSize = 2;
+    // تست موازی با دسته‌های بزرگ‌تر و مهلت کوتاه‌تر؛ کاهش زمان انتظار در فهرست‌های حجیم.
+    const batchSize = 6;
     for (final groupEntry in groups.entries) {
       final items = groupEntry.value.toSet().toList();
       for (var start = 0; start < items.length; start += batchSize) {
@@ -256,7 +315,7 @@ class _HomePageState extends State<HomePage> {
       final results = await Future.wait(batch.map((link) async {
         try {
           final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 8));
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 5));
           return MapEntry(link, delay > 0 ? delay : -1);
         } catch (_) { return MapEntry(link, -1); }
       }));
@@ -274,7 +333,8 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · همه منابع بررسی شدند'; });
   }
   List<String> sortedVisible(List<String> list) {
-    final result = list.where((e) => !hiddenNodes.contains(e)).toList();
+    final q = searchQuery.trim().toLowerCase();
+    final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
     result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
     return result;
   }
@@ -291,6 +351,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900)),
       actions: [
+        IconButton(tooltip: 'وارد کردن کانفیگ از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
         IconButton(tooltip: 'آزمایش همه سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
         IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
         const SizedBox(width: 6),
@@ -315,11 +376,16 @@ class _HomePageState extends State<HomePage> {
       Row(children: [Expanded(child: _summaryTile('کل سرورها', '$totalNodes', Icons.dns_rounded)), const SizedBox(width: 9), Expanded(child: _summaryTile('سالم', '${delays.length}', Icons.check_circle_outline, tint: const Color(0xFF48D597))), const SizedBox(width: 9), Expanded(child: _summaryTile('پنهان', '${hiddenNodes.length}', Icons.visibility_off_outlined, tint: const Color(0xFFFFB45C)))]),
       const SizedBox(height: 20),
       Row(children: [const Expanded(child: Text('گروه‌های سرور', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))), TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه'))]),
+      TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا نام کانفیگ', filled: true, fillColor: const Color(0xFF102536), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none), contentPadding: const EdgeInsets.symmetric(vertical: 12))),
+      const SizedBox(height: 10),
       if (loading) const LinearProgressIndicator(minHeight: 2),
       for (final feed in feeds) _sourceCard(title: feed['name']!, icon: Icons.cloud_download_rounded, nodes: nodesByFeed[feed['name']!] ?? const <String>[], color: const Color(0xFF45BCEB)),
       for (final entry in personalGroups.entries) _sourceCard(title: entry.key, icon: Icons.folder_special_rounded, nodes: entry.value, color: const Color(0xFF48D597), personal: true),
       const SizedBox(height: 10),
       OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_circle_outline_rounded), label: const Text('افزودن کانفیگ شخصی یا گروه جدید'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
+      const SizedBox(height: 20),
+      const Center(child: Text('طراحی شده توسط : کافی نت کلیک (نکا)', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w600))),
+      const SizedBox(height: 12),
     ])),
     bottomNavigationBar: SafeArea(top: false, child: Container(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
