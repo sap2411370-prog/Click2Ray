@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -38,14 +39,13 @@ class _HomePageState extends State<HomePage> {
     {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
     {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
   ];
-  List<String> nodes = [];
+  Map<String, List<String>> nodesByFeed = {};
   bool loading = false;
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
-  String? selected;
 
   Future<void> refreshFeeds() async {
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
-    final found = <String>{};
+    final grouped = <String, List<String>>{};
     final errors = <String>[];
     for (final feed in feeds) {
       try {
@@ -68,28 +68,30 @@ class _HomePageState extends State<HomePage> {
             continue;
           }
         }
-        var sourceCount = 0;
+        final sourceNodes = <String>{};
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
           if (RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) {
-            found.add(item);
-            sourceCount++;
+            sourceNodes.add(item);
           }
         }
-        if (sourceCount == 0) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
+        grouped[feed['name']!] = sourceNodes.toList();
+        if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
       } catch (e) {
         errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
       }
     }
     if (!mounted) return;
     setState(() {
-      nodes = found.toList();
-      selected ??= nodes.isEmpty ? null : nodes.first;
+      nodesByFeed = grouped;
       loading = false;
-      info = nodes.isEmpty ? 'هیچ کانفیگی دریافت نشد' : '${nodes.length} کانفیگ یکتا دریافت شد';
+      final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
+      info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
   }
+
+  int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length);
 
   String label(String uri, int index) {
     final u = Uri.tryParse(uri);
@@ -127,15 +129,47 @@ class _HomePageState extends State<HomePage> {
       ]))),
       const SizedBox(height: 14),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('سرورها · ${nodes.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Text('سرورها · $totalNodes', style: const TextStyle(fontWeight: FontWeight.bold)),
         const SizedBox(height: 8),
-        if (nodes.isEmpty) const Text('هنوز سروری دریافت نشده')
-        else DropdownButtonFormField<String>(
-          value: selected,
-          isExpanded: true,
-          items: [for (var i = 0; i < nodes.length; i++) DropdownMenuItem(value: nodes[i], child: Text(label(nodes[i], i), overflow: TextOverflow.ellipsis))],
-          onChanged: (v) => setState(() => selected = v),
-        ),
+        if (nodesByFeed.isEmpty) const Text('هنوز سروری دریافت نشده')
+        else for (final feed in feeds)
+          Builder(builder: (context) {
+            final name = feed['name']!;
+            final list = nodesByFeed[name] ?? const <String>[];
+            return ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: const EdgeInsets.only(bottom: 8),
+              leading: const Icon(Icons.dns_rounded, color: Color(0xFF40BDEB)),
+              title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('${list.length} کانفیگ'),
+              children: [
+                if (list.isEmpty)
+                  const ListTile(dense: true, title: Text('از این منبع کانفیگی دریافت نشد'))
+                else
+                  for (var i = 0; i < list.length; i++)
+                    ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.only(right: 12, left: 4),
+                      leading: CircleAvatar(
+                        radius: 14,
+                        child: Text('${i + 1}', style: const TextStyle(fontSize: 11)),
+                      ),
+                      title: Text(label(list[i], i), maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(list[i].split('://').first.toUpperCase()),
+                      trailing: IconButton(
+                        tooltip: 'کپی کانفیگ',
+                        icon: const Icon(Icons.copy_rounded, size: 18),
+                        onPressed: () {
+                          Clipboard.setData(ClipboardData(text: list[i]));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1)),
+                          );
+                        },
+                      ),
+                    ),
+              ],
+            );
+          }),
       ]))),
       const SizedBox(height: 18),
       const Text('توجه: این بیلد اولیه فقط دریافت اشتراک و نمایش کانفیگ‌ها را انجام می‌دهد. اتصال VPN و موتور sing-box هنوز به برنامه متصل نشده‌اند.',
