@@ -224,28 +224,31 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> testAllConfigs() async {
     if (testing || !engineReady) return;
-    final all = <String>{};
-    for (final list in nodesByFeed.values) { all.addAll(list); }
-    for (final list in personalGroups.values) { all.addAll(list); }
+    final all = <String>{...nodesByFeed.values.expand((e) => e), ...personalGroups.values.expand((e) => e)};
     if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'در حال آزمایش سرورها…'; });
-    for (final link in all) {
-      try {
-        final parser = V2ray.parseFromURL(link);
-        final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration())
-          .timeout(const Duration(seconds: 18));
-        if (delay > 0) { delays[link] = delay; hiddenNodes.remove(link); }
-        else { delays.remove(link); hiddenNodes.add(link); }
-      } catch (_) { delays.remove(link); hiddenNodes.add(link); }
-      if (mounted) setState(() => testedCount++);
+    setState(() { testing = true; testedCount = 0; info = 'آزمایش سریع سرورها…'; });
+    final items = all.toList();
+    const batchSize = 4;
+    for (var start = 0; start < items.length; start += batchSize) {
+      final batch = items.skip(start).take(batchSize).toList();
+      final results = await Future.wait(batch.map((link) async {
+        try {
+          final parser = V2ray.parseFromURL(link);
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 8));
+          return MapEntry(link, delay > 0 ? delay : -1);
+        } catch (_) { return MapEntry(link, -1); }
+      }));
+      if (!mounted) return;
+      setState(() {
+        for (final result in results) {
+          if (result.value > 0) { delays[result.key] = result.value; hiddenNodes.remove(result.key); }
+          else { delays.remove(result.key); hiddenNodes.add(result.key); }
+        }
+        testedCount += batch.length;
+      });
     }
-    if (mounted) setState(() {
-      testing = false;
-      final good = delays.length;
-      info = '$good سرور سالم از ${all.length} سرور؛ مرتب‌شده بر اساس پینگ';
-    });
+    if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · مرتب‌شده بر اساس پینگ'; });
   }
-
   List<String> sortedVisible(List<String> list) {
     final result = list.where((e) => !hiddenNodes.contains(e)).toList();
     result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
@@ -262,124 +265,83 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w800))),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
-      const SizedBox(height: 24),
-      Center(child: Container(width: 112, height: 112,
-        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFF22BCEB), Color(0xFF145CC0)])),
-        child: const Icon(Icons.shield_rounded, size: 58, color: Colors.white))),
-      const SizedBox(height: 18),
-      const Center(child: Text('Click2Ray', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
-      const SizedBox(height: 8),
-      Center(child: Text(info, textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withOpacity(.68)))),
-      const SizedBox(height: 24),
-      SizedBox(height: 54, child: FilledButton.icon(
-        onPressed: loading ? null : refreshFeeds,
-        icon: loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync),
-        label: Text(loading ? 'در حال دریافت…' : 'به‌روزرسانی اشتراک‌ها'))),
-      const SizedBox(height: 18),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('منابع پیش‌فرض', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 10),
-        for (final feed in feeds) ListTile(dense: true, contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.rss_feed, color: Color(0xFF40BDEB)),
-          title: Text(feed['name']!),
-          subtitle: Text(feed['url']!, maxLines: 2, overflow: TextOverflow.ellipsis)),
-      ]))),
-      const SizedBox(height: 14),
-      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text('سرورها · $totalNodes', style: const TextStyle(fontWeight: FontWeight.bold)),
-        Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed), label: Text(testing ? 'تست $testedCount از $totalNodes' : 'تست مجدد همه'))),
-        if (testing) const LinearProgressIndicator(),
-        const SizedBox(height: 8),
-        if (nodesByFeed.isEmpty) const Text('هنوز سروری دریافت نشده')
-        else for (final feed in feeds)
-          Builder(builder: (context) {
-            final name = feed['name']!;
-            final list = sortedVisible(nodesByFeed[name] ?? const <String>[]);
-            return ExpansionTile(
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: const EdgeInsets.only(bottom: 8),
-              leading: const Icon(Icons.dns_rounded, color: Color(0xFF40BDEB)),
-              title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text('${list.length} کانفیگ'),
-              children: [
-                if (list.isEmpty)
-                  const ListTile(dense: true, title: Text('از این منبع کانفیگی دریافت نشد'))
-                else
-                  for (var i = 0; i < list.length; i++)
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.only(right: 12, left: 4),
-                      onTap: () => setState(() => selectedConfig = list[i]),
-                      leading: Icon(selectedConfig == list[i] ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: selectedConfig == list[i] ? Colors.lightBlueAccent : null),
-                      title: Text(label(list[i], i), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text('${list[i].split('://').first.toUpperCase()} · ${delays[list[i]] == null ? 'تست نشده' : '${delays[list[i]]} ms'}'),
-                      trailing: IconButton(
-                        tooltip: 'کپی کانفیگ',
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: list[i]));
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1)),
-                          );
-                        },
-                      ),
-                    ),
-              ],
-            );
-          }),
-      ]))),
-      for (final entry in personalGroups.entries)
-        Card(child: ExpansionTile(
-          leading: const Icon(Icons.folder_special, color: Colors.greenAccent),
-          title: Text(entry.key),
-          subtitle: Text('${sortedVisible(entry.value).length} سرور سالم · ${entry.value.where((e) => hiddenNodes.contains(e)).length} مخفی'),
-          children: [
-            for (final link in sortedVisible(entry.value))
-              ListTile(
-                leading: const Icon(Icons.dns),
-                title: Text(label(link, entry.value.indexOf(link)), maxLines: 1, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${delays[link] ?? '—'} ms'),
-                trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () => Clipboard.setData(ClipboardData(text: link))),
-                onTap: () => setState(() => selectedConfig = link),
-              ),
-            for (final link in entry.value.where((e) => hiddenNodes.contains(e)))
-              ListTile(title: Text(label(link, 0)), subtitle: const Text('مخفی؛ تست ناموفق'), trailing: TextButton(onPressed: () async { try { final p=V2ray.parseFromURL(link); final d=await v2ray.getServerDelay(config:p.getFullConfiguration()); setState(() { if(d>0){delays[link]=d;hiddenNodes.remove(link);} }); } catch (_) {} }, child: const Text('تست مجدد'))),
-          ],
-        )),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add), label: const Text('افزودن کانفیگ تکی یا گروهی')),
-      const SizedBox(height: 18),
-      Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text(connectionInfo, textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: engineReady ? toggleConnection : null,
-              icon: Icon(connected ? Icons.stop_circle_outlined : Icons.power_settings_new),
-              label: Text(connected ? 'قطع اتصال VPN' : 'اتصال به کانفیگ انتخاب‌شده'),
-              style: FilledButton.styleFrom(
-                backgroundColor: connected ? Colors.red.shade700 : null,
-                minimumSize: const Size.fromHeight(52),
-              ),
-            ),
-            if (selectedConfig != null)
-              const Padding(
-                padding: EdgeInsets.only(top: 8),
-                child: Text('یک کانفیگ انتخاب شده است', textAlign: TextAlign.center,
-                  style: TextStyle(color: Colors.lightBlueAccent, fontSize: 12)),
-              ),
+    appBar: AppBar(title: const Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900)),
+      actions: [
+        IconButton(tooltip: 'آزمایش همه سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
+        IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
+        const SizedBox(width: 6),
+      ]),
+    body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
+      Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF123D5A), Color(0xFF0B2438), Color(0xFF102C45)]),
+        border: Border.all(color: Color(0xFF2C9BC8))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(width: 48, height: 48, decoration: BoxDecoration(color: Color(0xFF1BA6D8).withOpacity(.18), borderRadius: BorderRadius.circular(16)), child: const Icon(Icons.shield_rounded, color: Color(0xFF54C9F4), size: 29)),
+            const SizedBox(width: 12),
+            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('اتصال امن و سریع', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), SizedBox(height: 3), Text('مدیریت سرورها و اشتراک‌ها', style: TextStyle(color: Colors.white70, fontSize: 12))])),
+            if (connected) const Icon(Icons.check_circle_rounded, color: Color(0xFF48D597), size: 26),
           ]),
-        ),
-      ),
-      const SizedBox(height: 18),
-      const Text('موتور اتصال Xray/V2Ray برای پروتکل‌های پشتیبانی‌شده فعال شده است. پشتیبانی هر نوع کانفیگ به پروتکل و قابلیت‌های هسته وابسته است.',
-        textAlign: TextAlign.center, style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
-      const SizedBox(height: 12),
-      Text('نسخه 1.0.0 · Android 7+', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withOpacity(.4), fontSize: 12)),
+          const SizedBox(height: 16),
+          Text(info, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          if (testing) ...[const SizedBox(height: 10), ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 6)), const SizedBox(height: 5), Text('تست $testedCount از $totalNodes', style: const TextStyle(fontSize: 11, color: Colors.white60))],
+        ])),
+      const SizedBox(height: 14),
+      Row(children: [Expanded(child: _summaryTile('کل سرورها', '$totalNodes', Icons.dns_rounded)), const SizedBox(width: 9), Expanded(child: _summaryTile('سالم', '${delays.length}', Icons.check_circle_outline, tint: const Color(0xFF48D597))), const SizedBox(width: 9), Expanded(child: _summaryTile('پنهان', '${hiddenNodes.length}', Icons.visibility_off_outlined, tint: const Color(0xFFFFB45C)))]),
+      const SizedBox(height: 20),
+      Row(children: [const Expanded(child: Text('گروه‌های سرور', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))), TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه'))]),
+      if (loading) const LinearProgressIndicator(minHeight: 2),
+      for (final feed in feeds) _sourceCard(title: feed['name']!, icon: Icons.cloud_download_rounded, nodes: nodesByFeed[feed['name']!] ?? const <String>[], color: const Color(0xFF45BCEB)),
+      for (final entry in personalGroups.entries) _sourceCard(title: entry.key, icon: Icons.folder_special_rounded, nodes: entry.value, color: const Color(0xFF48D597), personal: true),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_circle_outline_rounded), label: const Text('افزودن کانفیگ شخصی یا گروه جدید'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
     ])),
+    bottomNavigationBar: SafeArea(top: false, child: Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(color: const Color(0xFF0B1D2B), border: Border(top: BorderSide(color: Colors.white10)), boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 18, offset: Offset(0, -5))]),
+      child: Row(children: [
+        Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(connected ? 'اتصال برقرار است' : 'سرور انتخاب‌شده', style: TextStyle(fontSize: 12, color: connected ? const Color(0xFF48D597) : Colors.white70, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 3),
+          Text(selectedConfig == null ? 'ابتدا یک سرور انتخاب کنید' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+        ])),
+        const SizedBox(width: 12),
+        SizedBox(height: 52, child: FilledButton.icon(onPressed: engineReady ? toggleConnection : null, icon: Icon(connected ? Icons.stop_rounded : Icons.power_settings_new_rounded), label: Text(connected ? 'قطع اتصال' : 'اتصال'), style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB83D4A) : const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), padding: const EdgeInsets.symmetric(horizontal: 20)))),
+      ]),
+    )),
   );
+
+  Widget _summaryTile(String title, String value, IconData icon, {Color tint = const Color(0xFF55C8F1)}) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+    decoration: BoxDecoration(color: const Color(0xFF102536), borderRadius: BorderRadius.circular(17), border: Border.all(color: Colors.white10)),
+    child: Column(children: [Icon(icon, color: tint, size: 19), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), const SizedBox(height: 2), Text(title, style: const TextStyle(fontSize: 10, color: Colors.white60))]),
+  );
+
+  Widget _sourceCard({required String title, required IconData icon, required List<String> nodes, required Color color, bool personal = false}) {
+    final visible = sortedVisible(nodes);
+    final failed = nodes.where((e) => hiddenNodes.contains(e)).toList();
+    return Card(margin: const EdgeInsets.only(bottom: 10), color: const Color(0xFF102536), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.white10)),
+      child: ExpansionTile(key: PageStorageKey('group-$title'), tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5), childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: color)),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+        subtitle: Text('${visible.length} سرور فعال  ·  ${failed.length} سرور مخفی', style: const TextStyle(fontSize: 11, color: Colors.white54)),
+        children: [
+          if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
+          for (var i = 0; i < visible.length; i++) Container(margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B), borderRadius: BorderRadius.circular(13), border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10)),
+            child: ListTile(dense: true, onTap: () => setState(() => selectedConfig = visible[i]),
+              leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
+              title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+              trailing: IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
+            )),
+          if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
+            children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
+              try { final p = V2ray.parseFromURL(link); final d = await v2ray.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 8)); if (!mounted) return; setState(() { if (d > 0) { delays[link] = d; hiddenNodes.remove(link); } }); } catch (_) {}
+            }, child: const Text('دوباره تست')))],
+          ),
+        ],
+      ),
+    );
+  }
 }
