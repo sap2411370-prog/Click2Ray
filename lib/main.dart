@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,7 +42,73 @@ class _HomePageState extends State<HomePage> {
   ];
   Map<String, List<String>> nodesByFeed = {};
   bool loading = false;
+  late final V2ray v2ray;
+  bool engineReady = false;
+  bool connected = false;
+  String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
+  String? selectedConfig;
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
+
+  @override
+  void initState() {
+    super.initState();
+    v2ray = V2ray(onStatusChanged: (status) {
+      if (!mounted) return;
+      setState(() {
+        final state = status.state.toString().toLowerCase();
+        connected = state.contains('connected');
+        connectionInfo = status.state.toString();
+      });
+    });
+    _initializeEngine();
+  }
+
+  Future<void> _initializeEngine() async {
+    try {
+      await v2ray.initialize(
+        notificationIconResourceType: 'mipmap',
+        notificationIconResourceName: 'ic_launcher',
+      );
+      if (mounted) setState(() {
+        engineReady = true;
+        connectionInfo = 'موتور اتصال آماده است';
+      });
+    } catch (e) {
+      if (mounted) setState(() => connectionInfo = 'راه‌اندازی موتور ناموفق بود: $e');
+    }
+  }
+
+  Future<void> toggleConnection() async {
+    if (connected) {
+      await v2ray.stopV2Ray();
+      if (mounted) setState(() { connected = false; connectionInfo = 'اتصال قطع شد'; });
+      return;
+    }
+    final link = selectedConfig;
+    if (link == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')),
+      );
+      return;
+    }
+    try {
+      final parser = V2ray.parseFromURL(link);
+      if (!await v2ray.requestPermission()) {
+        setState(() => connectionInfo = 'مجوز VPN داده نشد');
+        return;
+      }
+      await v2ray.startV2Ray(
+        remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
+        config: parser.getFullConfiguration(),
+        blockedApps: null,
+        bypassSubnets: null,
+        proxyOnly: false,
+      );
+      if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد…');
+    } catch (e) {
+      if (mounted) setState(() => connectionInfo = 'خطا در اتصال: $e');
+    }
+  }
 
   Future<void> refreshFeeds() async {
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
@@ -154,6 +221,8 @@ class _HomePageState extends State<HomePage> {
                         radius: 14,
                         child: Text('${i + 1}', style: const TextStyle(fontSize: 11)),
                       ),
+                      onTap: () => setState(() => selectedConfig = list[i]),
+                      leading: Icon(selectedConfig == list[i] ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: selectedConfig == list[i] ? Colors.lightBlueAccent : null),
                       title: Text(label(list[i], i), maxLines: 1, overflow: TextOverflow.ellipsis),
                       subtitle: Text(list[i].split('://').first.toUpperCase()),
                       trailing: IconButton(
@@ -172,7 +241,33 @@ class _HomePageState extends State<HomePage> {
           }),
       ]))),
       const SizedBox(height: 18),
-      const Text('توجه: این بیلد اولیه فقط دریافت اشتراک و نمایش کانفیگ‌ها را انجام می‌دهد. اتصال VPN و موتور sing-box هنوز به برنامه متصل نشده‌اند.',
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(connectionInfo, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: engineReady ? toggleConnection : null,
+              icon: Icon(connected ? Icons.stop_circle_outlined : Icons.power_settings_new),
+              label: Text(connected ? 'قطع اتصال VPN' : 'اتصال به کانفیگ انتخاب‌شده'),
+              style: FilledButton.styleFrom(
+                backgroundColor: connected ? Colors.red.shade700 : null,
+                minimumSize: const Size.fromHeight(52),
+              ),
+            ),
+            if (selectedConfig != null)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('یک کانفیگ انتخاب شده است', textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.lightBlueAccent, fontSize: 12)),
+              ),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 18),
+      const Text('موتور اتصال Xray/V2Ray برای پروتکل‌های پشتیبانی‌شده فعال شده است. پشتیبانی هر نوع کانفیگ به پروتکل و قابلیت‌های هسته وابسته است.',
+ این بیلد اولیه فقط دریافت اشتراک و نمایش کانفیگ‌ها را انجام می‌دهد. اتصال VPN و موتور sing-box هنوز به برنامه متصل نشده‌اند.',
         textAlign: TextAlign.center, style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
       const SizedBox(height: 12),
       Text('نسخه 1.0.0 · Android 7+', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withOpacity(.4), fontSize: 12)),
