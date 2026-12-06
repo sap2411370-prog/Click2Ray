@@ -217,10 +217,6 @@ class _HomePageState extends State<HomePage> {
                     ListTile(
                       dense: true,
                       contentPadding: const EdgeInsets.only(right: 12, left: 4),
-                      leading: CircleAvatar(
-                        radius: 14,
-                        child: Text('${i + 1}', style: const TextStyle(fontSize: 11)),
-                      ),
                       onTap: () => setState(() => selectedConfig = list[i]),
                       leading: Icon(selectedConfig == list[i] ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: selectedConfig == list[i] ? Colors.lightBlueAccent : null),
                       title: Text(label(list[i], i), maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -267,7 +263,6 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 18),
       const Text('موتور اتصال Xray/V2Ray برای پروتکل‌های پشتیبانی‌شده فعال شده است. پشتیبانی هر نوع کانفیگ به پروتکل و قابلیت‌های هسته وابسته است.',
- این بیلد اولیه فقط دریافت اشتراک و نمایش کانفیگ‌ها را انجام می‌دهد. اتصال VPN و موتور sing-box هنوز به برنامه متصل نشده‌اند.',
         textAlign: TextAlign.center, style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
       const SizedBox(height: 12),
       Text('نسخه 1.0.0 · Android 7+', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withOpacity(.4), fontSize: 12)),
