@@ -41,6 +41,11 @@ class _HomePageState extends State<HomePage> {
     {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
   ];
   Map<String, List<String>> nodesByFeed = {};
+  final Map<String, int> delays = {};
+  final Set<String> hiddenNodes = {};
+  final Map<String, List<String>> personalGroups = {};
+  bool testing = false;
+  int testedCount = 0;
   bool loading = false;
   late final V2ray v2ray;
   bool engineReady = false;
@@ -61,6 +66,61 @@ class _HomePageState extends State<HomePage> {
       });
     });
     _initializeEngine();
+    _loadPersonalConfigs();
+  }
+
+  Future<void> _loadPersonalConfigs() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_personal_groups');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        decoded.forEach((key, value) {
+          personalGroups[key] = (value as List).cast<String>();
+        });
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _savePersonalConfigs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_personal_groups', jsonEncode(personalGroups));
+  }
+
+  Future<void> addPersonalConfigs() async {
+    final name = TextEditingController(text: 'کانفیگ‌های شخصی');
+    final links = TextEditingController();
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('افزودن کانفیگ شخصی'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        TextField(controller: name, decoration: const InputDecoration(labelText: 'نام گروه')),
+        const SizedBox(height: 10),
+        TextField(controller: links, minLines: 4, maxLines: 8,
+          decoration: const InputDecoration(labelText: 'لینک‌ها؛ هر خط یک کانفیگ')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('افزودن')),
+      ],
+    ));
+    if (ok != true) return;
+    final parsed = links.text.split(RegExp(r'\\r?\\n')).map((e) => e.trim())
+      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e)).toSet().toList();
+    if (parsed.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لینک معتبری پیدا نشد')));
+      return;
+    }
+    final group = name.text.trim().isEmpty ? 'کانفیگ‌های شخصی' : name.text.trim();
+    setState(() {
+      personalGroups.putIfAbsent(group, () => []);
+      for (final item in parsed) {
+        if (!personalGroups[group]!.contains(item)) personalGroups[group]!.add(item);
+      }
+    });
+    await _savePersonalConfigs();
+    await testAllConfigs();
   }
 
   Future<void> _initializeEngine() async {
@@ -156,9 +216,41 @@ class _HomePageState extends State<HomePage> {
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
+    if (totalNodes > 0) await testAllConfigs();
   }
 
-  int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length);
+  int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length) +
+    personalGroups.values.fold<int>(0, (sum, list) => sum + list.length);
+
+  Future<void> testAllConfigs() async {
+    if (testing || !engineReady) return;
+    final all = <String>{};
+    for (final list in nodesByFeed.values) { all.addAll(list); }
+    for (final list in personalGroups.values) { all.addAll(list); }
+    if (all.isEmpty) return;
+    setState(() { testing = true; testedCount = 0; info = 'در حال آزمایش سرورها…'; });
+    for (final link in all) {
+      try {
+        final parser = V2ray.parseFromURL(link);
+        final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration())
+          .timeout(const Duration(seconds: 18));
+        if (delay > 0) { delays[link] = delay; hiddenNodes.remove(link); }
+        else { delays.remove(link); hiddenNodes.add(link); }
+      } catch (_) { delays.remove(link); hiddenNodes.add(link); }
+      if (mounted) setState(() => testedCount++);
+    }
+    if (mounted) setState(() {
+      testing = false;
+      final good = delays.length;
+      info = '$good سرور سالم از ${all.length} سرور؛ مرتب‌شده بر اساس پینگ';
+    });
+  }
+
+  List<String> sortedVisible(List<String> list) {
+    final result = list.where((e) => !hiddenNodes.contains(e)).toList();
+    result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
+    return result;
+  }
 
   String label(String uri, int index) {
     final u = Uri.tryParse(uri);
@@ -197,12 +289,14 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 14),
       Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text('سرورها · $totalNodes', style: const TextStyle(fontWeight: FontWeight.bold)),
+        Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed), label: Text(testing ? 'تست $testedCount از $totalNodes' : 'تست مجدد همه'))),
+        if (testing) const LinearProgressIndicator(),
         const SizedBox(height: 8),
         if (nodesByFeed.isEmpty) const Text('هنوز سروری دریافت نشده')
         else for (final feed in feeds)
           Builder(builder: (context) {
             final name = feed['name']!;
-            final list = nodesByFeed[name] ?? const <String>[];
+            final list = sortedVisible(nodesByFeed[name] ?? const <String>[]);
             return ExpansionTile(
               tilePadding: EdgeInsets.zero,
               childrenPadding: const EdgeInsets.only(bottom: 8),
@@ -220,7 +314,7 @@ class _HomePageState extends State<HomePage> {
                       onTap: () => setState(() => selectedConfig = list[i]),
                       leading: Icon(selectedConfig == list[i] ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: selectedConfig == list[i] ? Colors.lightBlueAccent : null),
                       title: Text(label(list[i], i), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(list[i].split('://').first.toUpperCase()),
+                      subtitle: Text('${list[i].split('://').first.toUpperCase()} · ${delays[list[i]] == null ? 'تست نشده' : '${delays[list[i]]} ms'}'),
                       trailing: IconButton(
                         tooltip: 'کپی کانفیگ',
                         icon: const Icon(Icons.copy_rounded, size: 18),
@@ -236,6 +330,26 @@ class _HomePageState extends State<HomePage> {
             );
           }),
       ]))),
+      for (final entry in personalGroups.entries)
+        Card(child: ExpansionTile(
+          leading: const Icon(Icons.folder_special, color: Colors.greenAccent),
+          title: Text(entry.key),
+          subtitle: Text('${sortedVisible(entry.value).length} سرور سالم · ${entry.value.where((e) => hiddenNodes.contains(e)).length} مخفی'),
+          children: [
+            for (final link in sortedVisible(entry.value))
+              ListTile(
+                leading: const Icon(Icons.dns),
+                title: Text(label(link, entry.value.indexOf(link)), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${delays[link] ?? '—'} ms'),
+                trailing: IconButton(icon: const Icon(Icons.copy), onPressed: () => Clipboard.setData(ClipboardData(text: link))),
+                onTap: () => setState(() => selectedConfig = link),
+              ),
+            for (final link in entry.value.where((e) => hiddenNodes.contains(e)))
+              ListTile(title: Text(label(link, 0)), subtitle: const Text('مخفی؛ تست ناموفق'), trailing: TextButton(onPressed: () async { try { final p=V2ray.parseFromURL(link); final d=await v2ray.getServerDelay(config:p.getFullConfiguration()); setState(() { if(d>0){delays[link]=d;hiddenNodes.remove(link);} }); } catch (_) {} }, child: const Text('تست مجدد'))),
+          ],
+        )),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add), label: const Text('افزودن کانفیگ تکی یا گروهی')),
       const SizedBox(height: 18),
       Card(
         child: Padding(
