@@ -106,7 +106,7 @@ class _HomePageState extends State<HomePage> {
       ],
     ));
     if (ok != true) return;
-    final parsed = links.text.split(RegExp(r'\\r?\\n')).map((e) => e.trim())
+    final parsed = links.text.split(RegExp(r'\r?\n')).map((e) => e.trim())
       .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e)).toSet().toList();
     if (parsed.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لینک معتبری پیدا نشد')));
