@@ -50,6 +50,7 @@ class _HomePageState extends State<HomePage> {
   late final V2ray v2ray;
   bool engineReady = false;
   bool connected = false;
+  bool connectionBusy = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
@@ -61,7 +62,8 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() {
         final state = status.state.toString().toLowerCase();
-        connected = state.contains('connected');
+        connected = state.contains('connected') || state.contains('running');
+        if (state.contains('disconnected') || state.contains('stopped')) connected = false;
         connectionInfo = status.state.toString();
       });
     });
@@ -139,22 +141,32 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> toggleConnection() async {
+    if (connectionBusy) return;
     if (connected) {
-      await v2ray.stopV2Ray();
-      if (mounted) setState(() { connected = false; connectionInfo = 'اتصال قطع شد'; });
+      setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
+      try {
+        await v2ray.stopV2Ray().timeout(const Duration(seconds: 12));
+      } catch (e) {
+        if (mounted) setState(() => connectionInfo = 'خطا در قطع اتصال: $e');
+      } finally {
+        if (mounted) setState(() {
+          connected = false;
+          connectionBusy = false;
+          connectionInfo = 'اتصال قطع شد';
+        });
+      }
       return;
     }
     final link = selectedConfig;
     if (link == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')),
-      );
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')));
       return;
     }
+    setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
     try {
       final parser = V2ray.parseFromURL(link);
       if (!await v2ray.requestPermission()) {
-        setState(() => connectionInfo = 'مجوز VPN داده نشد');
+        if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
       await v2ray.startV2Ray(
@@ -164,9 +176,11 @@ class _HomePageState extends State<HomePage> {
         bypassSubnets: null,
         proxyOnly: false,
       );
-      if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد…');
+      if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
     } catch (e) {
-      if (mounted) setState(() => connectionInfo = 'خطا در اتصال: $e');
+      if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $e'; });
+    } finally {
+      if (mounted) setState(() => connectionBusy = false);
     }
   }
 
@@ -226,13 +240,19 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> testAllConfigs() async {
     if (testing || !engineReady) return;
-    final all = <String>{...nodesByFeed.values.expand((e) => e), ...personalGroups.values.expand((e) => e)};
+    final groups = <String, List<String>>{
+      for (final feed in feeds) feed['name']!: (nodesByFeed[feed['name']!] ?? <String>[]),
+      ...personalGroups,
+    };
+    final all = <String>{...groups.values.expand((e) => e)};
     if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش سریع سرورها…'; });
-    final items = all.toList();
-    const batchSize = 4;
-    for (var start = 0; start < items.length; start += batchSize) {
-      final batch = items.skip(start).take(batchSize).toList();
+    setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
+    // تست هر گروه به‌صورت مستقل؛ دو تست هم‌زمان برای جلوگیری از تداخل موتور native.
+    const batchSize = 2;
+    for (final groupEntry in groups.entries) {
+      final items = groupEntry.value.toSet().toList();
+      for (var start = 0; start < items.length; start += batchSize) {
+        final batch = items.skip(start).take(batchSize).toList();
       final results = await Future.wait(batch.map((link) async {
         try {
           final parser = V2ray.parseFromURL(link);
@@ -240,16 +260,18 @@ class _HomePageState extends State<HomePage> {
           return MapEntry(link, delay > 0 ? delay : -1);
         } catch (_) { return MapEntry(link, -1); }
       }));
-      if (!mounted) return;
-      setState(() {
-        for (final result in results) {
-          if (result.value > 0) { delays[result.key] = result.value; hiddenNodes.remove(result.key); }
-          else { delays.remove(result.key); hiddenNodes.add(result.key); }
-        }
-        testedCount += batch.length;
-      });
+        if (!mounted) return;
+        setState(() {
+          for (final result in results) {
+            if (result.value > 0) { delays[result.key] = result.value; hiddenNodes.remove(result.key); }
+            else { delays.remove(result.key); hiddenNodes.add(result.key); }
+          }
+          testedCount += batch.length;
+          info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
+        });
+      }
     }
-    if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · مرتب‌شده بر اساس پینگ'; });
+    if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · همه منابع بررسی شدند'; });
   }
   List<String> sortedVisible(List<String> list) {
     final result = list.where((e) => !hiddenNodes.contains(e)).toList();
@@ -309,7 +331,7 @@ class _HomePageState extends State<HomePage> {
           Text(selectedConfig == null ? 'ابتدا یک سرور انتخاب کنید' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
         ])),
         const SizedBox(width: 12),
-        SizedBox(height: 52, child: FilledButton.icon(onPressed: engineReady ? toggleConnection : null, icon: Icon(connected ? Icons.stop_rounded : Icons.power_settings_new_rounded), label: Text(connected ? 'قطع اتصال' : 'اتصال'), style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB83D4A) : const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), padding: const EdgeInsets.symmetric(horizontal: 20)))),
+        SizedBox(height: 52, child: FilledButton.icon(onPressed: engineReady && !connectionBusy ? toggleConnection : null, icon: connectionBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(connected ? Icons.stop_rounded : Icons.power_settings_new_rounded), label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال'), style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB83D4A) : const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), padding: const EdgeInsets.symmetric(horizontal: 20)))),
       ]),
     )),
   );
