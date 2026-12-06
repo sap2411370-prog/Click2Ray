@@ -200,6 +200,8 @@ class _HomePageState extends State<HomePage> {
           final item = line.trim();
           if (RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) {
             sourceNodes.add(item);
+            // منبع دوم: حداکثر ۱۰۰ کانفیگ معتبر و یکتا وارد برنامه شود.
+            if (feed['url'] == feeds[1]['url'] && sourceNodes.length >= 100) break;
           }
         }
         grouped[feed['name']!] = sourceNodes.toList();
