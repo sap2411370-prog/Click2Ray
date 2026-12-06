@@ -9,6 +9,7 @@ jobs:
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
+      - uses: microsoft/setup-msbuild@v2
       - name: Build WPF x64
         shell: pwsh
         run: |
