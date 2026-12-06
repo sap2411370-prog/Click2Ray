@@ -1,0 +1,134 @@
+import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(const Click2RayApp());
+}
+
+class Click2RayApp extends StatelessWidget {
+  const Click2RayApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Click2Ray',
+    debugShowCheckedModeBanner: false,
+    locale: const Locale('fa'),
+    supportedLocales: const [Locale('fa'), Locale('en')],
+    localizationsDelegates: GlobalMaterialLocalizations.delegates,
+    theme: ThemeData(
+      useMaterial3: true,
+      brightness: Brightness.dark,
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF18A8DB), brightness: Brightness.dark),
+      scaffoldBackgroundColor: const Color(0xFF071521),
+    ),
+    home: const HomePage(),
+  );
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+  @override State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  static const feeds = <Map<String, String>>[
+    {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
+    {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
+  ];
+  List<String> nodes = [];
+  bool loading = false;
+  String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
+  String? selected;
+
+  Future<void> refreshFeeds() async {
+    setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
+    final found = <String>{};
+    final errors = <String>[];
+    for (final feed in feeds) {
+      try {
+        final response = await http.get(Uri.parse(feed['url']!)).timeout(const Duration(seconds: 25));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          errors.add('${feed['name']}: HTTP ${response.statusCode}');
+          continue;
+        }
+        final body = response.body.trim();
+        var text = body;
+        if (!body.contains('://')) {
+          try { text = utf8.decode(base64.decode(base64.normalize(body)), allowMalformed: true); }
+          catch (_) { continue; }
+        }
+        for (final line in text.split(RegExp(r'\\r?\\n'))) {
+          final item = line.trim();
+          if (RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) {
+            found.add(item);
+          }
+        }
+      } catch (e) { errors.add('${feed['name']}: دریافت ناموفق'); }
+    }
+    if (!mounted) return;
+    setState(() {
+      nodes = found.toList();
+      selected ??= nodes.isEmpty ? null : nodes.first;
+      loading = false;
+      info = nodes.isEmpty ? 'کانفیگی دریافت نشد' : '${nodes.length} کانفیگ یکتا دریافت شد';
+      if (errors.isNotEmpty) info += ' · بعضی منابع خطا داشتند';
+    });
+  }
+
+  String label(String uri, int index) {
+    final u = Uri.tryParse(uri);
+    final protocol = uri.split('://').first.toUpperCase();
+    final host = u?.host ?? 'Server';
+    final tag = u?.fragment;
+    return tag != null && tag.isNotEmpty ? Uri.decodeComponent(tag) : '$protocol · $host · ${index + 1}';
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w800))),
+    body: SafeArea(child: ListView(padding: const EdgeInsets.all(20), children: [
+      const SizedBox(height: 24),
+      Center(child: Container(width: 112, height: 112,
+        decoration: const BoxDecoration(shape: BoxShape.circle, gradient: LinearGradient(colors: [Color(0xFF22BCEB), Color(0xFF145CC0)])),
+        child: const Icon(Icons.shield_rounded, size: 58, color: Colors.white))),
+      const SizedBox(height: 18),
+      const Center(child: Text('Click2Ray', style: TextStyle(fontSize: 27, fontWeight: FontWeight.bold))),
+      const SizedBox(height: 8),
+      Center(child: Text(info, textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withOpacity(.68)))),
+      const SizedBox(height: 24),
+      SizedBox(height: 54, child: FilledButton.icon(
+        onPressed: loading ? null : refreshFeeds,
+        icon: loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync),
+        label: Text(loading ? 'در حال دریافت…' : 'به‌روزرسانی اشتراک‌ها'))),
+      const SizedBox(height: 18),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('منابع پیش‌فرض', style: TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        for (final feed in feeds) ListTile(dense: true, contentPadding: EdgeInsets.zero,
+          leading: const Icon(Icons.rss_feed, color: Color(0xFF40BDEB)),
+          title: Text(feed['name']!),
+          subtitle: Text(feed['url']!, maxLines: 2, overflow: TextOverflow.ellipsis)),
+      ]))),
+      const SizedBox(height: 14),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('سرورها · ${nodes.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
+        const SizedBox(height: 8),
+        if (nodes.isEmpty) const Text('هنوز سروری دریافت نشده')
+        else DropdownButtonFormField<String>(
+          value: selected,
+          isExpanded: true,
+          items: [for (var i = 0; i < nodes.length; i++) DropdownMenuItem(value: nodes[i], child: Text(label(nodes[i], i), overflow: TextOverflow.ellipsis))],
+          onChanged: (v) => setState(() => selected = v),
+        ),
+      ]))),
+      const SizedBox(height: 18),
+      const Text('توجه: این بیلد اولیه فقط دریافت اشتراک و نمایش کانفیگ‌ها را انجام می‌دهد. اتصال VPN و موتور sing-box هنوز به برنامه متصل نشده‌اند.',
+        textAlign: TextAlign.center, style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
+      const SizedBox(height: 12),
+      Text('نسخه 1.0.0 · Android 7+', textAlign: TextAlign.center, style: TextStyle(color: Colors.white.withOpacity(.4), fontSize: 12)),
+    ])),
+  );
+}
