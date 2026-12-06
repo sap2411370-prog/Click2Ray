@@ -226,7 +226,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> importFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final raw = data?.text ?? '';
-    final parsed = raw.split(RegExp(r'\\r?\\n'))
+    final parsed = raw.split(RegExp(r'\r?\n'))
       .map((e) => e.trim())
       .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e))
       .toSet().toList();
