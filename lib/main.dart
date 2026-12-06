@@ -49,7 +49,10 @@ class _HomePageState extends State<HomePage> {
     final errors = <String>[];
     for (final feed in feeds) {
       try {
-        final response = await http.get(Uri.parse(feed['url']!)).timeout(const Duration(seconds: 25));
+        final response = await http.get(
+          Uri.parse(feed['url']!),
+          headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'},
+        ).timeout(const Duration(seconds: 25));
         if (response.statusCode < 200 || response.statusCode >= 300) {
           errors.add('${feed['name']}: HTTP ${response.statusCode}');
           continue;
@@ -57,24 +60,34 @@ class _HomePageState extends State<HomePage> {
         final body = response.body.trim();
         var text = body;
         if (!body.contains('://')) {
-          try { text = utf8.decode(base64.decode(base64.normalize(body)), allowMalformed: true); }
-          catch (_) { continue; }
+          try {
+            final compact = body.replaceAll(RegExp(r'\s+'), '');
+            text = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
+          } catch (_) {
+            errors.add('${feed['name']}: قالب اشتراک قابل‌شناسایی نیست');
+            continue;
+          }
         }
-        for (final line in text.split(RegExp(r'\\r?\\n'))) {
+        var sourceCount = 0;
+        for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
           if (RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) {
             found.add(item);
+            sourceCount++;
           }
         }
-      } catch (e) { errors.add('${feed['name']}: دریافت ناموفق'); }
+        if (sourceCount == 0) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
+      } catch (e) {
+        errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
+      }
     }
     if (!mounted) return;
     setState(() {
       nodes = found.toList();
       selected ??= nodes.isEmpty ? null : nodes.first;
       loading = false;
-      info = nodes.isEmpty ? 'کانفیگی دریافت نشد' : '${nodes.length} کانفیگ یکتا دریافت شد';
-      if (errors.isNotEmpty) info += ' · بعضی منابع خطا داشتند';
+      info = nodes.isEmpty ? 'هیچ کانفیگی دریافت نشد' : '${nodes.length} کانفیگ یکتا دریافت شد';
+      if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
   }
 
