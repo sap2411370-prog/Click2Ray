@@ -307,7 +307,7 @@ class _HomePageState extends State<HomePage> {
     if (all.isEmpty) return;
     setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
     // تست موازی با دسته‌های بزرگ‌تر و مهلت کوتاه‌تر؛ کاهش زمان انتظار در فهرست‌های حجیم.
-    const batchSize = 6;
+    const batchSize = 4;
     for (final groupEntry in groups.entries) {
       final items = groupEntry.value.toSet().toList();
       for (var start = 0; start < items.length; start += batchSize) {
@@ -344,7 +344,9 @@ class _HomePageState extends State<HomePage> {
     final protocol = uri.split('://').first.toUpperCase();
     final host = u?.host ?? 'Server';
     final tag = u?.fragment;
-    return tag != null && tag.isNotEmpty ? Uri.decodeComponent(tag) : '$protocol · $host · ${index + 1}';
+    final country = _allowedCountry(uri) ?? '';
+    final name = tag != null && tag.isNotEmpty ? Uri.decodeComponent(tag) : '$protocol · $host · ${index + 1}';
+    return country.isEmpty ? name : '$country · $name';
   }
 
   @override
