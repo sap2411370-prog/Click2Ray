@@ -101,6 +101,8 @@ class _HomePageState extends State<HomePage> {
           if (saved is List) nodesByFeed[feed['name']!] = saved.cast<String>();
         }
         final all = nodesByFeed.values.expand((e) => e).toList();
+        final savedSelected = prefs.getString('click2ray_selected_config');
+        if (savedSelected != null && all.contains(savedSelected)) selectedConfig = savedSelected;
         if (selectedConfig == null && all.isNotEmpty) selectedConfig = all.first;
         info = '${all.length} کانفیگ ذخیره‌شده بارگذاری شد';
       });
@@ -307,8 +309,8 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       nodesByFeed = grouped;
       loading = false;
-      final first = grouped.values.expand((e) => e).firstOrNull;
-      if (selectedConfig == null && first != null) selectedConfig = first;
+      final available = grouped.values.expand((e) => e).toList();
+      if (selectedConfig == null && available.isNotEmpty) selectedConfig = available.first;
       final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
