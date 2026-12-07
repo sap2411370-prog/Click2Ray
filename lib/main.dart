@@ -185,7 +185,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // تشخیص کشور از برچسب کانفیگ، دامنه و متادیتای VMess؛ کانفیگ مبهم وارد نمی‌شود.
+  // کشور از نام/برچسب یا متادیتای VMess تشخیص داده می‌شود؛ موارد مبهم رد می‌شوند.
   String? _allowedCountry(String link) {
     final parts = <String>[link];
     final uri = Uri.tryParse(link);
@@ -210,15 +210,15 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {}
     }
     final value = parts.join(' ').toLowerCase();
-    const patterns = <String, List<String>>{
-      'آمریکا': ['🇺🇸','usa','us-','us_','united states','america','امریکا','آمریکا','.us'],
-      'کانادا': ['🇨🇦','canada','ca-','ca_','کانادا','.ca'],
-      'آلمان': ['🇩🇪','germany','de-','de_','deutschland','آلمان','.de'],
-      'سوئد': ['🇸🇪','sweden','se-','se_','sverige','سوئد','.se'],
-      'انگلیس': ['🇬🇧','🇬🇧','uk-','uk_','gb-','gb_','united kingdom','england','britain','انگلیس','بریتانیا','.uk'],
+    final checks = <String, List<RegExp>>{
+      'آلمان': [RegExp(r'🇩🇪'), RegExp(r'(^|[^a-z])(germany|deutschland|de)([^a-z]|$)')],
+      'فرانسه': [RegExp(r'🇫🇷'), RegExp(r'(^|[^a-z])(france|fr)([^a-z]|$)')],
+      'انگلیس': [RegExp(r'🇬🇧'), RegExp(r'(^|[^a-z])(united kingdom|great britain|britain|england|uk|gb)([^a-z]|$)')],
+      'آمریکا': [RegExp(r'🇺🇸'), RegExp(r'(^|[^a-z])(united states|usa|america|us)([^a-z]|$)')],
+      'سوئد': [RegExp(r'🇸🇪'), RegExp(r'(^|[^a-z])(sweden|sverige|se)([^a-z]|$)')],
     };
-    for (final entry in patterns.entries) {
-      if (entry.value.any(value.contains)) return entry.key;
+    for (final entry in checks.entries) {
+      if (entry.value.any((pattern) => pattern.hasMatch(value))) return entry.key;
     }
     return null;
   }
@@ -271,13 +271,15 @@ class _HomePageState extends State<HomePage> {
           }
         }
         final sourceNodes = <String>{};
+        final isSecondSource = feed['url'] == feeds[1]['url'];
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
-          if (RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) {
-            if (_allowedCountry(item) != null) sourceNodes.add(item);
-          }
+          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
+          // منبع اول بدون فیلتر کشور باقی می‌ماند؛ منبع دوم فقط پنج کشور و حداکثر ۱۰۰ کانفیگ.
+          if (isSecondSource && _allowedCountry(item) == null) continue;
+          sourceNodes.add(item);
+          if (isSecondSource && sourceNodes.length >= 100) break;
         }
-        grouped[feed['name']!] = sourceNodes.toList();
         if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
       } catch (e) {
         errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
