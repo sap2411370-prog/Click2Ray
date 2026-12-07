@@ -10,6 +10,7 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   shared_preferences: ^2.5.3
+  installed_apps: ^2.2.1
   http: ^1.4.0
   flutter_v2ray_client: ^3.5.0
 dev_dependencies:
