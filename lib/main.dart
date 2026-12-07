@@ -316,15 +316,25 @@ class _HomePageState extends State<HomePage> {
         if (!mounted) return;
         setState(() {
           for (final result in results) {
-            if (result.value > 0) { delays[result.key] = result.value; hiddenNodes.remove(result.key); }
-            else { delays.remove(result.key); hiddenNodes.add(result.key); }
+            if (result.value > 0) {
+              delays[result.key] = result.value;
+              hiddenNodes.remove(result.key);
+            } else {
+              // سرور ناموفق به‌طور کامل از منبع/گروه مربوط حذف می‌شود.
+              delays.remove(result.key);
+              hiddenNodes.remove(result.key);
+              for (final list in nodesByFeed.values) { list.remove(result.key); }
+              for (final list in personalGroups.values) { list.remove(result.key); }
+              if (selectedConfig == result.key) selectedConfig = null;
+            }
           }
           testedCount += batch.length;
           info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
         });
       }
     }
-    if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · همه منابع بررسی شدند'; });
+    await _savePersonalConfigs();
+    if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · سرورهای ناموفق حذف شدند'; });
   }
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
