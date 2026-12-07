@@ -185,37 +185,28 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  // کشور از نام/برچسب یا متادیتای VMess تشخیص داده می‌شود؛ موارد مبهم رد می‌شوند.
+  // کشور فقط از نام سرور/remark تشخیص داده می‌شود؛ از جست‌وجوی کد کشور در IP/UUID اجتناب می‌کنیم.
   String? _allowedCountry(String link) {
-    final parts = <String>[link];
+    final parts = <String>[];
     final uri = Uri.tryParse(link);
-    if (uri != null) {
-      parts.add(uri.host);
-      if (uri.fragment.isNotEmpty) {
-        try { parts.add(Uri.decodeComponent(uri.fragment)); } catch (_) { parts.add(uri.fragment); }
-      }
-      if (uri.userInfo.isNotEmpty) parts.add(uri.userInfo);
+    if (uri?.fragment.isNotEmpty == true) {
+      try { parts.add(Uri.decodeComponent(uri!.fragment)); } catch (_) { parts.add(uri!.fragment); }
     }
     if (link.toLowerCase().startsWith('vmess://')) {
       try {
         final raw = link.substring(8).split('#').first;
         final decoded = utf8.decode(base64.decode(base64.normalize(raw)), allowMalformed: true);
-        parts.add(decoded);
         final data = jsonDecode(decoded);
-        if (data is Map) {
-          for (final key in ['ps', 'add', 'host', 'sni', 'remark']) {
-            if (data[key] != null) parts.add(data[key].toString());
-          }
-        }
+        if (data is Map && data['ps'] != null) parts.add(data['ps'].toString());
       } catch (_) {}
     }
     final value = parts.join(' ').toLowerCase();
     final checks = <String, List<RegExp>>{
-      'آلمان': [RegExp(r'🇩🇪'), RegExp(r'(^|[^a-z])(germany|deutschland|de)([^a-z]|$)')],
-      'فرانسه': [RegExp(r'🇫🇷'), RegExp(r'(^|[^a-z])(france|fr)([^a-z]|$)')],
-      'انگلیس': [RegExp(r'🇬🇧'), RegExp(r'(^|[^a-z])(united kingdom|great britain|britain|england|uk|gb)([^a-z]|$)')],
-      'آمریکا': [RegExp(r'🇺🇸'), RegExp(r'(^|[^a-z])(united states|usa|america|us)([^a-z]|$)')],
-      'سوئد': [RegExp(r'🇸🇪'), RegExp(r'(^|[^a-z])(sweden|sverige|se)([^a-z]|$)')],
+      'آلمان': [RegExp(r'🇩🇪'), RegExp(r'(^|[^a-z])(germany|deutschland)([^a-z]|$)')],
+      'فرانسه': [RegExp(r'🇫🇷'), RegExp(r'(^|[^a-z])france([^a-z]|$)')],
+      'انگلیس': [RegExp(r'🇬🇧'), RegExp(r'(^|[^a-z])(united kingdom|great britain|britain|england)([^a-z]|$)')],
+      'آمریکا': [RegExp(r'🇺🇸'), RegExp(r'(^|[^a-z])(united states|usa|america)([^a-z]|$)')],
+      'سوئد': [RegExp(r'🇸🇪'), RegExp(r'(^|[^a-z])(sweden|sverige)([^a-z]|$)')],
     };
     for (final entry in checks.entries) {
       if (entry.value.any((pattern) => pattern.hasMatch(value))) return entry.key;
@@ -280,6 +271,7 @@ class _HomePageState extends State<HomePage> {
           sourceNodes.add(item);
           if (isSecondSource && sourceNodes.length >= 100) break;
         }
+        grouped[feed['name']!] = sourceNodes.toList();
         if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
       } catch (e) {
         errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
