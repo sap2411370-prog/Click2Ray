@@ -70,6 +70,7 @@ class _HomePageState extends State<HomePage> {
     });
     _initializeEngine();
     _loadPersonalConfigs();
+    _loadSavedFeeds();
   }
 
   Future<void> _loadPersonalConfigs() async {
@@ -85,6 +86,31 @@ class _HomePageState extends State<HomePage> {
         });
       });
     } catch (_) {}
+  }
+
+  Future<void> _loadSavedFeeds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_subscription_groups');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      if (!mounted) return;
+      setState(() {
+        for (final feed in feeds) {
+          final saved = decoded[feed['name']];
+          if (saved is List) nodesByFeed[feed['name']!] = saved.cast<String>();
+        }
+        final all = nodesByFeed.values.expand((e) => e).toList();
+        if (selectedConfig == null && all.isNotEmpty) selectedConfig = all.first;
+        info = '${all.length} کانفیگ ذخیره‌شده بارگذاری شد';
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveAllConfigs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_subscription_groups', jsonEncode(nodesByFeed));
+    await prefs.setString('click2ray_selected_config', selectedConfig ?? '');
   }
 
   Future<void> _savePersonalConfigs() async {
@@ -281,10 +307,13 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       nodesByFeed = grouped;
       loading = false;
+      final first = grouped.values.expand((e) => e).firstOrNull;
+      if (selectedConfig == null && first != null) selectedConfig = first;
       final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
+    await _saveAllConfigs();
     if (totalNodes > 0) await testAllConfigs();
   }
 
@@ -334,6 +363,7 @@ class _HomePageState extends State<HomePage> {
       }
     }
     await _savePersonalConfigs();
+    await _saveAllConfigs();
     if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · سرورهای ناموفق حذف شدند'; });
   }
   List<String> sortedVisible(List<String> list) {
@@ -362,6 +392,14 @@ class _HomePageState extends State<HomePage> {
         IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
         const SizedBox(width: 6),
       ]),
+    drawer: Drawer(backgroundColor: const Color(0xFF0B1D2B), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
+      const DrawerHeader(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [Icon(Icons.shield_rounded, size: 38, color: Color(0xFF54C9F4)), SizedBox(height: 10), Text('Click2Ray', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)), Text('مدیریت اتصال و سرورها', style: TextStyle(color: Colors.white60))])),
+      ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
+      ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات'), onTap: () { Navigator.pop(context); showDialog(context: context, builder: (ctx) => AlertDialog(title: const Text('تنظیمات Click2Ray'), content: const Text('تنظیمات مسیریابی و تونل برنامه‌ها در حال آماده‌سازی است.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن'))])); }),
+      ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), onTap: () { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تنظیمات مسیریابی در نسخه بعدی فعال می‌شود'))); }),
+      ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), onTap: () { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('انتخاب برنامه‌ها در نسخه بعدی فعال می‌شود'))); }),
+      ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری کانفیگ‌ها'), onTap: () async { Navigator.pop(context); await _saveAllConfigs(); await _savePersonalConfigs(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ‌ها ذخیره شدند'))); }),
+    ]))),
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
       Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
@@ -374,12 +412,14 @@ class _HomePageState extends State<HomePage> {
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('اتصال امن و سریع', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), SizedBox(height: 3), Text('مدیریت سرورها و اشتراک‌ها', style: TextStyle(color: Colors.white70, fontSize: 12))])),
             if (connected) const Icon(Icons.check_circle_rounded, color: Color(0xFF48D597), size: 26),
           ]),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          SizedBox(width: double.infinity, height: 48, child: FilledButton.icon(onPressed: loading ? null : refreshFeeds, icon: loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync_rounded), label: Text(loading ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی کانفیگ‌ها'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
+          const SizedBox(height: 12),
           Text(info, style: const TextStyle(color: Colors.white70, fontSize: 12)),
           if (testing) ...[const SizedBox(height: 10), ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 6)), const SizedBox(height: 5), Text('تست $testedCount از $totalNodes', style: const TextStyle(fontSize: 11, color: Colors.white60))],
         ])),
       const SizedBox(height: 14),
-      Row(children: [Expanded(child: _summaryTile('کل سرورها', '$totalNodes', Icons.dns_rounded)), const SizedBox(width: 9), Expanded(child: _summaryTile('سالم', '${delays.length}', Icons.check_circle_outline, tint: const Color(0xFF48D597))), const SizedBox(width: 9), Expanded(child: _summaryTile('پنهان', '${hiddenNodes.length}', Icons.visibility_off_outlined, tint: const Color(0xFFFFB45C)))]),
+      Row(children: [Expanded(child: _summaryTile('کل سرورها', '$totalNodes', Icons.dns_rounded)), const SizedBox(width: 9), Expanded(child: _summaryTile('سالم', '${delays.length}', Icons.check_circle_outline, tint: const Color(0xFF48D597)))]),
       const SizedBox(height: 20),
       Row(children: [const Expanded(child: Text('گروه‌های سرور', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))), TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه'))]),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا نام کانفیگ', filled: true, fillColor: const Color(0xFF102536), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none), contentPadding: const EdgeInsets.symmetric(vertical: 12))),
