@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 
 void main() async {
@@ -55,6 +56,9 @@ class _HomePageState extends State<HomePage> {
   String? selectedConfig;
   String searchQuery = '';
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
+  List<AppInfo> installedApps = [];
+  Set<String> excludedApps = {};
+  bool appsLoading = false;
 
   @override
   void initState() {
@@ -71,6 +75,7 @@ class _HomePageState extends State<HomePage> {
     _initializeEngine();
     _loadPersonalConfigs();
     _loadSavedFeeds();
+    _loadExcludedApps();
   }
 
   Future<void> _loadPersonalConfigs() async {
@@ -169,6 +174,115 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+
+  Future<void> _loadExcludedApps() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('click2ray_excluded_apps') ?? <String>[];
+    if (mounted) setState(() => excludedApps = saved.toSet());
+  }
+
+  Future<void> _showAppExclusions() async {
+    if (appsLoading) return;
+    if (installedApps.isEmpty) {
+      setState(() => appsLoading = true);
+      try {
+        final apps = await InstalledApps.getInstalledApps(
+          excludeSystemApps: false,
+          excludeNonLaunchableApps: true,
+          withIcon: false,
+          detectPlatformType: false,
+        );
+        apps.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+        if (mounted) setState(() => installedApps = apps);
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('دریافت فهرست برنامه‌ها ناموفق بود: $e')),
+        );
+      } finally {
+        if (mounted) setState(() => appsLoading = false);
+      }
+    }
+    if (!mounted) return;
+    final draft = Set<String>.from(excludedApps);
+    final result = await showDialog<Set<String>>(
+      context: context,
+      builder: (ctx) {
+        String query = '';
+        return StatefulBuilder(builder: (ctx, refreshDialog) {
+          final filtered = installedApps.where((app) {
+            final q = query.trim().toLowerCase();
+            return q.isEmpty || app.name.toLowerCase().contains(q) ||
+                app.packageName.toLowerCase().contains(q);
+          }).toList();
+          return AlertDialog(
+            title: const Text('استثنا از تونل VPN'),
+            content: SizedBox(
+              width: 440,
+              height: 520,
+              child: Column(children: [
+                const Text(
+                  'همه برنامه‌ها از VPN عبور می‌کنند؛ برنامه‌های علامت‌خورده از VPN مستثنا هستند و از اینترنت مستقیم استفاده می‌کنند.',
+                  style: TextStyle(fontSize: 12, color: Colors.white70),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  onChanged: (v) => refreshDialog(() => query = v),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search_rounded),
+                    hintText: 'جست‌وجوی نام یا شناسه برنامه',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text('انتخاب‌شده: ${draft.length}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                ),
+                const SizedBox(height: 4),
+                Expanded(
+                  child: filtered.isEmpty
+                    ? const Center(child: Text('برنامه‌ای پیدا نشد'))
+                    : ListView.builder(
+                        itemCount: filtered.length,
+                        itemBuilder: (_, i) {
+                          final app = filtered[i];
+                          return CheckboxListTile(
+                            dense: true,
+                            value: draft.contains(app.packageName),
+                            title: Text(app.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(app.packageName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onChanged: (value) => refreshDialog(() {
+                              if (value == true) {
+                                draft.add(app.packageName);
+                              } else {
+                                draft.remove(app.packageName);
+                              }
+                            }),
+                          );
+                        },
+                      ),
+                ),
+              ]),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+              TextButton(onPressed: () => refreshDialog(() => draft.clear()), child: const Text('پاک‌کردن انتخاب‌ها')),
+              FilledButton(onPressed: () => Navigator.pop(ctx, draft), child: const Text('ذخیره')),
+            ],
+          );
+        });
+      },
+    );
+    if (result == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('click2ray_excluded_apps', result.toList()..sort());
+    if (!mounted) return;
+    setState(() => excludedApps = result);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${excludedApps.length} برنامه برای عبور مستقیم انتخاب شد. این تغییر در اتصال بعدی اعمال می‌شود.'),
+    ));
+  }
+
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
@@ -201,7 +315,7 @@ class _HomePageState extends State<HomePage> {
       await v2ray.startV2Ray(
         remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
         config: parser.getFullConfiguration(),
-        blockedApps: null,
+        blockedApps: excludedApps.toList(),
         bypassSubnets: null,
         proxyOnly: false,
       );
@@ -399,7 +513,7 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات'), onTap: () { Navigator.pop(context); showDialog(context: context, builder: (ctx) => AlertDialog(title: const Text('تنظیمات Click2Ray'), content: const Text('تنظیمات مسیریابی و تونل برنامه‌ها در حال آماده‌سازی است.'), actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن'))])); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), onTap: () { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تنظیمات مسیریابی در نسخه بعدی فعال می‌شود'))); }),
-      ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), onTap: () { Navigator.pop(context); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('انتخاب برنامه‌ها در نسخه بعدی فعال می‌شود'))); }),
+      ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری کانفیگ‌ها'), onTap: () async { Navigator.pop(context); await _saveAllConfigs(); await _savePersonalConfigs(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ‌ها ذخیره شدند'))); }),
     ]))),
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
