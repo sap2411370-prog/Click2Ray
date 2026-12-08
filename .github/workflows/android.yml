@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: click2ray-android-${{ github.ref }}
+  group: click2ray-android-aether-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
