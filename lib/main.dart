@@ -359,13 +359,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _beginSessionTracking() async {
-    if (_sessionStartedAt != null) return;
-    final startTraffic = await _readUidTrafficStats();
-    if (!mounted || !connected || _sessionStartedAt != null) return;
-    _sessionStartedAt = DateTime.now();
-    _sessionTrafficStart = startTraffic;
+    if (_sessionStartedAt != null || !mounted || !connected) return;
+    final started = DateTime.now();
     final link = selectedConfig;
+    _sessionStartedAt = started;
+    _sessionTrafficStart = null;
     _sessionServerLabel = link == null ? 'سرور نامشخص' : label(link, 0);
+    final startTraffic = await _readUidTrafficStats();
+    // A disconnect may arrive while the native counter request is pending.
+    // Do not attach a late snapshot to a newer session.
+    if (_sessionStartedAt == started) {
+      _sessionTrafficStart = startTraffic;
+    }
   }
 
   Future<void> _finishSessionTracking() async {
