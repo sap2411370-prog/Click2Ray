@@ -52,6 +52,8 @@ jobs:
         run: python3 tool/patch_flutter_v2ray_ipv6.py
       - name: Analyze
         run: flutter analyze --no-fatal-infos
+      - name: Run unit tests
+        run: flutter test --reporter expanded
       - name: Build release APK
         run: flutter build apk --release
       - name: Upload APK artifact
