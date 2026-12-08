@@ -364,7 +364,14 @@ class _HomePageState extends State<HomePage> {
     final link = selectedConfig;
     _sessionStartedAt = started;
     _sessionTrafficStart = null;
-    _sessionServerLabel = link == null ? 'سرور نامشخص' : label(link, 0);
+    _sessionServerLabel = link == null
+        ? 'سرور نامشخص'
+        : proxyChainConfigs.length > 1
+            ? 'زنجیره ${proxyChainConfigs.length} مرحله‌ای'
+            : label(link, 0);
+    if (useAetherEngine) {
+      _sessionServerLabel = '$_sessionServerLabel · Aether';
+    }
     final startTraffic = await _readUidTrafficStats();
     // A disconnect may arrive while the native counter request is pending.
     // Do not attach a late snapshot to a newer session.
