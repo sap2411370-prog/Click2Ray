@@ -5,6 +5,10 @@ on:
     branches: [ main, 'upgrade/**' ]
   workflow_dispatch:
 
+concurrency:
+  group: click2ray-android-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
