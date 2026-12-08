@@ -31,8 +31,8 @@ if "click2ray/system_vpn" in source:
         source = source.replace(anchor, case + anchor, 1)
     for item in ["import android.net.TrafficStats", "import android.os.Process"]:
         if item not in source:
-            package_line_end = source.find("\\n") + 1
-            source = source[:package_line_end] + item + "\\n" + source[package_line_end:]
+            package_line_end = source.find("\n") + 1
+            source = source[:package_line_end] + item + "\n" + source[package_line_end:]
     path.write_text(source, encoding="utf-8")
     print("Updated Android VPN bridge with app UID traffic counters.")
     raise SystemExit(0)
