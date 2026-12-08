@@ -112,7 +112,7 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
         connectionInfo = status.state.toString();
       });
       if (wasConnected && isStopped && autoSwitchEnabled &&
-          !manualDisconnectRequested && !autoSwitchInProgress) {
+          !_networkChangePending && !manualDisconnectRequested && !autoSwitchInProgress) {
         Future<void>.delayed(const Duration(milliseconds: 350), _recoverWithNextServer);
       }
     });
