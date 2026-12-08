@@ -1164,11 +1164,14 @@ class _HomePageState extends State<HomePage> {
         Row(children: [
           const Icon(Icons.memory_rounded, color: Click2RayTheme.cyanBright),
           const SizedBox(width: 8),
-          Expanded(child: Text('Xray · ' + coreVersion)),
-          const Text('پایدار', style: TextStyle(color: Click2RayTheme.mint, fontSize: 11, fontWeight: FontWeight.w800)),
+          Expanded(child: Text(useAetherEngine ? 'Xray + Aether · ' + coreVersion : 'Xray · ' + coreVersion)),
+          Text(useAetherEngine ? 'آزمایشی' : 'پایدار', style: TextStyle(color: useAetherEngine ? Colors.amber : Click2RayTheme.mint, fontSize: 11, fontWeight: FontWeight.w800)),
         ]),
         const SizedBox(height: 8),
-        const Text('معماری آماده توسعه چندموتوره است. Aether تا زمان فراهم‌شدن سورس Rust، باینری‌های ABI و آزمون‌های دستگاه واقعی در حالت ادغام‌نشده باقی می‌ماند.', style: TextStyle(fontSize: 12, color: Colors.white60, height: 1.5)),
+        Text(useAetherEngine
+          ? 'Aether به‌صورت Native و از طریق SOCKS5 به‌عنوان خروجی نهایی Xray اجرا می‌شود. این مسیر آزمایشی است و تا تکمیل آزمون روی گوشی واقعی، موتور پیش‌فرض نیست.'
+          : 'Xray موتور پایدار و پیش‌فرض Click2Ray است. Aether فقط با فعال‌کردن دستی گزینه آزمایشی اجرا می‌شود.',
+          style: const TextStyle(fontSize: 12, color: Colors.white60, height: 1.5)),
       ]))),
       const SizedBox(height: 18),
       const Center(child: Text('Click2Ray · هویت اختصاصی کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
