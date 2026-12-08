@@ -1,7 +1,8 @@
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 
-/// Engine boundary used by the app. A future Aether backend can implement this
-/// contract without changing screens, server lists or network preferences.
+/// VPN core lifecycle boundary used by the app. Xray is the current VPN
+/// backend; the optional Aether SOCKS transport is supervised separately and
+/// does not replace Android's VpnService/TUN implementation.
 abstract interface class Click2RayCoreEngine {
   String get id;
   String get displayName;
