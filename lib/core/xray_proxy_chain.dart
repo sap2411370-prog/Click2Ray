@@ -2,10 +2,9 @@ import 'dart:convert';
 
 /// Composes profiles in user-visible order: first = entry, last = exit.
 ///
-/// Xray's proxySettings is a transport dialer: the outbound whose
-/// proxySettings names another outbound establishes its server connection
-/// through that other outbound. Therefore the final/exit profile is the
-/// default outbound, and each later hop is dialed through the previous hop.
+/// Xray 26.9.9 removed the legacy outbound proxySettings field. Chaining is
+/// expressed with streamSettings.sockopt.dialerProxy. The exit profile is the
+/// default outbound and is dialed through the previous hop, recursively.
 class XrayProxyChainBuilder {
   const XrayProxyChainBuilder._();
 
@@ -49,10 +48,28 @@ class XrayProxyChainBuilder {
     for (var i = 0; i < primaryOutbounds.length; i++) {
       final outbound = primaryOutbounds[i];
       outbound['tag'] = tags[i];
+      final streamRaw = outbound['streamSettings'];
+      final stream = streamRaw is Map
+          ? Map<String, dynamic>.from(streamRaw)
+          : <String, dynamic>{};
+      final sockoptRaw = stream['sockopt'];
+      final sockopt = sockoptRaw is Map
+          ? Map<String, dynamic>.from(sockoptRaw)
+          : <String, dynamic>{};
+      // Remove legacy field: Xray 26.9.9 rejects it at startup.
+      outbound.remove('proxySettings');
       if (i == 0) {
-        outbound.remove('proxySettings');
+        sockopt.remove('dialerProxy');
       } else {
-        outbound['proxySettings'] = <String, dynamic>{'tag': tags[i - 1]};
+        sockopt['dialerProxy'] = tags[i - 1];
+      }
+      if (sockopt.isNotEmpty) {
+        stream['sockopt'] = sockopt;
+      } else {
+        stream.remove('sockopt');
+      }
+      if (stream.isNotEmpty) {
+        outbound['streamSettings'] = stream;
       }
     }
 
@@ -68,8 +85,6 @@ class XrayProxyChainBuilder {
       }
     }
 
-    // Xray's first outbound is the default route, so put the selected exit
-    // profile first while preserving entry -> exit in the proxySettings links.
     final exitTag = tags.last;
     final routingRaw = first['routing'];
     if (routingRaw is Map) {
