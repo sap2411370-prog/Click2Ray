@@ -10,7 +10,7 @@ void main() {
       {'protocol': 'freedom', 'tag': 'direct'},
       {'protocol': 'blackhole', 'tag': 'block'},
     ],
-    'routing': {'rules': []},
+    'routing': {'rules': [{'type': 'field', 'outboundTag': tag}]},
   };
 
   test('builds a two-hop chain in traffic order', () {
@@ -25,6 +25,7 @@ void main() {
     expect(outbounds[1].containsKey('proxySettings'), isFalse);
     expect(outbounds.any((item) => item['tag'] == 'direct'), isTrue);
     expect(outbounds.any((item) => item['tag'] == 'block'), isTrue);
+    expect(result['routing']['rules'][0]['outboundTag'], 'click2ray-chain-1');
   });
 
   test('rejects a chain member without a proxy outbound', () {
