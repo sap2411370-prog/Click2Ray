@@ -79,7 +79,7 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
   String domainStrategy = 'IPIfNonMatch';
   List<String> proxyChainConfigs = [];
   bool githubHunterBusy = false;
-  bool autoSwitchEnabled = true;
+  bool autoSwitchEnabled = true;\n  bool autoReconnectOnNetworkChange = true;\n  bool _networkChangePending = false;
   bool autoSwitchInProgress = false;
   bool manualDisconnectRequested = false;
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
@@ -413,7 +413,7 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
       ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       useAetherEngine = prefs.getBool('click2ray_use_aether') ?? false;
-      autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;
+      autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;\n      autoReconnectOnNetworkChange = prefs.getBool('click2ray_auto_reconnect_network') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
       dnsQueryStrategy = prefs.getString('click2ray_dns_query_strategy') ?? 'UseIP';
@@ -428,7 +428,7 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
     await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setBool('click2ray_use_aether', useAetherEngine);
-    await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);
+    await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);\n    await prefs.setBool('click2ray_auto_reconnect_network', autoReconnectOnNetworkChange);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
     await prefs.setString('click2ray_dns_query_strategy', dnsQueryStrategy);
@@ -1777,7 +1777,17 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
         },
         secondary: const Icon(Icons.swap_horiz_rounded, color: Click2RayTheme.cyanBright),
         title: const Text('تعویض خودکار سرور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-        subtitle: const Text('پس از قطع ناخواسته، سرورهای جایگزین را امتحان می‌کند؛ با تغییر Wi‑Fi/داده همراه نیز همان سرور را بازیابی می‌کند. در اتصال زنجیره‌ای فقط بازیابی شبکه‌ای اعمال می‌شود.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+        subtitle: const Text('پس از قطع ناخواسته اتصال، حداکثر سه سرور جایگزین آزمایش‌شده را امتحان می‌کند؛ در اتصال زنجیره‌ای غیرفعال است.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+      )),
+      Card(child: SwitchListTile(
+        value: autoReconnectOnNetworkChange,
+        onChanged: (value) async {
+          setState(() => autoReconnectOnNetworkChange = value);
+          await _saveNetworkSettings();
+        },
+        secondary: const Icon(Icons.wifi_find_rounded, color: Click2RayTheme.cyanBright),
+        title: const Text('بازیابی اتصال هنگام تغییر شبکه', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        subtitle: const Text('با جابه‌جایی Wi‑Fi و اینترنت همراه، همان سرور یا زنجیره انتخابی را دوباره راه‌اندازی می‌کند؛ مستقل از تعویض خودکار سرور.', style: TextStyle(fontSize: 11, color: Colors.white60)),
       )),
       Card(child: SwitchListTile(
         value: useAetherEngine,
