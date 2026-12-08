@@ -7,8 +7,11 @@ import sys
 root = Path.home() / ".pub-cache/hosted/pub.dev/flutter_v2ray_client-3.5.0/android/src/main/java/dev/amirzr/flutter_v2ray_client/v2ray"
 service_path = root / "services/V2rayVPNService.java"
 utilities_path = root / "utils/Utilities.java"
+plugin_path = root.parent.parent / "FlutterV2rayPlugin.java"
+manager_source = Path(__file__).with_name("AetherProcessManager.java")
+manager_target = root.parent / "AetherProcessManager.java"
 
-for path in (service_path, utilities_path):
+for path in (service_path, utilities_path, plugin_path, manager_source):
     if not path.is_file():
         raise SystemExit(f"Expected flutter_v2ray_client 3.5.0 source not found: {path}")
 
@@ -179,6 +182,59 @@ if old_dns not in utilities2:
     raise SystemExit("Could not locate DNS queryStrategy block.")
 utilities2 = utilities2.replace(old_dns, new_dns, 1)
 
+# Add a native Aether process bridge to the pinned plugin. The Aether executable
+# is built separately and packaged in the plugin's jniLibs/<abi>/libaether.so.
+plugin = plugin_path.read_text(encoding="utf-8")
+manager_java = manager_source.read_text(encoding="utf-8")
+field_anchor = "    private final ExecutorService executor = Executors.newCachedThreadPool();"
+field_insert = field_anchor + "\n    private static AetherProcessManager aetherProcessManager;"
+if field_anchor not in plugin:
+    raise SystemExit("Could not locate FlutterV2rayPlugin executor field.")
+plugin = plugin.replace(field_anchor, field_insert, 1)
+
+context_anchor = "        this.appContext = binding.getApplicationContext();"
+context_insert = context_anchor + "\n        aetherProcessManager = AetherProcessManager.getInstance(this.appContext);"
+if context_anchor not in plugin:
+    raise SystemExit("Could not locate FlutterV2rayPlugin application context setup.")
+plugin = plugin.replace(context_anchor, context_insert, 1)
+
+case_anchor = "                default:\n                    break;"
+case_insert = '''                case "startAether":
+                    executor.submit(() -> {
+                        try {
+                            boolean ipv6 = Boolean.TRUE.equals(call.argument("ipv6"));
+                            result.success(aetherProcessManager.start(ipv6));
+                        } catch (Exception e) {
+                            Log.e("FlutterV2rayPlugin", "Aether startup failed", e);
+                            result.error("AETHER_START", e.getMessage(), null);
+                        }
+                    });
+                    break;
+                case "stopAether":
+                    executor.submit(() -> {
+                        try {
+                            aetherProcessManager.stop();
+                            result.success(null);
+                        } catch (Exception e) {
+                            result.error("AETHER_STOP", e.getMessage(), null);
+                        }
+                    });
+                    break;
+                case "aetherStatus":
+                    result.success(aetherProcessManager != null && aetherProcessManager.isRunning());
+                    break;
+                case "aetherLastLog":
+                    result.success(aetherProcessManager == null ? "" : aetherProcessManager.getLastOutput());
+                    break;
+                default:
+                    break;'''
+if case_anchor not in plugin:
+    raise SystemExit("Could not locate FlutterV2rayPlugin method switch default.")
+plugin = plugin.replace(case_anchor, case_insert, 1)
+
+# Copy the manager into the plugin Java package and persist all patched sources.
 service_path.write_text(service2, encoding="utf-8")
 utilities_path.write_text(utilities2, encoding="utf-8")
-print("Patched flutter_v2ray_client 3.5.0: dual-stack TUN, IPv4 fallback, fail-closed IPv6, and DNS family strategy.")
+plugin_path.write_text(plugin, encoding="utf-8")
+manager_target.write_text(manager_java, encoding="utf-8")
+print("Patched flutter_v2ray_client 3.5.0: dual-stack TUN, IPv4 fallback, fail-closed IPv6, DNS strategy, and native Aether bridge.")
