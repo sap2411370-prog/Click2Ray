@@ -451,6 +451,10 @@ class _HomePageState extends State<HomePage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IP معتبر وارد کنید')));
       return;
     }
+    if (dns == 'custom' && !ipv6 && address.contains(':')) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای استفاده از DNS مبتنی بر IPv6، ابتدا پشتیبانی IPv6 را فعال کنید')));
+      return;
+    }
     if (!mounted) return;
     setState(() {
       bypassLan = lan;
