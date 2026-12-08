@@ -77,6 +77,8 @@ public final class AetherProcessManager {
         builder.environment().put("HOME", workDir.getAbsolutePath());
         builder.environment().put("TMPDIR", context.getCacheDir().getAbsolutePath());
         builder.environment().put("AETHER_CONFIG", config.getAbsolutePath());
+        builder.environment().put("AETHER_MASQUE_CONFIG", new File(workDir, "aether-masque.toml").getAbsolutePath());
+        builder.environment().put("AETHER_WG_CONFIG", new File(workDir, "aether-wg.toml").getAbsolutePath());
         builder.environment().put("AETHER_LOG_LEVEL", "info");
         builder.environment().put("RUST_LOG", "info,aether=info");
 
