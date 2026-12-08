@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'core/xray_proxy_chain.dart';
+import 'theme/click2ray_theme.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -24,16 +25,7 @@ class Click2RayApp extends StatelessWidget {
     locale: const Locale('fa'),
     supportedLocales: const [Locale('fa'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF21B6D7), brightness: Brightness.dark, surface: const Color(0xFF0D1B29)),
-      scaffoldBackgroundColor: const Color(0xFF07111D),
-      appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF07111D), foregroundColor: Color(0xFFEAF6FC), centerTitle: false, elevation: 0, scrolledUnderElevation: 0),
-      cardTheme: CardThemeData(color: const Color(0xFF102233), elevation: 0, margin: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFF20384B)))),
-      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF102233), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF20384B))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF21B6D7), width: 1.4))),
-      dividerColor: const Color(0xFF20384B),
-    ),
+    theme: Click2RayTheme.dark,
     home: const HomePage(),
   );
 }
@@ -997,6 +989,7 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: $activeDns · IPv6: ${ipv6Enabled ? 'روشن' : 'خاموش'}'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
+      ListTile(leading: const Icon(Icons.account_tree_rounded), title: const Text('پروکسی زنجیره‌ای'), subtitle: Text(proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'اتصال چندمرحله‌ای'), onTap: () { Navigator.pop(context); _showProxyChainSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
       ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
@@ -1064,6 +1057,7 @@ class _HomePageState extends State<HomePage> {
             _featurePill('IPv6 دوگانه', ipv6Enabled, Icons.public_rounded),
             _featurePill('مسیریابی هوشمند', smartRoutingEnabled, Icons.route_rounded),
             _featurePill('محافظت نشت IPv6', true, Icons.shield_rounded),
+            _featurePill('زنجیره ' + proxyChainConfigs.length.toString() + ' مرحله‌ای', proxyChainConfigs.length > 1, Icons.account_tree_rounded),
           ]),
           if (testing) ...[
             const SizedBox(height: 12),
