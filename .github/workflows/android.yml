@@ -42,7 +42,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Create Android platform scaffolding
         run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
-      - name: Add Internet permission for release builds
+      - name: Add native Android Kill Switch status bridge\n        run: python3 tool/patch_android_killswitch.py\n      - name: Add Internet permission for release builds
         run: |
           python3 - <<'PY'
           from pathlib import Path
