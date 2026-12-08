@@ -179,7 +179,7 @@ class _HomePageState extends State<HomePage> {
       manualDisconnectRequested = false;
       await toggleConnection();
       final deadline = DateTime.now().add(const Duration(seconds: 18));
-      while (mounted && DateTime.now().isBefore(deadline) && !connected && !connectionBusy) {
+      while (mounted && DateTime.now().isBefore(deadline) && !connected) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
       }
       if (mounted && !connected) {
@@ -1700,7 +1700,7 @@ class _HomePageState extends State<HomePage> {
         },
         secondary: const Icon(Icons.swap_horiz_rounded, color: Click2RayTheme.cyanBright),
         title: const Text('تعویض خودکار سرور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-        subtitle: const Text('پس از قطع ناخواسته اتصال، حداکثر سه سرور پاسخ‌گوی دیگر را امتحان می‌کند. در اتصال زنجیره‌ای اجرا نمی‌شود.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+        subtitle: const Text('پس از قطع ناخواسته، سرورهای جایگزین را امتحان می‌کند؛ با تغییر Wi‑Fi/داده همراه نیز همان سرور را بازیابی می‌کند. در اتصال زنجیره‌ای فقط بازیابی شبکه‌ای اعمال می‌شود.', style: TextStyle(fontSize: 11, color: Colors.white60)),
       )),
       Card(child: SwitchListTile(
         value: useAetherEngine,
