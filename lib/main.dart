@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'core/xray_proxy_chain.dart';
+import 'core/aether_bridge.dart';
 import 'core/core_engine.dart';
 import 'theme/click2ray_theme.dart';
 
@@ -67,6 +68,7 @@ class _HomePageState extends State<HomePage> {
   bool bypassLan = true;
   bool ipv6Enabled = true;
   bool smartRoutingEnabled = true;
+  bool useAetherEngine = false;
   String dnsMode = 'cloudflare';
   String customDns = '1.1.1.1';
   String dnsQueryStrategy = 'UseIP';
@@ -235,6 +237,7 @@ class _HomePageState extends State<HomePage> {
       bypassLan = prefs.getBool('click2ray_bypass_lan') ?? true;
       ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
+      useAetherEngine = prefs.getBool('click2ray_use_aether') ?? false;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
       dnsQueryStrategy = prefs.getString('click2ray_dns_query_strategy') ?? 'UseIP';
@@ -248,6 +251,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setBool('click2ray_bypass_lan', bypassLan);
     await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
+    await prefs.setBool('click2ray_use_aether', useAetherEngine);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
     await prefs.setString('click2ray_dns_query_strategy', dnsQueryStrategy);
@@ -320,6 +324,46 @@ class _HomePageState extends State<HomePage> {
     return source;
   }
 
+  String _routeConfigThroughAether(String source) {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('ساختار تنظیمات Xray برای Aether معتبر نیست');
+    }
+    final config = Map<String, dynamic>.from(decoded);
+    final rawOutbounds = config['outbounds'];
+    if (rawOutbounds is! List) {
+      throw const FormatException('فهرست outbound در تنظیمات Xray پیدا نشد');
+    }
+    final outbounds = rawOutbounds
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList();
+    const directProtocols = {'freedom', 'blackhole', 'dns', 'loopback'};
+    Map<String, dynamic>? finalProxy;
+    for (final outbound in outbounds) {
+      final protocol = (outbound['protocol'] ?? '').toString().toLowerCase();
+      if (!directProtocols.contains(protocol) && outbound['tag'] != 'click2ray-aether') {
+        finalProxy = outbound;
+      }
+    }
+    if (finalProxy == null) {
+      throw const FormatException('هیچ outbound پروکسی برای اتصال به Aether وجود ندارد');
+    }
+    finalProxy['proxySettings'] = <String, dynamic>{'tag': 'click2ray-aether'};
+    outbounds.removeWhere((item) => item['tag'] == 'click2ray-aether');
+    outbounds.add(<String, dynamic>{
+      'tag': 'click2ray-aether',
+      'protocol': 'socks',
+      'settings': <String, dynamic>{
+        'servers': <Map<String, dynamic>>[
+          <String, dynamic>{'address': '127.0.0.1', 'port': 1819}
+        ]
+      }
+    });
+    config['outbounds'] = outbounds;
+    return jsonEncode(config);
+  }
+
   Future<void> _exportBackup() async {
     final backup = <String, dynamic>{
       'format': 'click2ray-backup',
@@ -332,6 +376,7 @@ class _HomePageState extends State<HomePage> {
       'bypassLan': bypassLan,
       'ipv6Enabled': ipv6Enabled,
       'smartRoutingEnabled': smartRoutingEnabled,
+      'useAetherEngine': useAetherEngine,
       'dnsMode': dnsMode,
       'customDns': customDns,
       'dnsQueryStrategy': dnsQueryStrategy,
@@ -376,6 +421,7 @@ class _HomePageState extends State<HomePage> {
       final restoredLan = data['bypassLan'] == true;
       final restoredIpv6 = data['ipv6Enabled'] != false;
       final restoredSmartRouting = data['smartRoutingEnabled'] != false;
+      final restoredAether = data['useAetherEngine'] == true;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
       await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
@@ -383,6 +429,7 @@ class _HomePageState extends State<HomePage> {
       await prefs.setBool('click2ray_bypass_lan', restoredLan);
       await prefs.setBool('click2ray_ipv6_enabled', restoredIpv6);
       await prefs.setBool('click2ray_smart_routing', restoredSmartRouting);
+      await prefs.setBool('click2ray_use_aether', restoredAether);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_dns_query_strategy', restoredDnsStrategy);
@@ -397,6 +444,7 @@ class _HomePageState extends State<HomePage> {
         bypassLan = restoredLan;
         ipv6Enabled = restoredIpv6;
         smartRoutingEnabled = restoredSmartRouting;
+        useAetherEngine = restoredAether;
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         dnsQueryStrategy = restoredDnsStrategy;
@@ -730,6 +778,7 @@ class _HomePageState extends State<HomePage> {
       var stopped = false;
       try {
         await coreEngine.stop().timeout(const Duration(seconds: 12));
+        if (useAetherEngine) await AetherBridge.stop().timeout(const Duration(seconds: 8));
         stopped = true;
       } on TimeoutException {
         if (mounted) setState(() => connectionInfo = 'پاسخ موتور برای قطع اتصال دیر شد؛ وضعیت را بررسی کنید');
@@ -753,20 +802,27 @@ class _HomePageState extends State<HomePage> {
     try {
       final chainLinks = proxyChainConfigs.isEmpty ? <String>[link] : proxyChainConfigs;
       final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
-      final effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
+      var effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
+      if (useAetherEngine) effectiveConfig = _routeConfigThroughAether(effectiveConfig);
       final parser = V2ray.parseFromURL(link);
       final permission = await coreEngine.requestPermission().timeout(const Duration(seconds: 20));
       if (!permission) {
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
+      if (useAetherEngine) {
+        if (chainLinks.length > 1) throw StateError('برای آزمایش Aether فعلاً زنجیره داخلی چندسروری را غیرفعال کنید.');
+        if (mounted) setState(() => connectionInfo = 'در حال راه‌اندازی موتور آزمایشی Aether…');
+        await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
+      }
       await coreEngine.start(
-        remark: chainLinks.length > 1 ? 'Click2Ray · زنجیره ' + chainLinks.length.toString() + ' مرحله‌ای' : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark),
+        remark: (useAetherEngine ? 'Click2Ray · Aether + Xray' : (chainLinks.length > 1 ? 'Click2Ray · زنجیره ' + chainLinks.length.toString() + ' مرحله‌ای' : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark))),
         config: effectiveConfig,
         blockedApps: excludedApps.toList(),
       ).timeout(const Duration(seconds: 25));
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
     } on TimeoutException {
+      if (useAetherEngine) { try { await AetherBridge.stop(); } catch (_) {} }
       // A stalled platform-channel call must not leave the UI permanently busy.
       // Ask the native service to stop in case startup partially succeeded.
       try {
@@ -777,6 +833,7 @@ class _HomePageState extends State<HomePage> {
         connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
       });
     } catch (e) {
+      if (useAetherEngine) { try { await AetherBridge.stop(); } catch (_) {} }
       if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $e'; });
     } finally {
       if (mounted) setState(() => connectionBusy = false);
@@ -1126,6 +1183,16 @@ class _HomePageState extends State<HomePage> {
       const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
       const SizedBox(height: 16),
       _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
+      Card(child: SwitchListTile(
+        value: useAetherEngine,
+        onChanged: connected || connectionBusy ? null : (value) async {
+          setState(() => useAetherEngine = value);
+          await _saveNetworkSettings();
+        },
+        secondary: const Icon(Icons.hub_rounded, color: Click2RayTheme.cyanBright),
+        title: const Text('موتور آزمایشی Aether', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        subtitle: const Text('Xray رابط VPN را نگه می‌دارد و ترافیک خروجی را به SOCKS5 موتور Aether می‌سپارد. پیش‌فرض خاموش است.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+      )),
       _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', () async { await _showProxyChainSettings(); }),
       _settingsAction(Icons.apps_rounded, 'تونل برنامه‌ها', excludedApps.length.toString() + ' برنامه مستثنا از VPN', _showAppExclusions),
       _settingsAction(Icons.monitor_heart_rounded, 'گزارش و اطلاعات موتور', 'Xray ' + coreVersion, _showEngineDiagnostics),
