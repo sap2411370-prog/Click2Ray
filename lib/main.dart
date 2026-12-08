@@ -89,6 +89,10 @@ class _HomePageState extends State<HomePage> {
   String _networkSignature = '';
   int _networkChangeToken = 0;
   bool _networkRecoveryInProgress = false;
+  DateTime? _sessionStartedAt;
+  Map<String, int>? _sessionTrafficStart;
+  String? _sessionServerLabel;
+  List<Map<String, dynamic>> _sessionHistory = [];
   String githubHunterStatus = 'آماده جست‌وجو در مخازن عمومی GitHub';
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
@@ -112,6 +116,11 @@ class _HomePageState extends State<HomePage> {
         if (isStopped) connected = false;
         connectionInfo = status.state.toString();
       });
+      if (!wasConnected && nowConnected) {
+        unawaited(_beginSessionTracking());
+      } else if (wasConnected && isStopped) {
+        unawaited(_finishSessionTracking());
+      }
       if (wasConnected && isStopped && autoSwitchEnabled &&
           !_networkChangePending && !manualDisconnectRequested && !autoSwitchInProgress) {
         Future<void>.delayed(const Duration(milliseconds: 350), _recoverWithNextServer);
@@ -123,6 +132,7 @@ class _HomePageState extends State<HomePage> {
     _loadSavedFeeds();
     _loadExcludedApps();
     _loadNetworkSettings();
+    _loadSessionHistory();
     _startNetworkMonitoring();
   }
 
@@ -316,6 +326,181 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+
+  Future<void> _loadSessionHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_session_history');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List && mounted) {
+        setState(() => _sessionHistory = decoded
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList());
+      }
+    } catch (_) {}
+  }
+
+  Future<Map<String, int>?> _readUidTrafficStats() async {
+    try {
+      final raw = await _systemVpnChannel.invokeMapMethod<String, dynamic>(
+          'readUidTrafficStats');
+      if (raw == null || raw['rxBytes'] is! num || raw['txBytes'] is! num) {
+        return null;
+      }
+      final rx = (raw['rxBytes'] as num).toInt();
+      final tx = (raw['txBytes'] as num).toInt();
+      if (rx < 0 || tx < 0) return null;
+      return {'rx': rx, 'tx': tx};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _beginSessionTracking() async {
+    if (_sessionStartedAt != null) return;
+    final startTraffic = await _readUidTrafficStats();
+    if (!mounted || !connected || _sessionStartedAt != null) return;
+    _sessionStartedAt = DateTime.now();
+    _sessionTrafficStart = startTraffic;
+    final link = selectedConfig;
+    _sessionServerLabel = link == null ? 'سرور نامشخص' : label(link, 0);
+  }
+
+  Future<void> _finishSessionTracking() async {
+    final started = _sessionStartedAt;
+    if (started == null) return;
+    final trafficStart = _sessionTrafficStart;
+    final server = _sessionServerLabel ?? 'سرور نامشخص';
+    _sessionStartedAt = null;
+    _sessionTrafficStart = null;
+    _sessionServerLabel = null;
+
+    final trafficEnd = await _readUidTrafficStats();
+    int? rx;
+    int? tx;
+    if (trafficStart != null && trafficEnd != null &&
+        trafficEnd['rx']! >= trafficStart['rx']! &&
+        trafficEnd['tx']! >= trafficStart['tx']!) {
+      rx = trafficEnd['rx']! - trafficStart['rx']!;
+      tx = trafficEnd['tx']! - trafficStart['tx']!;
+    }
+    final ended = DateTime.now();
+    final record = <String, dynamic>{
+      'server': server,
+      'startedAt': started.toIso8601String(),
+      'endedAt': ended.toIso8601String(),
+      'durationSeconds': ended.difference(started).inSeconds,
+      'rxBytes': rx,
+      'txBytes': tx,
+      'trafficScope': 'app_uid',
+    };
+    _sessionHistory.insert(0, record);
+    if (_sessionHistory.length > 100) {
+      _sessionHistory = _sessionHistory.take(100).toList();
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_session_history', jsonEncode(_sessionHistory));
+    if (mounted) setState(() {});
+  }
+
+  String _formatSessionDuration(int seconds) {
+    final duration = Duration(seconds: seconds < 0 ? 0 : seconds);
+    final hours = duration.inHours;
+    final minutes = duration.inMinutes.remainder(60);
+    final secs = duration.inSeconds.remainder(60);
+    if (hours > 0) return '${hours}س ${minutes}د';
+    if (minutes > 0) return '${minutes}د ${secs}ث';
+    return '${secs}ث';
+  }
+
+  String _formatTrafficBytes(dynamic value) {
+    if (value is! num || value < 0) return 'نامشخص';
+    final bytes = value.toDouble();
+    if (bytes < 1024) return '${bytes.toStringAsFixed(0)} B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+
+  Future<void> _showUsageReport() async {
+    final activeSeconds = _sessionStartedAt == null
+        ? 0 : DateTime.now().difference(_sessionStartedAt!).inSeconds;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('گزارش مصرف و مدت اتصال'),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_sessionStartedAt != null) ...[
+                  const Text('نشست فعال', style: TextStyle(fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 5),
+                  Text(_sessionServerLabel ?? 'سرور نامشخص'),
+                  Text('مدت اتصال: ${_formatSessionDuration(activeSeconds)}',
+                      style: const TextStyle(color: Color(0xFF70DDB8))),
+                  const Divider(height: 20),
+                ],
+                const Text('سابقه نشست‌ها', style: TextStyle(fontWeight: FontWeight.w800)),
+                const SizedBox(height: 6),
+                if (_sessionHistory.isEmpty)
+                  const Text('هنوز نشست ثبت‌شده‌ای وجود ندارد.',
+                      style: TextStyle(color: Colors.white60, fontSize: 12)),
+                for (final item in _sessionHistory) ...[
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: Text((item['server'] ?? 'سرور نامشخص').toString(),
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    subtitle: Text(
+                      '${item['startedAt'] == null ? '' : DateTime.tryParse(item['startedAt'].toString())?.toLocal().toString().substring(0, 16) ?? ''}\n'
+                      'مدت: ${_formatSessionDuration((item['durationSeconds'] as num?)?.toInt() ?? 0)}',
+                      style: const TextStyle(fontSize: 10, color: Colors.white60)),
+                    trailing: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('دریافت ${_formatTrafficBytes(item['rxBytes'])}',
+                            style: const TextStyle(fontSize: 9)),
+                        Text('ارسال ${_formatTrafficBytes(item['txBytes'])}',
+                            style: const TextStyle(fontSize: 9)),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                ],
+                const SizedBox(height: 10),
+                const Text(
+                  'مهم: مدت اتصال به سرور انتخاب‌شده ثبت می‌شود. حجم دریافت/ارسال از شمارنده ترافیک UID خود برنامه اندروید محاسبه می‌شود؛ این عدد ترافیک همه برنامه‌های عبوری از VPN نیست و ممکن است شامل ارتباطات پس‌زمینه Click2Ray باشد. بنابراین آمار حجمی تقریبی است، نه مصرف دقیق تونل یا هر سرور.',
+                  style: TextStyle(fontSize: 10, color: Colors.orangeAccent),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+          if (_sessionHistory.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                final prefs = await SharedPreferences.getInstance();
+                await prefs.remove('click2ray_session_history');
+                _sessionHistory.clear();
+                if (ctx.mounted) Navigator.pop(ctx);
+                if (mounted) setState(() {});
+              },
+              child: const Text('پاک‌کردن سوابق'),
+            ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _showKillSwitchGuide() async {
     Map<String, dynamic>? status;
@@ -1609,6 +1794,7 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.account_tree_rounded), title: const Text('پروکسی زنجیره‌ای'), subtitle: Text(proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'اتصال چندمرحله‌ای'), onTap: () { Navigator.pop(context); _showProxyChainSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
+      ListTile(leading: const Icon(Icons.data_usage_rounded), title: const Text('گزارش مصرف و مدت اتصال'), subtitle: const Text('سابقه نشست‌ها و آمار تقریبی ترافیک برنامه'), onTap: () { Navigator.pop(context); _showUsageReport(); }),
       ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
     ]))),
