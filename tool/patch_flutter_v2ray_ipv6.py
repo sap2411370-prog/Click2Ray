@@ -110,6 +110,12 @@ replacement = r'''    private boolean establishVpnInterface() {
         }
         if (v2rayConfig.BLOCKED_APPS != null) {
             for (String app : v2rayConfig.BLOCKED_APPS) {
+                // In Xray mode the app itself must stay in the TUN so its
+                // security probes measure the VPN route. Aether mode excludes
+                // the app above to prevent its unprotected native sockets looping.
+                if (!aetherEnabled && getPackageName().equals(app)) {
+                    continue;
+                }
                 try {
                     builder.addDisallowedApplication(app);
                 } catch (Exception ignored) {
