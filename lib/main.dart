@@ -252,6 +252,43 @@ class _HomePageState extends State<HomePage> {
         }
         dns['servers'] = servers;
         config['dns'] = dns;
+
+        // The native VpnService treats bypassSubnets as INCLUDED routes,
+        // not exclusions. Keep a full-device tunnel and bypass private LAN
+        // destinations inside Xray routing instead.
+        final routingRaw = config['routing'];
+        final routing = routingRaw is Map
+            ? Map<String, dynamic>.from(routingRaw)
+            : <String, dynamic>{};
+        final rulesRaw = routing['rules'];
+        final rules = rulesRaw is List
+            ? List<dynamic>.from(rulesRaw)
+            : <dynamic>[];
+        if (bypassLan) {
+          const privateLanCidrs = <String>[
+            '10.0.0.0/8',
+            '172.16.0.0/12',
+            '192.168.0.0/16',
+            '169.254.0.0/16',
+            'fc00::/7',
+            'fe80::/10',
+          ];
+          // Avoid adding an identical rule repeatedly if this config is reused.
+          final hasLanRule = rules.any((rule) =>
+              rule is Map &&
+              rule['outboundTag'] == 'direct' &&
+              rule['click2rayLanBypass'] == true);
+          if (!hasLanRule) {
+            rules.insert(0, <String, dynamic>{
+              'type': 'field',
+              'ip': privateLanCidrs,
+              'outboundTag': 'direct',
+              'click2rayLanBypass': true,
+            });
+          }
+        }
+        routing['rules'] = rules;
+        config['routing'] = routing;
         return jsonEncode(config);
       }
     } catch (_) {}
@@ -530,7 +567,9 @@ class _HomePageState extends State<HomePage> {
         remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
         config: _runtimeConfig(parser.getFullConfiguration()),
         blockedApps: excludedApps.toList(),
-        bypassSubnets: bypassLan ? const ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'] : null,
+        // Do not pass BYPASS_SUBNETS: the plugin currently maps those
+        // entries to included VPN routes, which can route only LAN traffic.
+        bypassSubnets: null,
         proxyOnly: false,
       );
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
