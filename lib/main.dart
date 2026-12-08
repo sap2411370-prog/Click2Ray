@@ -300,6 +300,35 @@ class _HomePageState extends State<HomePage> {
   }
 
 
+  Future<void> _showKillSwitchGuide() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(children: [
+          Icon(Icons.shield_rounded, color: Click2RayTheme.cyanBright),
+          SizedBox(width: 8),
+          Expanded(child: Text('محافظت هنگام قطع VPN')),
+        ]),
+        content: const SingleChildScrollView(child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('محافظت کامل در سطح اندروید باید از تنظیمات خود سیستم‌عامل فعال شود؛ برنامه‌های VPN اجازه ندارند این قفل سیستمی را بی‌اجازه کاربر فعال کنند.'),
+            SizedBox(height: 12),
+            Text('مراحل فعال‌سازی:', style: TextStyle(fontWeight: FontWeight.w800)),
+            SizedBox(height: 6),
+            Text('۱. تنظیمات گوشی را باز کنید.\n۲. وارد بخش شبکه و اینترنت یا اتصالات شوید.\n۳. بخش VPN را باز کنید و روی چرخ‌دنده Click2Ray بزنید.\n۴. گزینه «VPN همیشه‌فعال» را روشن کنید.\n۵. گزینه «مسدودکردن اتصال‌ها بدون VPN» یا Block connections without VPN را نیز روشن کنید.'),
+            SizedBox(height: 12),
+            Text('نکته مهم: اگر این گزینه آخر فعال باشد، با قطع یا توقف Click2Ray اینترنت برنامه‌ها مسدود می‌شود تا تونل دوباره برقرار شود. در صورت نیاز به اینترنت عادی، باید این محدودیت را از تنظیمات اندروید خاموش کنید.', style: TextStyle(fontSize: 12)),
+            SizedBox(height: 10),
+            Text('این صفحه فقط راهنماست و وضعیت قفل سیستمی را از اندروید نمی‌خواند؛ بنابراین تا زمانی که گزینه‌های بالا را دستی فعال نکرده‌اید، Kill Switch فعال محسوب نمی‌شود.', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.orangeAccent, fontSize: 12)),
+          ],
+        )),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('متوجه شدم'))],
+      ),
+    );
+  }
+
   Future<void> _showEngineDiagnostics() async {
     List<String> logs = const [];
     String errorText = '';
@@ -1692,6 +1721,7 @@ class _HomePageState extends State<HomePage> {
       const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
       const SizedBox(height: 16),
       _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
+      _settingsAction(Icons.shield_rounded, 'محافظت هنگام قطع VPN (Kill Switch)', 'راهنمای فعال‌سازی قفل سراسری اندروید', _showKillSwitchGuide),
       Card(child: SwitchListTile(
         value: autoSwitchEnabled,
         onChanged: (value) async {
