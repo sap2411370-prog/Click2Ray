@@ -34,7 +34,7 @@ Aether's native bridge waits for a successful SOCKS5 CONNECT probe to Cloudflare
 2. Configure a two-hop chain using two independently working profiles.
 3. Connect and check the egress IP in a separate browser app. It should correspond to the chain's final exit, not the first server or ISP.
 4. Repeat with three and four hops, then disconnect/reconnect.
-5. Turn Aether ON and repeat a two-hop chain test. In this mode Aether is the final egress after the configured Xray chain.
+5. Turn Aether ON and repeat a two-hop chain test. In this mode Aether is the transport relay after the configured Xray chain.
 
 ## Evidence to collect
 
