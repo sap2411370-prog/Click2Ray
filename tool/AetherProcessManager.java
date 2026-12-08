@@ -63,8 +63,10 @@ public final class AetherProcessManager {
         List<String> command = new ArrayList<>();
         command.add(binary.getAbsolutePath());
         command.add("--masque");
-        command.add("--balanced");
-        command.add(ipv6Enabled ? "--dual" : "-4");
+        command.add("--scan");
+        command.add("balanced");
+        // Dual-stack is Aether's default. Only force IPv4 when the user disables IPv6.
+        if (!ipv6Enabled) command.add("-4");
         command.add("--quick-reconnect");
         command.add("--bind");
         command.add("127.0.0.1:" + SOCKS_PORT);
