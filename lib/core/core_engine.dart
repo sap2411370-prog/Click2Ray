@@ -11,6 +11,7 @@ abstract interface class Click2RayCoreEngine {
   Future<String> getVersion();
   Future<List<String>> getLogs();
   Future<void> clearLogs();
+  Future<int> getServerDelay({required String config});
   Future<bool> requestPermission();
   Future<void> start({
     required String remark,
@@ -49,6 +50,9 @@ class XrayPluginEngine implements Click2RayCoreEngine {
 
   @override
   Future<void> clearLogs() => _plugin.clearLogs();
+
+  @override
+  Future<int> getServerDelay({required String config}) => _plugin.getServerDelay(config: config);
 
   @override
   Future<bool> requestPermission() => _plugin.requestPermission();
