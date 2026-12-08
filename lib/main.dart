@@ -811,7 +811,6 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       if (useAetherEngine) {
-        if (chainLinks.length > 1) throw StateError('برای آزمایش Aether فعلاً زنجیره داخلی چندسروری را غیرفعال کنید.');
         if (mounted) setState(() => connectionInfo = 'در حال راه‌اندازی موتور آزمایشی Aether…');
         await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
       }
