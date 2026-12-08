@@ -167,9 +167,12 @@ insert = '''            JSONObject json = new JSONObject(config);
             boolean ipv6Enabled = json.optBoolean("_click2ray_ipv6", false);
             json.remove("_click2ray_ipv6");
             JSONArray inbounds = json.optJSONArray("inbounds");'''
-if needle not in utilities:
+if needle in utilities:
+    utilities2 = utilities.replace(needle, insert, 1)
+elif 'json.optBoolean("_click2ray_ipv6", false)' in utilities:
+    utilities2 = utilities
+else:
     raise SystemExit("Could not locate Utilities.ensureTunInbound config parser.")
-utilities2 = utilities.replace(needle, insert, 1)
 old_dns = '''            if (!dns.has("queryStrategy")) {
                 dns.put("queryStrategy", "UseIPv4");
             }'''
@@ -178,9 +181,10 @@ new_dns = '''            if (ipv6Enabled) {
             } else if (!dns.has("queryStrategy")) {
                 dns.put("queryStrategy", "UseIPv4");
             }'''
-if old_dns not in utilities2:
+if old_dns in utilities2:
+    utilities2 = utilities2.replace(old_dns, new_dns, 1)
+elif 'if (ipv6Enabled)' not in utilities2:
     raise SystemExit("Could not locate DNS queryStrategy block.")
-utilities2 = utilities2.replace(old_dns, new_dns, 1)
 
 # Add a native Aether process bridge to the pinned plugin. The Aether executable
 # is built separately and packaged in the plugin's jniLibs/<abi>/libaether.so.
@@ -188,15 +192,17 @@ plugin = plugin_path.read_text(encoding="utf-8")
 manager_java = manager_source.read_text(encoding="utf-8")
 field_anchor = "    private final ExecutorService executor = Executors.newCachedThreadPool();"
 field_insert = field_anchor + "\n    private static AetherProcessManager aetherProcessManager;"
-if field_anchor not in plugin:
-    raise SystemExit("Could not locate FlutterV2rayPlugin executor field.")
-plugin = plugin.replace(field_anchor, field_insert, 1)
+if "private static AetherProcessManager aetherProcessManager;" not in plugin:
+    if field_anchor not in plugin:
+        raise SystemExit("Could not locate FlutterV2rayPlugin executor field.")
+    plugin = plugin.replace(field_anchor, field_insert, 1)
 
 context_anchor = "        this.appContext = binding.getApplicationContext();"
 context_insert = context_anchor + "\n        aetherProcessManager = AetherProcessManager.getInstance(this.appContext);"
-if context_anchor not in plugin:
-    raise SystemExit("Could not locate FlutterV2rayPlugin application context setup.")
-plugin = plugin.replace(context_anchor, context_insert, 1)
+if "aetherProcessManager = AetherProcessManager.getInstance(this.appContext);" not in plugin:
+    if context_anchor not in plugin:
+        raise SystemExit("Could not locate FlutterV2rayPlugin application context setup.")
+    plugin = plugin.replace(context_anchor, context_insert, 1)
 
 case_anchor = "                default:\n                    break;"
 case_insert = '''                case "startAether":
@@ -228,9 +234,10 @@ case_insert = '''                case "startAether":
                     break;
                 default:
                     break;'''
-if case_anchor not in plugin:
-    raise SystemExit("Could not locate FlutterV2rayPlugin method switch default.")
-plugin = plugin.replace(case_anchor, case_insert, 1)
+if 'case "startAether":' not in plugin:
+    if case_anchor not in plugin:
+        raise SystemExit("Could not locate FlutterV2rayPlugin method switch default.")
+    plugin = plugin.replace(case_anchor, case_insert, 1)
 
 # Copy the manager into the plugin Java package and persist all patched sources.
 service_path.write_text(service2, encoding="utf-8")
@@ -247,9 +254,10 @@ stop_insert = '''        try {
 
         try {
             stopForeground(true);'''
-if stop_anchor not in service2:
-    raise SystemExit("Could not locate post-Xray VPN service teardown hook.")
-service2 = service2.replace(stop_anchor, stop_insert, 1)
+if "AetherProcessManager.getInstance(this).stop();" not in service2:
+    if stop_anchor not in service2:
+        raise SystemExit("Could not locate post-Xray VPN service teardown hook.")
+    service2 = service2.replace(stop_anchor, stop_insert, 1)
 
 plugin_path.write_text(plugin, encoding="utf-8")
 manager_target.write_text(manager_java, encoding="utf-8")
