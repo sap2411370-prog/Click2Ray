@@ -153,7 +153,7 @@ public final class AetherProcessManager {
             socket.getOutputStream().write(new byte[] {
                 0x05, 0x01, 0x00, 0x03, 0x0b,
                 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm',
-                0x01, 0xbb
+                0x01, (byte) 0xbb
             });
             byte[] connectReply = new byte[4];
             readFully(socket, connectReply);
