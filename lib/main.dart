@@ -1169,12 +1169,22 @@ class _HomePageState extends State<HomePage> {
             '' => (auditResults['dnsError'] ?? 'آزمون DNS اجرا نشده').toString(),
             _ => 'وضعیت ناشناخته: $status',
           };
-          final resolverLines = resolvers.take(5).map((entry) {
-            final operatorName = (entry['operator'] ?? entry['hostname'] ?? 'Resolver ناشناس').toString();
-            final ip = (entry['ip'] ?? entry['ip_address'] ?? '').toString();
-            final country = (entry['country'] ?? '').toString();
-            return [operatorName, ip, country].where((part) => part.isNotEmpty).join(' · ');
-          }).toList();
+          final resolverGroups = dns['groups'] is List
+              ? (dns['groups'] as List).whereType<Map>().toList()
+              : <Map>[];
+          final resolverLines = resolverGroups.isNotEmpty
+              ? resolverGroups.take(5).map((entry) {
+                  final name = (entry['label'] ?? entry['operator'] ?? 'Resolver ناشناس').toString();
+                  final members = entry['members'] is List ? (entry['members'] as List).length : 0;
+                  final state = (entry['status'] ?? '').toString();
+                  return [name, '$members نشانی', state].where((part) => part.isNotEmpty).join(' · ');
+                }).toList()
+              : resolvers.take(5).map((entry) {
+                  final operatorName = (entry['operator'] ?? entry['hostname'] ?? 'Resolver ناشناس').toString();
+                  final ip = (entry['ip'] ?? entry['ip_address'] ?? '').toString();
+                  final country = (entry['country'] ?? '').toString();
+                  return [operatorName, ip, country].where((part) => part.isNotEmpty).join(' · ');
+                }).toList();
 
           return AlertDialog(
             title: const Text('مرکز سلامت و امنیت'),
@@ -1231,7 +1241,7 @@ class _HomePageState extends State<HomePage> {
                           auditRow('IP دیده‌شده توسط آزمون DNS',
                             [client['ip'], client['org'], client['country']].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
                         auditRow('تعداد پرس‌وجوهای مشاهده‌شده',
-                          '${dns['lookups'] ?? 'نامشخص'} از نام‌های آزمایشی'),
+                          '${dns['lookups'] ?? 'نامشخص'} از ${auditResults['dnsRequested'] ?? 'نامشخص'} نام آزمایشی'),
                         for (final line in resolverLines)
                           auditRow('Resolver مشاهده‌شده', line, warning: status == 'split'),
                         if (resolverLines.isEmpty)
