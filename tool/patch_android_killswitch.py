@@ -12,7 +12,7 @@ if "click2ray/system_vpn" in source:
     print("Android system VPN bridge already present.")
     raise SystemExit(0)
 
-activity_match = re.search(r"class MainActivity\\s*:\\s*FlutterActivity\\s*\\(\\s*\\)\\s*(?:\\{\\s*\\})?", source)
+activity_match = re.search(r"class MainActivity\s*:\s*FlutterActivity\s*\(\s*\)\s*(?:\{\s*\})?", source)
 if not activity_match:
     raise SystemExit("Unexpected Flutter MainActivity template; no changes made.")
 
