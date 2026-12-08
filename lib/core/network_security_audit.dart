@@ -49,6 +49,7 @@ class NetworkSecurityAudit {
       if (hostnames.isEmpty) {
         throw const FormatException('نام آزمایشی DNS دریافت نشد');
       }
+      result['dnsRequested'] = hostnames.length;
 
       // Each hostname is single-use. Resolve both A and AAAA-only names via
       // Android's resolver while the app UID is inside the VPN TUN.
