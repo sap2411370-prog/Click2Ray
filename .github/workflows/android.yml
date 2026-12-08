@@ -2,7 +2,7 @@ name: Build Click2Ray APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'upgrade/**' ]
   workflow_dispatch:
 
 permissions:
@@ -44,6 +44,8 @@ jobs:
           PY
       - name: Resolve packages
         run: flutter pub get
+      - name: Patch Xray VPN service for dual-stack IPv6
+        run: python3 tool/patch_flutter_v2ray_ipv6.py
       - name: Analyze
         run: flutter analyze --no-fatal-infos
       - name: Build release APK
