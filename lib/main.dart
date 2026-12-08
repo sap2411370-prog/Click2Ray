@@ -687,6 +687,10 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> connectToBestServer() async {
     if (connected || connectionBusy) return;
+    if (proxyChainConfigs.length > 1) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای اتصال به بهترین سرور، ابتدا زنجیره پروکسی را غیرفعال کنید.')));
+      return;
+    }
     final ranked = _healthyServersBySpeed();
     if (ranked.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا «تست همه» را اجرا کنید تا بهترین سرور مشخص شود.')));
