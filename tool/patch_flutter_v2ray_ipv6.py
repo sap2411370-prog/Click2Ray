@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Patch flutter_v2ray_client 3.5.0 with dual-stack TUN support for Click2Ray."""
+from pathlib import Path
+import re
+import sys
+
+root = Path.home() / ".pub-cache/hosted/pub.dev/flutter_v2ray_client-3.5.0/android/src/main/java/dev/amirzr/flutter_v2ray_client/v2ray"
+service_path = root / "services/V2rayVPNService.java"
+utilities_path = root / "utils/Utilities.java"
+
+for path in (service_path, utilities_path):
+    if not path.is_file():
+        raise SystemExit(f"Expected flutter_v2ray_client 3.5.0 source not found: {path}")
+
+service = service_path.read_text(encoding="utf-8")
+pattern = re.compile(
+    r"    private boolean establishVpnInterface\(\) \{.*?\n    \}\n\n    private static boolean isPlainIpAddress",
+    re.S,
+)
+replacement = r'''    private boolean establishVpnInterface() {
+        Intent prepareIntent = prepare(this);
+        if (prepareIntent != null) {
+            Log.e("V2rayVPNService", "VPN permission not granted");
+            return false;
+        }
+
+        boolean ipv6Enabled = false;
+        try {
+            JSONObject config = new JSONObject(v2rayConfig.V2RAY_FULL_JSON_CONFIG);
+            ipv6Enabled = config.optBoolean("_click2ray_ipv6", false);
+        } catch (Exception e) {
+            Log.w("V2rayVPNService", "Could not read Click2Ray IPv6 preference", e);
+        }
+
+        try {
+            mInterface = buildVpnInterface(ipv6Enabled);
+            if (mInterface == null) return false;
+            Log.i("V2rayVPNService", ipv6Enabled
+                    ? "Dual-stack IPv4/IPv6 VPN interface established"
+                    : "IPv4 VPN interface established with IPv6 leak protection");
+        } catch (Exception ipv6Error) {
+            if (!ipv6Enabled) {
+                Log.e("V2rayVPNService", "Failed to establish IPv4 VPN interface", ipv6Error);
+                return false;
+            }
+            Log.w("V2rayVPNService", "IPv6 interface unavailable; retrying safely with IPv4-only and IPv6 sinkhole", ipv6Error);
+            try {
+                mInterface = buildVpnInterface(false);
+                if (mInterface == null) return false;
+            } catch (Exception fallbackError) {
+                Log.e("V2rayVPNService", "IPv4 fallback VPN interface also failed", fallbackError);
+                return false;
+            }
+        }
+
+        isRunning = true;
+        vpnInterfaceReady = true;
+        return true;
+    }
+
+    private ParcelFileDescriptor buildVpnInterface(boolean ipv6Enabled) throws Exception {
+        Builder builder = new Builder();
+        builder.setSession(v2rayConfig.REMARK != null ? v2rayConfig.REMARK : "Click2Ray");
+        builder.setMtu(VPN_MTU);
+        builder.addAddress("26.26.26.1", 30);
+        builder.addRoute("0.0.0.0", 0);
+
+        if (ipv6Enabled) {
+            // ULA address for the local TUN endpoint; Xray's native TUN owns packet processing.
+            builder.addAddress("fd00:1:fd00:1:fd00:1:fd00:2", 126);
+            builder.addRoute("::", 0);
+        } else {
+            // Fail closed on devices whose kernel cannot establish an IPv6 VPN interface.
+            builder.addAddress("fd00:1:fd00:1:fd00:1:fd00:1", 126);
+            builder.addRoute("::", 0);
+        }
+
+        try {
+            builder.addDisallowedApplication(getPackageName());
+        } catch (Exception e) {
+            Log.w("V2rayVPNService", "Failed to exclude self from VPN", e);
+        }
+        if (v2rayConfig.BLOCKED_APPS != null) {
+            for (String app : v2rayConfig.BLOCKED_APPS) {
+                try {
+                    builder.addDisallowedApplication(app);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+
+        boolean addedDns = false;
+        try {
+            JSONObject json = new JSONObject(v2rayConfig.V2RAY_FULL_JSON_CONFIG);
+            JSONObject dnsObject = json.optJSONObject("dns");
+            JSONArray serversArray = dnsObject == null ? null : dnsObject.optJSONArray("servers");
+            if (serversArray != null) {
+                for (int i = 0; i < serversArray.length(); i++) {
+                    Object entry = serversArray.get(i);
+                    String candidate = null;
+                    if (entry instanceof String) {
+                        candidate = (String) entry;
+                    } else if (entry instanceof JSONObject) {
+                        candidate = ((JSONObject) entry).optString("address", null);
+                    }
+                    if (candidate != null && isPlainIpAddress(candidate)
+                            && (ipv6Enabled || !candidate.contains(":"))) {
+                        try {
+                            builder.addDnsServer(candidate);
+                            addedDns = true;
+                        } catch (IllegalArgumentException e) {
+                            Log.w("V2rayVPNService", "Skipping unavailable VPN DNS server " + candidate, e);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w("V2rayVPNService", "Could not read DNS servers from Xray config", e);
+        }
+        if (!addedDns) {
+            builder.addDnsServer("1.1.1.1");
+            if (ipv6Enabled) {
+                try {
+                    builder.addDnsServer("2606:4700:4700::1111");
+                } catch (IllegalArgumentException e) {
+                    Log.w("V2rayVPNService", "IPv6 DNS unavailable on this device", e);
+                }
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(false);
+        }
+
+        try {
+            if (mInterface != null) {
+                mInterface.close();
+                mInterface = null;
+            }
+        } catch (Exception ignored) {
+        }
+
+        ParcelFileDescriptor established = builder.establish();
+        if (established == null) {
+            throw new IllegalStateException("VpnService.Builder.establish returned null");
+        }
+        return established;
+    }
+
+    private static boolean isPlainIpAddress'''
+service2, count = pattern.subn(replacement, service, count=1)
+if count != 1:
+    raise SystemExit("Could not locate the expected VPN interface method; no source files changed.")
+
+utilities = utilities_path.read_text(encoding="utf-8")
+needle = '''            JSONObject json = new JSONObject(config);
+            JSONArray inbounds = json.optJSONArray("inbounds");'''
+insert = '''            JSONObject json = new JSONObject(config);
+            boolean ipv6Enabled = json.optBoolean("_click2ray_ipv6", false);
+            json.remove("_click2ray_ipv6");
+            JSONArray inbounds = json.optJSONArray("inbounds");'''
+if needle not in utilities:
+    raise SystemExit("Could not locate Utilities.ensureTunInbound config parser.")
+utilities2 = utilities.replace(needle, insert, 1)
+old_dns = '''            if (!dns.has("queryStrategy")) {
+                dns.put("queryStrategy", "UseIPv4");
+            }'''
+new_dns = '''            if (ipv6Enabled) {
+                dns.put("queryStrategy", "UseIP");
+            } else if (!dns.has("queryStrategy")) {
+                dns.put("queryStrategy", "UseIPv4");
+            }'''
+if old_dns not in utilities2:
+    raise SystemExit("Could not locate DNS queryStrategy block.")
+utilities2 = utilities2.replace(old_dns, new_dns, 1)
+
+service_path.write_text(service2, encoding="utf-8")
+utilities_path.write_text(utilities2, encoding="utf-8")
+print("Patched flutter_v2ray_client 3.5.0: dual-stack TUN, IPv4 fallback, fail-closed IPv6, and DNS family strategy.")
