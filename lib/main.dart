@@ -12,6 +12,7 @@ import 'core/xray_proxy_chain.dart';
 import 'core/aether_bridge.dart';
 import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
+import 'core/github_config_hunter.dart';
 import 'theme/click2ray_theme.dart';
 
 void main() async {
@@ -75,6 +76,8 @@ class _HomePageState extends State<HomePage> {
   String dnsQueryStrategy = 'UseIP';
   String domainStrategy = 'IPIfNonMatch';
   List<String> proxyChainConfigs = [];
+  bool githubHunterBusy = false;
+  String githubHunterStatus = 'آماده جست‌وجو در مخازن عمومی GitHub';
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
     'cloudflare_doh' => 'https://cloudflare-dns.com/dns-query',
@@ -694,6 +697,27 @@ class _HomePageState extends State<HomePage> {
     return healthy;
   }
 
+  Future<void> connectOneTap() async {
+    if (connected || connectionBusy || testing) return;
+    if (_healthyServersBySpeed().isEmpty) {
+      if (!engineReady) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('موتور اتصال هنوز آماده نیست.')),
+        );
+        return;
+      }
+      await testAllConfigs();
+    }
+    if (!mounted || connected || connectionBusy) return;
+    if (_healthyServersBySpeed().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('سرور پاسخ‌گویی پیدا نشد؛ اشتراک‌ها را به‌روزرسانی کنید.')),
+      );
+      return;
+    }
+    await connectToBestServer();
+  }
+
   Future<void> connectToBestServer() async {
     if (connected || connectionBusy) return;
     if (proxyChainConfigs.length > 1) {
@@ -849,6 +873,204 @@ class _HomePageState extends State<HomePage> {
     });
     await _savePersonalConfigs();
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ وارد شد')));
+  }
+
+  Future<void> runGithubHunter() async {
+    if (githubHunterBusy || loading || testing || !engineReady) return;
+    setState(() {
+      githubHunterBusy = true;
+      githubHunterStatus = 'در حال آماده‌سازی جست‌وجو…';
+      info = 'شکارچی هوشمند در حال بررسی مخازن عمومی GitHub است';
+    });
+    final hunter = GithubConfigHunter();
+    try {
+      final discovered = await hunter.discover(onProgress: (message) {
+        if (mounted) setState(() => githubHunterStatus = message);
+      });
+      final existing = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      };
+      final candidates = <String>[];
+      for (final link in discovered) {
+        if (existing.contains(link)) continue;
+        try {
+          final parsed = V2ray.parseFromURL(link);
+          parsed.getFullConfiguration();
+          candidates.add(link);
+        } catch (_) {}
+        if (candidates.length >= 36) break;
+      }
+      if (candidates.isEmpty) {
+        if (mounted) {
+          setState(() {
+            githubHunterStatus = 'کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد';
+            info = githubHunterStatus;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد. بعداً دوباره امتحان کنید.')),
+          );
+        }
+        return;
+      }
+
+      final measured = <String>[];
+      for (var start = 0; start < candidates.length; start += 12) {
+        final batch = candidates.skip(start).take(12).toList();
+        if (mounted) setState(() => githubHunterStatus =
+            'آزمون کیفیت کانفیگ‌ها: ${measured.length} از ${candidates.length}');
+        final results = await Future.wait(batch.map((link) async {
+          try {
+            final parsed = V2ray.parseFromURL(link);
+            final delay = await coreEngine.getServerDelay(
+              config: parsed.getFullConfiguration(),
+            ).timeout(const Duration(seconds: 7));
+            return MapEntry(link, delay > 0 ? delay : -1);
+          } catch (_) {
+            return MapEntry(link, -1);
+          }
+        }));
+        for (final result in results) {
+          delays[result.key] = result.value;
+          if (result.value > 0) measured.add(result.key);
+        }
+      }
+      measured.sort((a, b) => delays[a]!.compareTo(delays[b]!));
+      if (!mounted) return;
+      setState(() {
+        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد';
+      });
+      if (measured.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('کانفیگ پیدا شد، اما هیچ‌کدام در آزمون تأخیر پاسخ ندادند.')),
+        );
+        return;
+      }
+
+      final selected = <String>{};
+      final chosen = await showDialog<List<String>>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, refreshDialog) =>
+          AlertDialog(
+            title: const Text('شکارچی هوشمند کانفیگ'),
+            content: SizedBox(
+              width: 520,
+              height: 440,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${measured.length} کانفیگ پاسخ‌گو؛ مرتب‌شده بر اساس تأخیر تست‌شده',
+                    style: const TextStyle(fontSize: 11, color: Colors.white60)),
+                  const SizedBox(height: 8),
+                  Expanded(child: ListView.builder(
+                    itemCount: measured.length,
+                    itemBuilder: (ctx, index) {
+                      final link = measured[index];
+                      final delay = delays[link] ?? -1;
+                      return CheckboxListTile(
+                        dense: true,
+                        value: selected.contains(link),
+                        onChanged: (value) => refreshDialog(() {
+                          if (value == true) { selected.add(link); }
+                          else { selected.remove(link); }
+                        }),
+                        title: Text(label(link, index), maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12)),
+                        subtitle: Text('${link.split('://').first.toUpperCase()} · ${delay} ms',
+                          style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                        controlAffinity: ListTileControlAffinity.leading,
+                      );
+                    },
+                  )),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx),
+                child: const Text('فعلاً نه')),
+              TextButton(onPressed: () => refreshDialog(() {
+                selected
+                  ..clear()
+                  ..addAll(measured.take(10));
+              }), child: const Text('انتخاب ۱۰ مورد برتر')),
+              FilledButton(
+                onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx, selected.toList()),
+                child: Text('افزودن انتخاب‌شده‌ها (${selected.length})'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (chosen == null || chosen.isEmpty || !mounted) return;
+      const groupName = 'کانفیگ‌های برتر GitHub';
+      setState(() {
+        personalGroups.putIfAbsent(groupName, () => []);
+        for (final link in chosen) {
+          if (!personalGroups[groupName]!.contains(link)) {
+            personalGroups[groupName]!.add(link);
+          }
+        }
+        if (selectedConfig == null) selectedConfig = chosen.first;
+        info = '${chosen.length} کانفیگ از شکارچی GitHub به گروه اختصاصی اضافه شد';
+        githubHunterStatus = info;
+      });
+      await _savePersonalConfigs();
+      await _saveAllConfigs();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${chosen.length} کانفیگ به گروه «کانفیگ‌های برتر GitHub» اضافه شد.')),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => githubHunterStatus = 'جست‌وجو ناموفق بود: $e');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('شکارچی GitHub ناموفق بود: $e')),
+        );
+      }
+    } finally {
+      hunter.close();
+      if (mounted) setState(() => githubHunterBusy = false);
+    }
+  }
+
+  Future<void> _showHealthCenter() async {
+    final healthy = delays.values.where((value) => value > 0).length;
+    final total = _uniqueNodeCount;
+    final checks = <Map<String, dynamic>>[
+      {'title': 'موتور Xray', 'value': engineReady ? 'آماده · $coreVersion' : 'آماده نیست', 'ok': engineReady},
+      {'title': 'وضعیت VPN', 'value': connected ? 'اتصال برقرار' : 'متصل نیست', 'ok': connected},
+      {'title': 'IPv6', 'value': ipv6Enabled ? 'در تنظیمات فعال' : 'غیرفعال', 'ok': ipv6Enabled},
+      {'title': 'DNS انتخابی', 'value': activeDns, 'ok': true},
+      {'title': 'سرورهای پاسخ‌گو', 'value': '$healthy از $total', 'ok': healthy > 0},
+      {'title': 'Aether', 'value': useAetherEngine ? 'فعال · آزمایشی' : 'غیرفعال', 'ok': !useAetherEngine},
+    ];
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('مرکز سلامت و امنیت'),
+      content: SizedBox(width: 480, child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('این گزارش وضعیت محلی برنامه و تنظیمات را نشان می‌دهد؛ فعال‌بودن IPv6 یا DNS به‌تنهایی اثبات‌کننده نبود نشت نیست.',
+            style: TextStyle(fontSize: 11, color: Colors.white60)),
+          const SizedBox(height: 10),
+          for (final item in checks) ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(item['ok'] == true ? Icons.check_circle_outline : Icons.info_outline,
+              color: item['ok'] == true ? Colors.greenAccent : Colors.orangeAccent),
+            title: Text(item['title'].toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            subtitle: Text(item['value'].toString(), style: const TextStyle(fontSize: 11)),
+          ),
+          const Divider(),
+          const Text('برای تأیید نهایی نبود نشت DNS/IP باید آزمون شبکه از داخل گوشی و هنگام اتصال انجام شود.',
+            style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
+        ],
+      )),
+      actions: [
+        TextButton(onPressed: () { Navigator.pop(ctx); _showEngineDiagnostics(); },
+          child: const Text('گزارش موتور')),
+        FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+      ],
+    ));
   }
 
   Future<void> refreshFeeds() async {
@@ -1068,9 +1290,9 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
-              onPressed: !connected && !connectionBusy && !testing ? connectToBestServer : null,
+              onPressed: !connected && !connectionBusy && !testing ? connectOneTap : null,
               icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-              label: const Text('اتصال به بهترین سرور'),
+              label: const Text('اتصال یک‌ضرب'),
             )),
             if (previousConfig != null) ...[
               const SizedBox(width: 8),
@@ -1078,6 +1300,15 @@ class _HomePageState extends State<HomePage> {
             ],
           ]),
           const SizedBox(height: 9),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: githubHunterBusy || loading || testing || !engineReady ? null : runGithubHunter,
+            icon: githubHunterBusy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.travel_explore_rounded, size: 18),
+            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ از GitHub',
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          )),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
               onPressed: loading ? null : refreshFeeds,
@@ -1137,6 +1368,15 @@ class _HomePageState extends State<HomePage> {
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
         TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
       ]),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        onPressed: githubHunterBusy || loading || testing || !engineReady ? null : runGithubHunter,
+        icon: githubHunterBusy
+          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.travel_explore_rounded),
+        label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ از GitHub',
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
       if (testing) ...[
         ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: _uniqueNodeCount == 0 ? null : testedCount / _uniqueNodeCount, minHeight: 5)),
         const SizedBox(height: 5),
@@ -1176,6 +1416,7 @@ class _HomePageState extends State<HomePage> {
       )),
       _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', () async { await _showProxyChainSettings(); }),
       _settingsAction(Icons.apps_rounded, 'تونل برنامه‌ها', excludedApps.length.toString() + ' برنامه مستثنا از VPN', _showAppExclusions),
+      _settingsAction(Icons.health_and_safety_rounded, 'مرکز سلامت و امنیت', 'وضعیت موتور، DNS، IPv6 و سرورها', _showHealthCenter),
       _settingsAction(Icons.monitor_heart_rounded, 'گزارش و اطلاعات موتور', 'Xray ' + coreVersion, _showEngineDiagnostics),
       _settingsAction(Icons.backup_rounded, 'پشتیبان‌گیری و بازیابی', 'ذخیره یا بازیابی سرورها و تنظیمات', _showBackupOptions),
       const SizedBox(height: 18),
