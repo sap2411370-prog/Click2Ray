@@ -21,7 +21,7 @@ void main() {
       expect(outbounds.last['settings']['servers'][0]['port'], 1819);
     });
 
-    test('preserves a multi-server Xray chain and adds Aether as final egress', () {
+    test('preserves the Xray chain and adds Aether as its outer transport relay', () {
       final first = jsonEncode({
         'outbounds': [
           {'tag': 'entry', 'protocol': 'vless', 'settings': {}},
@@ -37,7 +37,7 @@ void main() {
       final composed = XrayProxyChainBuilder.compose([first, second]);
       final result = jsonDecode(XrayAetherRouter.attach(composed)) as Map<String, dynamic>;
       final outbounds = (result['outbounds'] as List).cast<Map>();
-      expect(outbounds[0]['proxySettings']['tag'], 'click2ray-chain-1');
+      expect(outbounds[0]['proxySettings']['tag'], 'entry');
       expect(outbounds[1]['proxySettings']['tag'], 'click2ray-aether');
       expect(outbounds.last['tag'], 'click2ray-aether');
     });
