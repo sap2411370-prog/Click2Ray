@@ -735,12 +735,10 @@ class _HomePageState extends State<HomePage> {
               delays[result.key] = result.value;
               hiddenNodes.remove(result.key);
             } else {
-              // سرور ناموفق به‌طور کامل از منبع/گروه مربوط حذف می‌شود.
-              delays.remove(result.key);
+              // خطای موقت شبکه یا محدودیت تست نباید کانفیگ را از اشتراک کاربر حذف کند.
+              // مقدار منفی یعنی در آخرین آزمایش پاسخ نگرفته؛ کانفیگ برای تست بعدی باقی می‌ماند.
+              delays[result.key] = -1;
               hiddenNodes.remove(result.key);
-              for (final list in nodesByFeed.values) { list.remove(result.key); }
-              for (final list in personalGroups.values) { list.remove(result.key); }
-              if (selectedConfig == result.key) selectedConfig = null;
             }
           }
           testedCount += batch.length;
@@ -750,7 +748,12 @@ class _HomePageState extends State<HomePage> {
     }
     await _savePersonalConfigs();
     await _saveAllConfigs();
-    if (mounted) setState(() { testing = false; info = '${delays.length} سرور سالم از ${all.length} · سرورهای ناموفق حذف شدند'; });
+    if (mounted) setState(() {
+      testing = false;
+      final healthy = delays.values.where((value) => value > 0).length;
+      final failed = delays.values.where((value) => value < 0).length;
+      info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
+    });
   }
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
