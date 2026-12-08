@@ -14,7 +14,7 @@ void main() {
         ],
       }))) as Map<String, dynamic>;
       final outbounds = (result['outbounds'] as List).cast<Map>();
-      expect(outbounds[0]['proxySettings']['tag'], 'click2ray-aether');
+      expect(outbounds[0]['streamSettings']['sockopt']['dialerProxy'], 'click2ray-aether');
       expect(outbounds[1]['protocol'], 'freedom');
       expect(outbounds.last['protocol'], 'socks');
       expect(outbounds.last['settings']['servers'][0]['address'], '127.0.0.1');
@@ -37,8 +37,8 @@ void main() {
       final composed = XrayProxyChainBuilder.compose([first, second]);
       final result = jsonDecode(XrayAetherRouter.attach(composed)) as Map<String, dynamic>;
       final outbounds = (result['outbounds'] as List).cast<Map>();
-      expect(outbounds[0]['proxySettings']['tag'], 'entry');
-      expect(outbounds[1]['proxySettings']['tag'], 'click2ray-aether');
+      expect(outbounds[0]['streamSettings']['sockopt']['dialerProxy'], 'entry');
+      expect(outbounds[1]['streamSettings']['sockopt']['dialerProxy'], 'click2ray-aether');
       expect(outbounds.last['tag'], 'click2ray-aether');
     });
 
