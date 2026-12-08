@@ -79,7 +79,9 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
   String domainStrategy = 'IPIfNonMatch';
   List<String> proxyChainConfigs = [];
   bool githubHunterBusy = false;
-  bool autoSwitchEnabled = true;\n  bool autoReconnectOnNetworkChange = true;\n  bool _networkChangePending = false;
+  bool autoSwitchEnabled = true;
+  bool autoReconnectOnNetworkChange = true;
+  bool _networkChangePending = false;
   bool autoSwitchInProgress = false;
   bool manualDisconnectRequested = false;
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
@@ -154,7 +156,8 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
     final previous = _networkSignature;
     _networkSignature = next;
     if (previous.isEmpty || !connected || manualDisconnectRequested ||
-        !autoSwitchEnabled || _networkRecoveryInProgress) return;
+        !autoReconnectOnNetworkChange || _networkRecoveryInProgress) return;
+    _networkChangePending = true;
     final token = ++_networkChangeToken;
     Future<void>.delayed(const Duration(milliseconds: 1800), () {
       if (!mounted || token != _networkChangeToken) return;
@@ -162,9 +165,21 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
     });
   }
 
-  Future<void> _recoverAfterNetworkChange() async {
-    if (!mounted || !connected || connectionBusy || manualDisconnectRequested ||
-        !autoSwitchEnabled || _networkRecoveryInProgress) return;
+  Future<void> _recoverAfterNetworkChange({int retry = 0}) async {
+    if (!mounted || !autoReconnectOnNetworkChange || manualDisconnectRequested ||
+        _networkRecoveryInProgress) {
+      _networkChangePending = false;
+      return;
+    }
+    if (connectionBusy) {
+      if (retry < 5) {
+        Future<void>.delayed(const Duration(seconds: 1),
+            () => _recoverAfterNetworkChange(retry: retry + 1));
+      } else {
+        _networkChangePending = false;
+      }
+      return;
+    }
     _networkRecoveryInProgress = true;
     autoSwitchInProgress = true;
     final keepConfig = selectedConfig;
@@ -197,10 +212,11 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
       manualDisconnectRequested = false;
       autoSwitchInProgress = false;
       _networkRecoveryInProgress = false;
+      _networkChangePending = false;
     }
   }
 
-  Future<void> _loadPersonalConfigs() async {
+    Future<void> _loadPersonalConfigs() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('click2ray_personal_groups');
     if (raw == null) return;
@@ -413,7 +429,8 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
       ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       useAetherEngine = prefs.getBool('click2ray_use_aether') ?? false;
-      autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;\n      autoReconnectOnNetworkChange = prefs.getBool('click2ray_auto_reconnect_network') ?? true;
+      autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;
+      autoReconnectOnNetworkChange = prefs.getBool('click2ray_auto_reconnect_network') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
       dnsQueryStrategy = prefs.getString('click2ray_dns_query_strategy') ?? 'UseIP';
@@ -428,7 +445,8 @@ class _HomePageState extends State<HomePage> {\n  static const MethodChannel _sy
     await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setBool('click2ray_use_aether', useAetherEngine);
-    await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);\n    await prefs.setBool('click2ray_auto_reconnect_network', autoReconnectOnNetworkChange);
+    await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);
+    await prefs.setBool('click2ray_auto_reconnect_network', autoReconnectOnNetworkChange);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
     await prefs.setString('click2ray_dns_query_strategy', dnsQueryStrategy);
