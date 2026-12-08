@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-/// Adds Aether's loopback SOCKS5 listener as the final egress hop in an Xray
-/// config. Existing Xray proxy chains remain intact; direct/block outbounds are
-/// deliberately not rewritten.
+/// Adds Aether's loopback SOCKS5 listener as an outer transport relay for the
+/// first selected Xray hop. Existing Xray proxy chains remain intact; the last
+/// selected Xray profile remains the actual destination/exit proxy.
 class XrayAetherRouter {
   const XrayAetherRouter._();
 
