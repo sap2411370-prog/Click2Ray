@@ -252,6 +252,10 @@ class _HomePageState extends State<HomePage> {
           servers.add(activeDns);
         }
         dns['servers'] = servers;
+        // The current Android VpnService deliberately sinks IPv6 instead of
+        // forwarding it through the Xray TUN. Keep DNS answers IPv4-only so
+        // apps do not receive unreachable AAAA destinations on this engine.
+        dns['queryStrategy'] = 'UseIPv4';
         config['dns'] = dns;
 
         // The native VpnService treats bypassSubnets as INCLUDED routes,
