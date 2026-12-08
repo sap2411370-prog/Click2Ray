@@ -772,7 +772,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       if (useAetherEngine) {
-        if (mounted) setState(() => connectionInfo = 'در حال راه‌اندازی موتور آزمایشی Aether…');
+        if (mounted) setState(() => connectionInfo = 'در حال راه‌اندازی پل Native Aether…');
         await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
       }
       await coreEngine.start(
@@ -1150,7 +1150,7 @@ class _HomePageState extends State<HomePage> {
           await _saveNetworkSettings();
         },
         secondary: const Icon(Icons.hub_rounded, color: Click2RayTheme.cyanBright),
-        title: const Text('موتور آزمایشی Aether', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        title: const Text('مسیر انتقال Aether (آزمایشی)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
         subtitle: const Text('Xray رابط VPN را نگه می‌دارد و اتصال شبکه‌ای سرورهای Xray را از SOCKS5 موتور Aether عبور می‌دهد. خروجی نهایی همچنان سرور انتخابی Xray است.', style: TextStyle(fontSize: 11, color: Colors.white60)),
       )),
       _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', () async { await _showProxyChainSettings(); }),
