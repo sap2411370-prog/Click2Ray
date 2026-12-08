@@ -745,7 +745,7 @@ class _HomePageState extends State<HomePage> {
         children: [
           if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
           for (var i = 0; i < visible.length; i++) Container(margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B), borderRadius: BorderRadius.circular(13), border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10)),
-            child: ListTile(dense: true, onTap: () => setState(() => selectedConfig = visible[i]),
+            child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
@@ -1176,7 +1176,7 @@ class _HomePageState extends State<HomePage> {
         children: [
           if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
           for (var i = 0; i < visible.length; i++) Container(margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B), borderRadius: BorderRadius.circular(13), border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10)),
-            child: ListTile(dense: true, onTap: () => setState(() => selectedConfig = visible[i]),
+            child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
