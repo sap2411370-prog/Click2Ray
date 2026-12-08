@@ -910,52 +910,50 @@ class _HomePageState extends State<HomePage> {
   int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length) +
     personalGroups.values.fold<int>(0, (sum, list) => sum + list.length);
 
+  int get _uniqueNodeCount => <String>{
+    ...nodesByFeed.values.expand((items) => items),
+    ...personalGroups.values.expand((items) => items),
+  }.length;
+
   Future<void> testAllConfigs() async {
     if (testing || !engineReady) return;
-    final groups = <String, List<String>>{
-      for (final feed in feeds) feed['name']!: (nodesByFeed[feed['name']!] ?? <String>[]),
-      ...personalGroups,
-    };
-    final all = <String>{...groups.values.expand((e) => e)};
+    final all = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+    }.toList();
     if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
-    // تست هم‌زمان ۱۲ سرور؛ تعادل سرعت بالا با جلوگیری از فشار بیش از حد به موتور VPN.
-    const batchSize = 4; // Keep native core delay probes from saturating the VPN service.
-    for (final groupEntry in groups.entries) {
-      final items = groupEntry.value.toSet().toList();
-      for (var start = 0; start < items.length; start += batchSize) {
-        final batch = items.skip(start).take(batchSize).toList();
+    setState(() { testing = true; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
+    // حالت حداکثر سرعت: ۱۲ تست موازی؛ نتایج هر بسته بلافاصله در هر دو صفحه نمایش داده می‌شود.
+    const batchSize = 12;
+    for (var start = 0; start < all.length; start += batchSize) {
+      final batch = all.skip(start).take(batchSize).toList();
       final results = await Future.wait(batch.map((link) async {
         try {
           final parser = V2ray.parseFromURL(link);
-          final delay = await coreEngine.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
+          final delay = await coreEngine.getServerDelay(
+            config: parser.getFullConfiguration(),
+          ).timeout(const Duration(seconds: 7));
           return MapEntry(link, delay > 0 ? delay : -1);
-        } catch (_) { return MapEntry(link, -1); }
+        } catch (_) {
+          return MapEntry(link, -1);
+        }
       }));
-        if (!mounted) return;
-        setState(() {
-          for (final result in results) {
-            if (result.value > 0) {
-              delays[result.key] = result.value;
-              hiddenNodes.remove(result.key);
-            } else {
-              // خطای موقت شبکه یا محدودیت تست نباید کانفیگ را از اشتراک کاربر حذف کند.
-              // مقدار منفی یعنی در آخرین آزمایش پاسخ نگرفته؛ کانفیگ برای تست بعدی باقی می‌ماند.
-              delays[result.key] = -1;
-              hiddenNodes.remove(result.key);
-            }
-          }
-          testedCount += batch.length;
-          info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        for (final result in results) {
+          delays[result.key] = result.value;
+          hiddenNodes.remove(result.key);
+        }
+        testedCount += batch.length;
+        info = 'تست سرورها · $testedCount از ${all.length}';
+      });
     }
     await _savePersonalConfigs();
     await _saveAllConfigs();
     if (mounted) setState(() {
       testing = false;
-      final healthy = delays.values.where((value) => value > 0).length;
-      final failed = delays.values.where((value) => value < 0).length;
+      final healthy = all.where((link) => (delays[link] ?? -1) > 0).length;
+      final failed = all.length - healthy;
       info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
     });
   }
@@ -989,8 +987,6 @@ class _HomePageState extends State<HomePage> {
       ]),
       actions: [
         IconButton(tooltip: 'وارد کردن از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
-        IconButton(tooltip: 'تست سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
-        IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
       ],
     ),
     drawer: Drawer(backgroundColor: const Color(0xFF0D1B29), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
@@ -1081,6 +1077,24 @@ class _HomePageState extends State<HomePage> {
               IconButton(tooltip: 'بازگشت به سرور قبلی', onPressed: !connected && !connectionBusy ? restorePreviousServer : null, icon: const Icon(Icons.history_rounded)),
             ],
           ]),
+          const SizedBox(height: 9),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: loading ? null : refreshFeeds,
+              icon: loading
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.system_update_alt_rounded, size: 17),
+              label: const Text('آپدیت سرورها'),
+            )),
+            const SizedBox(width: 9),
+            Expanded(child: FilledButton.icon(
+              onPressed: testing || !engineReady ? null : testAllConfigs,
+              icon: testing
+                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.speed_rounded, size: 17),
+              label: const Text('تست سرعت'),
+            )),
+          ]),
           const SizedBox(height: 10),
           Row(children: [
             const Icon(Icons.memory_rounded, size: 14, color: Colors.white38),
@@ -1098,9 +1112,9 @@ class _HomePageState extends State<HomePage> {
           ]),
           if (testing) ...[
             const SizedBox(height: 12),
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 5)),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: _uniqueNodeCount == 0 ? null : testedCount / _uniqueNodeCount, minHeight: 5)),
             const SizedBox(height: 5),
-            Text('آزمایش $testedCount از $totalNodes سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+            Text('آزمایش $testedCount از $_uniqueNodeCount سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
           ],
         ]),
       ),
@@ -1123,6 +1137,13 @@ class _HomePageState extends State<HomePage> {
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
         TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
       ]),
+      if (testing) ...[
+        ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: _uniqueNodeCount == 0 ? null : testedCount / _uniqueNodeCount, minHeight: 5)),
+        const SizedBox(height: 5),
+        Text('در حال تست: $testedCount از $_uniqueNodeCount سرور', style: const TextStyle(fontSize: 11, color: Color(0xFF70DDB8))),
+      ],
+      Text(info, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.white54)),
+      const SizedBox(height: 10),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
       if (loading) const LinearProgressIndicator(minHeight: 2),
