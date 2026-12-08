@@ -66,6 +66,13 @@ replacement = r'''    private boolean establishVpnInterface() {
     }
 
     private ParcelFileDescriptor buildVpnInterface(boolean ipv6Enabled) throws Exception {
+        boolean aetherEnabled = false;
+        try {
+            JSONObject config = new JSONObject(v2rayConfig.V2RAY_FULL_JSON_CONFIG);
+            aetherEnabled = config.optBoolean("_click2ray_aether", false);
+        } catch (Exception e) {
+            Log.w("V2rayVPNService", "Could not read Click2Ray Aether preference", e);
+        }
         Builder builder = new Builder();
         builder.setSession(v2rayConfig.REMARK != null ? v2rayConfig.REMARK : "Click2Ray");
         builder.setMtu(VPN_MTU);
@@ -86,6 +93,9 @@ replacement = r'''    private boolean establishVpnInterface() {
         try {
             builder.addDisallowedApplication(getPackageName());
         } catch (Exception e) {
+            if (aetherEnabled) {
+                throw new IllegalStateException("Cannot exclude Click2Ray from its own VPN; refusing Aether to prevent a routing loop", e);
+            }
             Log.w("V2rayVPNService", "Failed to exclude self from VPN", e);
         }
         if (v2rayConfig.BLOCKED_APPS != null) {
@@ -166,6 +176,7 @@ needle = '''            JSONObject json = new JSONObject(config);
 insert = '''            JSONObject json = new JSONObject(config);
             boolean ipv6Enabled = json.optBoolean("_click2ray_ipv6", false);
             json.remove("_click2ray_ipv6");
+            json.remove("_click2ray_aether");
             JSONArray inbounds = json.optJSONArray("inbounds");'''
 if needle in utilities:
     utilities2 = utilities.replace(needle, insert, 1)
@@ -173,6 +184,14 @@ elif 'json.optBoolean("_click2ray_ipv6", false)' in utilities:
     utilities2 = utilities
 else:
     raise SystemExit("Could not locate Utilities.ensureTunInbound config parser.")
+# Ensure the private Aether marker never reaches Xray, including when a
+# previously patched pub-cache copy is reused by CI.
+if 'json.remove("_click2ray_aether");' not in utilities2:
+    marker = '            json.remove("_click2ray_ipv6");'
+    if marker not in utilities2:
+        raise SystemExit("Could not locate private IPv6 marker removal.")
+    utilities2 = utilities2.replace(marker, marker + "\n            json.remove(\"_click2ray_aether\");", 1)
+
 old_dns = '''            if (!dns.has("queryStrategy")) {
                 dns.put("queryStrategy", "UseIPv4");
             }'''
