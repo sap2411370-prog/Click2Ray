@@ -28,6 +28,14 @@ jobs:
         with:
           channel: stable
           cache: true
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android NDK
+        run: sdkmanager --install "ndk;27.2.12479018"
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y cmake clang libclang-dev pkg-config
       - name: Create Android platform scaffolding
         run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
       - name: Add Internet permission for release builds
@@ -48,6 +56,10 @@ jobs:
           PY
       - name: Resolve packages
         run: flutter pub get
+      - name: Build pinned Aether Android binaries
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
+        run: bash tool/build_aether_android.sh
       - name: Patch Xray VPN service for dual-stack IPv6
         run: python3 tool/patch_flutter_v2ray_ipv6.py
       - name: Analyze
