@@ -51,6 +51,7 @@ class _HomePageState extends State<HomePage> {
   bool loading = false;
   late final V2ray v2ray;
   bool engineReady = false;
+  String coreVersion = 'در حال بررسی…';
   bool connected = false;
   bool connectionBusy = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
@@ -171,8 +172,11 @@ class _HomePageState extends State<HomePage> {
         notificationIconResourceType: 'mipmap',
         notificationIconResourceName: 'ic_launcher',
       );
+      var detectedVersion = 'نامشخص';
+      try { detectedVersion = await v2ray.getCoreVersion(); } catch (_) {}
       if (mounted) setState(() {
         engineReady = true;
+        coreVersion = detectedVersion;
         connectionInfo = 'موتور اتصال آماده است';
       });
     } catch (e) {
@@ -180,6 +184,35 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+
+  Future<void> _showEngineDiagnostics() async {
+    List<String> logs = const [];
+    String errorText = '';
+    try { logs = await v2ray.getLogs(); } catch (e) { errorText = e.toString(); }
+    if (!mounted) return;
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('گزارش و اطلاعات موتور'),
+      content: SizedBox(width: 520, height: 420, child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('نسخه هسته Xray: $coreVersion', style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text('وضعیت: $connectionInfo', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          const Divider(height: 18),
+          Expanded(child: SingleChildScrollView(child: SelectableText(
+            errorText.isNotEmpty ? 'دریافت گزارش ناموفق بود: $errorText' : logs.isEmpty ? 'گزارشی در دسترس نیست.' : logs.join('\\n'),
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
+          ))),
+        ],
+      )),
+      actions: [
+        TextButton(onPressed: () async {
+          try { await v2ray.clearLogs(); if (ctx.mounted) Navigator.pop(ctx); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('گزارش موتور پاک شد'))); }
+          catch (e) { if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('پاک‌کردن گزارش ناموفق بود: $e'))); }
+        }, child: const Text('پاک‌کردن گزارش')),
+        FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+      ],
+    ));
+  }
 
   Future<void> _loadNetworkSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -679,6 +712,7 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: ' + activeDns), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
+      ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
     ]))),
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
@@ -697,6 +731,8 @@ class _HomePageState extends State<HomePage> {
           SizedBox(width: double.infinity, height: 48, child: FilledButton.icon(onPressed: loading ? null : refreshFeeds, icon: loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync_rounded), label: Text(loading ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی کانفیگ‌ها'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
           const SizedBox(height: 12),
           Text(info, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          const SizedBox(height: 5),
+          Text('هسته اتصال: Xray $coreVersion', style: const TextStyle(color: Colors.white54, fontSize: 10)),
           if (testing) ...[const SizedBox(height: 10), ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 6)), const SizedBox(height: 5), Text('تست $testedCount از $totalNodes', style: const TextStyle(fontSize: 11, color: Colors.white60))],
         ])),
       const SizedBox(height: 14),
