@@ -9,7 +9,32 @@ if len(matches) != 1:
 path = matches[0]
 source = path.read_text(encoding="utf-8")
 if "click2ray/system_vpn" in source:
-    print("Android system VPN bridge already present.")
+    # Upgrade an already-generated bridge without replacing the existing handlers.
+    if '"readUidTrafficStats"' not in source:
+        anchor = "                    else -> result.notImplemented()"
+        case = """                    "readUidTrafficStats" -> {
+                        try {
+                            val uid = Process.myUid()
+                            result.success(
+                                mapOf(
+                                    "rxBytes" to TrafficStats.getUidRxBytes(uid),
+                                    "txBytes" to TrafficStats.getUidTxBytes(uid)
+                                )
+                            )
+                        } catch (error: Exception) {
+                            result.error("TRAFFIC_STATS_UNAVAILABLE", error.message, null)
+                        }
+                    }
+"""
+        if anchor not in source:
+            raise SystemExit("Could not locate existing MethodChannel handler fallback.")
+        source = source.replace(anchor, case + anchor, 1)
+    for item in ["import android.net.TrafficStats", "import android.os.Process"]:
+        if item not in source:
+            package_line_end = source.find("\\n") + 1
+            source = source[:package_line_end] + item + "\\n" + source[package_line_end:]
+    path.write_text(source, encoding="utf-8")
+    print("Updated Android VPN bridge with app UID traffic counters.")
     raise SystemExit(0)
 
 activity_match = re.search(r"class MainActivity\s*:\s*FlutterActivity\s*\(\s*\)\s*(?:\{\s*\})?", source)
@@ -50,6 +75,19 @@ replacement = """class MainActivity : FlutterActivity() {
                             result.error("VPN_SETTINGS_UNAVAILABLE", error.message, null)
                         }
                     }
+                    "readUidTrafficStats" -> {
+                        try {
+                            val uid = Process.myUid()
+                            result.success(
+                                mapOf(
+                                    "rxBytes" to TrafficStats.getUidRxBytes(uid),
+                                    "txBytes" to TrafficStats.getUidTxBytes(uid)
+                                )
+                            )
+                        } catch (error: Exception) {
+                            result.error("TRAFFIC_STATS_UNAVAILABLE", error.message, null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -58,6 +96,8 @@ replacement = """class MainActivity : FlutterActivity() {
 source = source[:activity_match.start()] + replacement + source[activity_match.end():]
 imports = [
     "import android.content.Intent",
+    "import android.net.TrafficStats",
+    "import android.os.Process",
     "import android.provider.Settings",
     "import io.flutter.embedding.engine.FlutterEngine",
     "import io.flutter.plugin.common.MethodChannel",
