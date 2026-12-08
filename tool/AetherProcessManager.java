@@ -112,14 +112,34 @@ public final class AetherProcessManager {
 
     private boolean isSocksReady() {
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 350);
-            socket.setSoTimeout(350);
+            socket.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 1200);
+            socket.setSoTimeout(1800);
+            // Negotiate SOCKS5 without authentication.
             socket.getOutputStream().write(new byte[] {0x05, 0x01, 0x00});
-            byte[] response = new byte[2];
-            int read = socket.getInputStream().read(response);
-            return read == 2 && response[0] == 0x05 && response[1] == 0x00;
+            byte[] greeting = new byte[2];
+            readFully(socket, greeting);
+            if (greeting[0] != 0x05 || greeting[1] != 0x00) return false;
+
+            // Require a real outbound TCP connection through Aether, not just
+            // an open local listener. Cloudflare's public HTTP endpoint is used
+            // only as a short reachability probe.
+            socket.getOutputStream().write(new byte[] {
+                0x05, 0x01, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x50
+            });
+            byte[] connectReply = new byte[4];
+            readFully(socket, connectReply);
+            return connectReply[0] == 0x05 && connectReply[1] == 0x00;
         } catch (Exception ignored) {
             return false;
+        }
+    }
+
+    private static void readFully(Socket socket, byte[] target) throws Exception {
+        int offset = 0;
+        while (offset < target.length) {
+            int count = socket.getInputStream().read(target, offset, target.length - offset);
+            if (count < 0) throw new IllegalStateException("Unexpected end of SOCKS5 reply");
+            offset += count;
         }
     }
 
