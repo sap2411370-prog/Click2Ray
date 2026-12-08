@@ -62,12 +62,14 @@ imports = [
     "import io.flutter.embedding.engine.FlutterEngine",
     "import io.flutter.plugin.common.MethodChannel",
 ]
-package_match = re.search(r"^package [^\\n]+\\n", source, re.M)
-if not package_match:
+if not source.startswith("package "):
     raise SystemExit("Generated MainActivity.kt has no package declaration.")
+package_line_end = source.find("\n") + 1
+if package_line_end <= 0:
+    raise SystemExit("Generated MainActivity.kt package declaration is malformed.")
 for item in imports:
     if item not in source:
-        source = source[:package_match.end()] + item + "\n" + source[package_match.end():]
-        package_match = re.search(r"^package [^\\n]+\\n", source, re.M)
+        source = source[:package_line_end] + item + "\n" + source[package_line_end:]
+        package_line_end = source.find("\n") + 1
 path.write_text(source, encoding="utf-8")
 print(f"Installed read-only Android VPN status bridge in {path}")
