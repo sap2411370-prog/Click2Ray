@@ -46,6 +46,7 @@ class _HomePageState extends State<HomePage> {
   final Map<String, int> delays = {};
   final Set<String> hiddenNodes = {};
   final Map<String, List<String>> personalGroups = {};
+  int selectedTab = 0;
   bool testing = false;
   int testedCount = 0;
   bool loading = false;
@@ -990,7 +991,27 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
     ]))),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
+    body: SafeArea(child: IndexedStack(index: selectedTab, children: [
+      _buildDashboardPage(),
+      _buildServersPage(),
+      _buildSettingsPage(),
+    ])),
+    bottomNavigationBar: NavigationBar(
+      selectedIndex: selectedTab,
+      onDestinationSelected: (index) => setState(() => selectedTab = index),
+      destinations: const [
+        NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'خانه'),
+        NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns_rounded), label: 'سرورها'),
+        NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune_rounded), label: 'تنظیمات'),
+      ],
+    ),
+  );
+
+
+  Widget _buildDashboardPage() => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
+    children: [
+
       Container(
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
@@ -1071,6 +1092,12 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(width: 9),
         Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967))),
       ]),
+    ],
+  );
+
+  Widget _buildServersPage() => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
+    children: [
       const SizedBox(height: 20),
       Row(children: [
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
@@ -1085,8 +1112,48 @@ class _HomePageState extends State<HomePage> {
       OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_rounded), label: const Text('افزودن سرور یا گروه شخصی'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
       const SizedBox(height: 18),
       const Center(child: Text('Click2Ray · کافی‌نت کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
-    ])),
-    bottomNavigationBar: null,
+    ],
+  );
+
+  Widget _buildSettingsPage() => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
+    children: [
+      const Text('تنظیمات Click2Ray', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
+      const SizedBox(height: 5),
+      const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
+      const SizedBox(height: 16),
+      _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
+      _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', _showProxyChainSettings),
+      _settingsAction(Icons.apps_rounded, 'تونل برنامه‌ها', excludedApps.length.toString() + ' برنامه مستثنا از VPN', _showAppExclusions),
+      _settingsAction(Icons.monitor_heart_rounded, 'گزارش و اطلاعات موتور', 'Xray ' + coreVersion, _showEngineDiagnostics),
+      _settingsAction(Icons.backup_rounded, 'پشتیبان‌گیری و بازیابی', 'ذخیره یا بازیابی سرورها و تنظیمات', _showBackupOptions),
+      const SizedBox(height: 18),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('موتور اتصال', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+        const SizedBox(height: 8),
+        Row(children: [
+          const Icon(Icons.memory_rounded, color: Click2RayTheme.cyanBright),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Xray · ' + coreVersion)),
+          const Text('پایدار', style: TextStyle(color: Click2RayTheme.mint, fontSize: 11, fontWeight: FontWeight.w800)),
+        ]),
+        const SizedBox(height: 8),
+        const Text('معماری آماده توسعه چندموتوره است. Aether تا زمان فراهم‌شدن سورس Rust، باینری‌های ABI و آزمون‌های دستگاه واقعی در حالت ادغام‌نشده باقی می‌ماند.', style: TextStyle(fontSize: 12, color: Colors.white60, height: 1.5)),
+      ]))),
+      const SizedBox(height: 18),
+      const Center(child: Text('Click2Ray · هویت اختصاصی کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
+    ],
+  );
+
+  Widget _settingsAction(IconData icon, String title, String subtitle, Future<void> Function() action) => Card(
+    margin: const EdgeInsets.only(bottom: 9),
+    child: ListTile(
+      leading: Container(width: 42, height: 42, decoration: BoxDecoration(color: Click2RayTheme.cyan.withOpacity(.12), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: Click2RayTheme.cyanBright)),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+      subtitle: Text(subtitle, style: const TextStyle(fontSize: 11, color: Colors.white60)),
+      trailing: const Icon(Icons.chevron_left_rounded),
+      onTap: action,
+    ),
   );
 
   Widget _featurePill(String title, bool enabled, IconData icon) => Container(
