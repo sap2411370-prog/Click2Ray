@@ -9,7 +9,8 @@ Click2Ray is a Persian-first Android VPN client built with Flutter and the Xray 
 - Measure server responsiveness, retain unresponsive entries, and connect to the fastest server with a successful test.
 - Restore the previously selected server.
 - Exclude selected Android applications from the VPN tunnel.
-- Configure DNS, local-network bypass and backup/restore.
+- Configure DNS (IPv4 or IPv6), local-network bypass, IPv6 dual-stack mode and smart domain-based routing.
+- View active network capabilities on the dashboard and use backup/restore.
 - View Xray version and engine logs.
 
 ## IPv6 dual-stack work
