@@ -77,6 +77,9 @@ class _HomePageState extends State<HomePage> {
   String domainStrategy = 'IPIfNonMatch';
   List<String> proxyChainConfigs = [];
   bool githubHunterBusy = false;
+  bool autoSwitchEnabled = true;
+  bool autoSwitchInProgress = false;
+  bool manualDisconnectRequested = false;
   String githubHunterStatus = 'آماده جست‌وجو در مخازن عمومی GitHub';
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
@@ -90,12 +93,20 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     v2ray = V2ray(onStatusChanged: (status) {
       if (!mounted) return;
+      final state = status.state.toString().toLowerCase();
+      final wasConnected = connected;
+      final nowConnected = (state.contains('connected') || state.contains('running')) &&
+          !state.contains('disconnected');
+      final isStopped = state.contains('disconnected') || state.contains('stopped');
       setState(() {
-        final state = status.state.toString().toLowerCase();
-        connected = state.contains('connected') || state.contains('running');
-        if (state.contains('disconnected') || state.contains('stopped')) connected = false;
+        connected = nowConnected;
+        if (isStopped) connected = false;
         connectionInfo = status.state.toString();
       });
+      if (wasConnected && isStopped && autoSwitchEnabled &&
+          !manualDisconnectRequested && !autoSwitchInProgress) {
+        Future<void>.delayed(const Duration(milliseconds: 350), _recoverWithNextServer);
+      }
     });
     coreEngine = XrayPluginEngine(v2ray);
     _initializeEngine();
@@ -242,6 +253,7 @@ class _HomePageState extends State<HomePage> {
       ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       useAetherEngine = prefs.getBool('click2ray_use_aether') ?? false;
+      autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
       dnsQueryStrategy = prefs.getString('click2ray_dns_query_strategy') ?? 'UseIP';
@@ -256,6 +268,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setBool('click2ray_use_aether', useAetherEngine);
+    await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
     await prefs.setString('click2ray_dns_query_strategy', dnsQueryStrategy);
@@ -341,6 +354,7 @@ class _HomePageState extends State<HomePage> {
       'ipv6Enabled': ipv6Enabled,
       'smartRoutingEnabled': smartRoutingEnabled,
       'useAetherEngine': useAetherEngine,
+      'autoSwitchEnabled': autoSwitchEnabled,
       'dnsMode': dnsMode,
       'customDns': customDns,
       'dnsQueryStrategy': dnsQueryStrategy,
@@ -386,6 +400,7 @@ class _HomePageState extends State<HomePage> {
       final restoredIpv6 = data['ipv6Enabled'] != false;
       final restoredSmartRouting = data['smartRoutingEnabled'] != false;
       final restoredAether = data['useAetherEngine'] == true;
+      final restoredAutoSwitch = data['autoSwitchEnabled'] != false;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
       await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
@@ -394,6 +409,7 @@ class _HomePageState extends State<HomePage> {
       await prefs.setBool('click2ray_ipv6_enabled', restoredIpv6);
       await prefs.setBool('click2ray_smart_routing', restoredSmartRouting);
       await prefs.setBool('click2ray_use_aether', restoredAether);
+      await prefs.setBool('click2ray_auto_switch', restoredAutoSwitch);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_dns_query_strategy', restoredDnsStrategy);
@@ -409,6 +425,7 @@ class _HomePageState extends State<HomePage> {
         ipv6Enabled = restoredIpv6;
         smartRoutingEnabled = restoredSmartRouting;
         useAetherEngine = restoredAether;
+        autoSwitchEnabled = restoredAutoSwitch;
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         dnsQueryStrategy = restoredDnsStrategy;
@@ -756,9 +773,71 @@ class _HomePageState extends State<HomePage> {
     await _saveAllConfigs();
   }
 
+  Future<void> _recoverWithNextServer() async {
+    if (!mounted || !autoSwitchEnabled || autoSwitchInProgress ||
+        manualDisconnectRequested || connectionBusy || connected) return;
+    if (proxyChainConfigs.length > 1) {
+      if (mounted) setState(() => connectionInfo = 'اتصال زنجیره‌ای قطع شد؛ تعویض خودکار برای زنجیره غیرفعال است');
+      return;
+    }
+    final failed = selectedConfig;
+    final ranked = _healthyServersBySpeed()
+        .where((link) => link != failed)
+        .take(3)
+        .toList();
+    if (ranked.isEmpty) {
+      if (mounted) setState(() => connectionInfo = 'اتصال قطع شد؛ سرور جایگزین تست‌شده‌ای موجود نیست');
+      return;
+    }
+
+    autoSwitchInProgress = true;
+    try {
+      for (var index = 0; index < ranked.length; index++) {
+        if (!mounted || manualDisconnectRequested || !autoSwitchEnabled) break;
+        final candidate = ranked[index];
+        if (mounted) setState(() {
+          connectionBusy = false;
+          connectionInfo = 'اتصال قطع شد؛ تلاش برای سرور جایگزین ${index + 1} از ${ranked.length}…';
+          previousConfig = failed;
+          selectedConfig = candidate;
+        });
+        await _saveAllConfigs();
+        try {
+          await coreEngine.stop().timeout(const Duration(seconds: 8));
+        } catch (_) {}
+        if (useAetherEngine) {
+          try { await AetherBridge.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
+        }
+        if (!mounted || manualDisconnectRequested || !autoSwitchEnabled) break;
+        await toggleConnection();
+        final deadline = DateTime.now().add(const Duration(seconds: 12));
+        while (mounted && DateTime.now().isBefore(deadline) &&
+            !connected && !manualDisconnectRequested) {
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+        }
+        if (connected) {
+          if (mounted) setState(() => connectionInfo =
+              'اتصال خودکار برقرار شد · سرور جایگزین با تأخیر ${delays[candidate] ?? 0} ms');
+          return;
+        }
+        try { await coreEngine.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
+        if (useAetherEngine) {
+          try { await AetherBridge.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
+        }
+        if (mounted) setState(() => connected = false);
+      }
+      if (mounted && !connected && !manualDisconnectRequested) {
+        setState(() => connectionInfo = 'اتصال خودکار موفق نبود؛ لطفاً سرور دیگری انتخاب کنید');
+      }
+    } finally {
+      autoSwitchInProgress = false;
+    }
+  }
+
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
+      manualDisconnectRequested = true;
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
       try {
@@ -778,6 +857,7 @@ class _HomePageState extends State<HomePage> {
       }
       return;
     }
+    manualDisconnectRequested = false;
     final link = selectedConfig;
     if (link == null) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')));
@@ -1404,6 +1484,16 @@ class _HomePageState extends State<HomePage> {
       const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
       const SizedBox(height: 16),
       _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
+      Card(child: SwitchListTile(
+        value: autoSwitchEnabled,
+        onChanged: (value) async {
+          setState(() => autoSwitchEnabled = value);
+          await _saveNetworkSettings();
+        },
+        secondary: const Icon(Icons.swap_horiz_rounded, color: Click2RayTheme.cyanBright),
+        title: const Text('تعویض خودکار سرور', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        subtitle: const Text('پس از قطع ناخواسته اتصال، حداکثر سه سرور پاسخ‌گوی دیگر را امتحان می‌کند. در اتصال زنجیره‌ای اجرا نمی‌شود.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+      )),
       Card(child: SwitchListTile(
         value: useAetherEngine,
         onChanged: connected || connectionBusy ? null : (value) async {
