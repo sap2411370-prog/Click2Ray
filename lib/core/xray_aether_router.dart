@@ -31,6 +31,17 @@ class XrayAetherRouter {
     if (finalProxy == null) {
       throw const FormatException('هیچ outbound پروکسی برای اتصال به Aether وجود ندارد');
     }
+    final existingProxySettings = finalProxy['proxySettings'];
+    if (existingProxySettings is Map && existingProxySettings.isNotEmpty) {
+      throw const FormatException('این کانفیگ از قبل زنجیره داخلی دارد و با مسیر آزمایشی Aether قابل ترکیب نیست');
+    }
+    final streamRaw = finalProxy['streamSettings'];
+    if (streamRaw is Map) {
+      final sockoptRaw = streamRaw['sockopt'];
+      if (sockoptRaw is Map && (sockoptRaw['dialerProxy']?.toString().isNotEmpty ?? false)) {
+        throw const FormatException('این کانفیگ از dialerProxy استفاده می‌کند و با مسیر آزمایشی Aether تداخل دارد');
+      }
+    }
     finalProxy['proxySettings'] = <String, dynamic>{'tag': 'click2ray-aether'};
     outbounds.removeWhere((item) => item['tag'] == 'click2ray-aether');
     outbounds.add(<String, dynamic>{
