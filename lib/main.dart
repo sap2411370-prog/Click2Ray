@@ -243,7 +243,22 @@ class _HomePageState extends State<HomePage> {
       )));
     if (ok != true) return;
     final address = custom.text.trim();
-    if (dns == 'custom' && !RegExp(r'^(?:[0-9]{1,3}\\.){3}[0-9]{1,3}    final prefs = await SharedPreferences.getInstance();
+    if (dns == 'custom' && !RegExp(r'^[0-9]{1,3}([.][0-9]{1,3}){3}$').hasMatch(address)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IPv4 معتبر وارد کنید')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      bypassLan = lan;
+      dnsMode = dns;
+      if (dns == 'custom') customDns = address;
+    });
+    await _saveNetworkSettings();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تنظیمات ذخیره شد؛ در اتصال بعدی اعمال می‌شود')));
+  }
+
+  Future<void> _loadExcludedApps() async {
+    final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList('click2ray_excluded_apps') ?? <String>[];
     if (mounted) setState(() => excludedApps = saved.toSet());
   }
