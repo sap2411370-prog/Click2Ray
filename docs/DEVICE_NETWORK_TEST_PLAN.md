@@ -26,7 +26,7 @@ A network without native IPv6 cannot prove dual-stack success. Use a second IPv6
 5. Disconnect from the Click2Ray notification and from the app. Confirm Aether stops as well and the local SOCKS5 port is released.
 6. Repeat start/stop/reconnect at least five times. Any stuck process, app freeze, or failure to disconnect is a release blocker.
 
-Aether currently reports SOCKS5 listener readiness to the bridge. That is a process/listener health check, not by itself proof that an external destination is reachable. The browser-based tests above are required to validate the complete path.
+Aether's native bridge waits for a successful SOCKS5 CONNECT probe to Cloudflare's public IPv4 endpoint before returning ready. This checks Aether's own IPv4 egress, but does not prove that the Android VPN routes browser traffic through it or that IPv6 is leak-free. The browser-based tests above are still required to validate the complete path.
 
 ## Xray proxy chain
 
