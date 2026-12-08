@@ -273,19 +273,11 @@ class _HomePageState extends State<HomePage> {
             'fc00::/7',
             'fe80::/10',
           ];
-          // Avoid adding an identical rule repeatedly if this config is reused.
-          final hasLanRule = rules.any((rule) =>
-              rule is Map &&
-              rule['outboundTag'] == 'direct' &&
-              rule['click2rayLanBypass'] == true);
-          if (!hasLanRule) {
-            rules.insert(0, <String, dynamic>{
-              'type': 'field',
-              'ip': privateLanCidrs,
-              'outboundTag': 'direct',
-              'click2rayLanBypass': true,
-            });
-          }
+          rules.insert(0, <String, dynamic>{
+            'type': 'field',
+            'ip': privateLanCidrs,
+            'outboundTag': 'direct',
+          });
         }
         routing['rules'] = rules;
         config['routing'] = routing;
