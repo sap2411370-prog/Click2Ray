@@ -195,11 +195,7 @@ if 'json.remove("_click2ray_aether");' not in utilities2:
 old_dns = '''            if (!dns.has("queryStrategy")) {
                 dns.put("queryStrategy", "UseIPv4");
             }'''
-new_dns = '''            if (ipv6Enabled) {
-                dns.put("queryStrategy", "UseIP");
-            } else if (!dns.has("queryStrategy")) {
-                dns.put("queryStrategy", "UseIPv4");
-            }'''
+new_dns = '''            dns.put("queryStrategy", ipv6Enabled ? "UseIP" : "UseIPv4");'''
 if old_dns in utilities2:
     utilities2 = utilities2.replace(old_dns, new_dns, 1)
 elif 'if (ipv6Enabled)' not in utilities2:
