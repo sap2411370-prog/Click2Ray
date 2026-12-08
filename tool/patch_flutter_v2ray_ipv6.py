@@ -45,6 +45,10 @@ replacement = r'''    private boolean establishVpnInterface() {
             }
             Log.w("V2rayVPNService", "IPv6 interface unavailable; retrying safely with IPv4-only and IPv6 sinkhole", ipv6Error);
             try {
+                // Tell Xray to return IPv4 DNS answers only on the fallback path.
+                JSONObject fallbackConfig = new JSONObject(v2rayConfig.V2RAY_FULL_JSON_CONFIG);
+                fallbackConfig.put("_click2ray_ipv6", false);
+                v2rayConfig.V2RAY_FULL_JSON_CONFIG = fallbackConfig.toString();
                 mInterface = buildVpnInterface(false);
                 if (mInterface == null) return false;
             } catch (Exception fallbackError) {
