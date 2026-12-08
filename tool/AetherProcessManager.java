@@ -10,7 +10,6 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 
 /**
  * Experimental Aether SOCKS5 process owner.
@@ -43,7 +42,7 @@ public final class AetherProcessManager {
     }
 
     public synchronized boolean start(boolean ipv6Enabled) throws Exception {
-        if (process != null && process.isAlive() && isSocksReady()) return true;
+        if (process != null && isAlive(process) && isSocksReady()) return true;
         stop();
 
         File binary = new File(context.getApplicationInfo().nativeLibraryDir, "libaether.so");
@@ -86,7 +85,7 @@ public final class AetherProcessManager {
 
         long deadline = System.currentTimeMillis() + START_TIMEOUT_MS;
         while (System.currentTimeMillis() < deadline) {
-            if (!started.isAlive()) {
+            if (!isAlive(started)) {
                 int code;
                 try { code = started.exitValue(); } catch (Exception ignored) { code = -1; }
                 process = null;
@@ -125,7 +124,7 @@ public final class AetherProcessManager {
     }
 
     public synchronized boolean isRunning() {
-        return process != null && process.isAlive();
+        return process != null && isAlive(process);
     }
 
     public synchronized void stop() {
@@ -134,14 +133,35 @@ public final class AetherProcessManager {
         if (current == null) return;
         try {
             current.destroy();
-            if (!current.waitFor(4, TimeUnit.SECONDS)) {
+            if (!waitUntilExit(current, 4000L)) {
                 current.destroyForcibly();
-                current.waitFor(2, TimeUnit.SECONDS);
+                waitUntilExit(current, 2000L);
             }
         } catch (Exception e) {
             try { current.destroyForcibly(); } catch (Exception ignored) {}
             Log.w(TAG, "Aether shutdown required force", e);
         }
+    }
+
+    private static boolean isAlive(Process candidate) {
+        try {
+            candidate.exitValue();
+            return false;
+        } catch (IllegalThreadStateException stillRunning) {
+            return true;
+        }
+    }
+
+    private static boolean waitUntilExit(Process candidate, long timeoutMs) {
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        while (System.currentTimeMillis() < deadline) {
+            if (!isAlive(candidate)) return true;
+            try { Thread.sleep(100L); } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return !isAlive(candidate);
     }
 
     public String getLastOutput() {
