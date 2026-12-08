@@ -766,7 +766,7 @@ class _HomePageState extends State<HomePage> {
       // A stalled platform-channel call must not leave the UI permanently busy.
       // Ask the native service to stop in case startup partially succeeded.
       try {
-        await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
+        await coreEngine.stop().timeout(const Duration(seconds: 8));
       } catch (_) {}
       if (mounted) setState(() {
         connected = false;
@@ -907,7 +907,7 @@ class _HomePageState extends State<HomePage> {
       final results = await Future.wait(batch.map((link) async {
         try {
           final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
+          final delay = await coreEngine.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
           return MapEntry(link, delay > 0 ? delay : -1);
         } catch (_) { return MapEntry(link, -1); }
       }));
@@ -1130,7 +1130,7 @@ class _HomePageState extends State<HomePage> {
             )),
           if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
             children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
-              try { final p = V2ray.parseFromURL(link); final d = await v2ray.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 8)); if (!mounted) return; setState(() { if (d > 0) { delays[link] = d; hiddenNodes.remove(link); } }); } catch (_) {}
+              try { final p = V2ray.parseFromURL(link); final d = await coreEngine.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 8)); if (!mounted) return; setState(() { if (d > 0) { delays[link] = d; hiddenNodes.remove(link); } }); } catch (_) {}
             }, child: const Text('دوباره تست')))],
           ),
         ],
