@@ -14,7 +14,7 @@ Click2Ray is a Persian-first Android VPN client built with Flutter and the Xray 
 - Navigate dedicated Dashboard, Servers and Settings pages using the Click2Ray Material 3 design system.
 - View active network capabilities on the dashboard and use backup/restore.
 - Route app lifecycle, diagnostics, permission handling and latency probes through a backend-neutral core engine contract; Xray remains the production backend.
-- An opt-in experimental Aether bridge builds the pinned upstream Rust client for Android ABIs, supervises its SOCKS5 process, and routes the final Xray outbound through it. Xray remains the default; Aether is disabled by default.
+- An opt-in experimental Aether bridge builds the pinned upstream Rust client for Android ABIs, supervises its SOCKS5 process, and uses it as the transport relay for Xray server connections. Xray remains the default; Aether is disabled by default.
 - Physical-device IPv6 leak, Aether egress, and two-to-four-hop proxy-chain test instructions are in `docs/DEVICE_NETWORK_TEST_PLAN.md`.
 - View Xray version and engine logs.
 
