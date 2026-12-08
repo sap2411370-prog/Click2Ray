@@ -370,7 +370,7 @@ class _HomePageState extends State<HomePage> {
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
-      final restoredDnsStrategy = ['UseIP', 'UseIPv4', 'UseIPv6', 'UseIPv4v6'].contains(data['dnsQueryStrategy']) ? data['dnsQueryStrategy'] as String : 'UseIP';
+      final restoredDnsStrategy = ['UseIP', 'UseIPv4', 'UseIPv6'].contains(data['dnsQueryStrategy']) ? data['dnsQueryStrategy'] as String : 'UseIP';
       final restoredDomainStrategy = ['AsIs', 'IPIfNonMatch', 'IPOnDemand'].contains(data['domainStrategy']) ? data['domainStrategy'] as String : 'IPIfNonMatch';
       final restoredChain = data['proxyChainConfigs'] is List ? (data['proxyChainConfigs'] as List).whereType<String>().take(4).toList() : <String>[];
       final restoredLan = data['bypassLan'] == true;
@@ -523,7 +523,6 @@ class _HomePageState extends State<HomePage> {
               DropdownMenuItem(value: 'UseIP', child: Text('IPv4 و IPv6 (UseIP)')),
               DropdownMenuItem(value: 'UseIPv4', child: Text('فقط IPv4')),
               DropdownMenuItem(value: 'UseIPv6', child: Text('فقط IPv6')),
-              DropdownMenuItem(value: 'UseIPv4v6', child: Text('IPv4 سپس IPv6')),
             ], onChanged: (v) => refresh(() => dnsStrategy = v ?? 'UseIP')),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(value: routeStrategy, isExpanded: true,
