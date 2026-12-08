@@ -945,6 +945,12 @@ class _HomePageState extends State<HomePage> {
             const Spacer(),
             if (!engineReady) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
           ]),
+          const SizedBox(height: 10),
+          Wrap(spacing: 7, runSpacing: 7, children: [
+            _featurePill('IPv6 دوگانه', ipv6Enabled, Icons.public_rounded),
+            _featurePill('مسیریابی هوشمند', smartRoutingEnabled, Icons.route_rounded),
+            _featurePill('DNS رمزگذاری‌نشده در تونل', true, Icons.dns_rounded),
+          ]),
           if (testing) ...[
             const SizedBox(height: 12),
             ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 5)),
@@ -977,6 +983,22 @@ class _HomePageState extends State<HomePage> {
       const Center(child: Text('Click2Ray · کافی‌نت کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
     ])),
     bottomNavigationBar: null,
+  );
+
+  Widget _featurePill(String title, bool enabled, IconData icon) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    decoration: BoxDecoration(
+      color: enabled ? const Color(0xFF123B3C) : Colors.white.withOpacity(.05),
+      borderRadius: BorderRadius.circular(20),
+      border: Border.all(color: enabled ? const Color(0xFF287B70) : Colors.white12),
+    ),
+    child: Row(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon, size: 13, color: enabled ? const Color(0xFF70DDB8) : Colors.white38),
+      const SizedBox(width: 5),
+      Text(title, style: TextStyle(fontSize: 10, color: enabled ? const Color(0xFFB8F2DD) : Colors.white54, fontWeight: FontWeight.w600)),
+      const SizedBox(width: 5),
+      Icon(enabled ? Icons.check_circle_rounded : Icons.remove_circle_outline, size: 11, color: enabled ? const Color(0xFF70DDB8) : Colors.white38),
+    ]),
   );
 
   Widget _summaryTile(String title, String value, IconData icon, {Color tint = const Color(0xFF55C8F1)}) => Container(
