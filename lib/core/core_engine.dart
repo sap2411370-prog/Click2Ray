@@ -49,7 +49,7 @@ class XrayPluginEngine implements Click2RayCoreEngine {
   Future<List<String>> getLogs() => _plugin.getLogs();
 
   @override
-  Future<void> clearLogs() => _plugin.clearLogs();
+  Future<void> clearLogs() async { await _plugin.clearLogs(); }
 
   @override
   Future<int> getServerDelay({required String config}) => _plugin.getServerDelay(config: config);
