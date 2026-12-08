@@ -40,8 +40,6 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Install native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake clang libclang-dev pkg-config
       - name: Create Android platform scaffolding
         run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
       - name: Add Internet permission for release builds
