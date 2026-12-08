@@ -233,9 +233,25 @@ class _HomePageState extends State<HomePage> {
 
   String _runtimeConfig(String source) {
     try {
-      final config = jsonDecode(source);
-      if (config is Map<String, dynamic>) {
-        config['dns'] = {'servers': [activeDns]};
+      final decoded = jsonDecode(source);
+      if (decoded is Map<String, dynamic>) {
+        final config = Map<String, dynamic>.from(decoded);
+        final rawDns = config['dns'];
+        final dns = rawDns is Map
+            ? Map<String, dynamic>.from(rawDns)
+            : <String, dynamic>{};
+        final rawServers = dns['servers'];
+        final servers = rawServers is List
+            ? List<dynamic>.from(rawServers)
+            : <dynamic>[];
+        // Keep server-specific/domain-based DNS entries intact. Add the
+        // user's selected resolver as a fallback instead of replacing them.
+        if (!servers.any((server) =>
+            server is String && server.trim() == activeDns)) {
+          servers.add(activeDns);
+        }
+        dns['servers'] = servers;
+        config['dns'] = dns;
         return jsonEncode(config);
       }
     } catch (_) {}
