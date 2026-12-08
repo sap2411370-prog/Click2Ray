@@ -1,6 +1,7 @@
 package dev.amirzr.flutter_v2ray_client;
 
 import android.content.Context;
+import android.os.Build;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -42,6 +43,9 @@ public final class AetherProcessManager {
     }
 
     public synchronized boolean start(boolean ipv6Enabled) throws Exception {
+        if (Build.VERSION.SDK_INT < 29) {
+            throw new IllegalStateException("Aether experimental backend requires Android 10 or later; Xray remains available.");
+        }
         if (process != null && isAlive(process) && isSocksReady()) return true;
         stop();
 
