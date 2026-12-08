@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -68,6 +69,7 @@ class _HomePageState extends State<HomePage> {
   Set<String> excludedApps = {};
   bool appsLoading = false;
   bool bypassLan = true;
+  bool ipv6Enabled = true;
   String dnsMode = 'cloudflare';
   String customDns = '1.1.1.1';
   String get activeDns => dnsMode == 'google' ? '8.8.8.8' : dnsMode == 'custom' ? customDns : '1.1.1.1';
@@ -228,6 +230,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     setState(() {
       bypassLan = prefs.getBool('click2ray_bypass_lan') ?? true;
+      ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
     });
@@ -236,6 +239,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _saveNetworkSettings() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('click2ray_bypass_lan', bypassLan);
+    await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
   }
@@ -260,11 +264,15 @@ class _HomePageState extends State<HomePage> {
           servers.add(activeDns);
         }
         dns['servers'] = servers;
-        // The current Android VpnService deliberately sinks IPv6 instead of
-        // forwarding it through the Xray TUN. Keep DNS answers IPv4-only so
-        // apps do not receive unreachable AAAA destinations on this engine.
-        dns['queryStrategy'] = 'UseIPv4';
+        // Select DNS address families to match the native TUN interface.
+        dns['queryStrategy'] = ipv6Enabled ? 'UseIP' : 'UseIPv4';
+        if (ipv6Enabled && !servers.any((server) => server is String && server.trim() == '2606:4700:4700::1111')) {
+          servers.add('2606:4700:4700::1111');
+        }
+        dns['servers'] = servers;
         config['dns'] = dns;
+        // Consumed by the Android plugin patch before Xray parses the config.
+        config['_click2ray_ipv6'] = ipv6Enabled;
 
         // The native VpnService treats bypassSubnets as INCLUDED routes,
         // not exclusions. Keep a full-device tunnel and bypass private LAN
@@ -310,6 +318,7 @@ class _HomePageState extends State<HomePage> {
       'selectedConfig': selectedConfig,
       'excludedApps': excludedApps.toList(),
       'bypassLan': bypassLan,
+      'ipv6Enabled': ipv6Enabled,
       'dnsMode': dnsMode,
       'customDns': customDns,
     };
@@ -346,11 +355,13 @@ class _HomePageState extends State<HomePage> {
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
+      final restoredIpv6 = data['ipv6Enabled'] != false;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
       await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
       await prefs.setStringList('click2ray_excluded_apps', restoredApps.toList());
       await prefs.setBool('click2ray_bypass_lan', restoredLan);
+      await prefs.setBool('click2ray_ipv6_enabled', restoredIpv6);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
@@ -360,6 +371,7 @@ class _HomePageState extends State<HomePage> {
         personalGroups..clear()..addAll(restoredPersonal);
         excludedApps = restoredApps;
         bypassLan = restoredLan;
+        ipv6Enabled = restoredIpv6;
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         selectedConfig = restoredSelected;
@@ -384,6 +396,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _showNetworkSettings() async {
     var lan = bypassLan;
+    var ipv6 = ipv6Enabled;
     var dns = dnsMode;
     final custom = TextEditingController(text: customDns);
     final ok = await showDialog<bool>(context: context, builder: (ctx) =>
@@ -394,6 +407,10 @@ class _HomePageState extends State<HomePage> {
             title: const Text('عبور شبکه محلی از VPN'),
             subtitle: const Text('دسترسی مستقیم به مودم و دستگاه‌های شبکه داخلی'),
             onChanged: (v) => refresh(() => lan = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, value: ipv6,
+            title: const Text('پشتیبانی IPv6'),
+            subtitle: const Text('تونل دوگانه IPv4 و IPv6 همراه با محافظت در صورت ناسازگاری دستگاه'),
+            onChanged: (v) => refresh(() => ipv6 = v)),
           const Divider(),
           DropdownButtonFormField<String>(value: dns, isExpanded: true,
             decoration: const InputDecoration(labelText: 'DNS', border: OutlineInputBorder()),
@@ -405,7 +422,7 @@ class _HomePageState extends State<HomePage> {
             onChanged: (v) => refresh(() => dns = v ?? 'cloudflare')),
           if (dns == 'custom') ...[
             const SizedBox(height: 10),
-            TextField(controller: custom, decoration: const InputDecoration(labelText: 'IPv4 DNS', border: OutlineInputBorder())),
+            TextField(controller: custom, decoration: const InputDecoration(labelText: 'آدرس DNS (IPv4 یا IPv6)', border: OutlineInputBorder())),
           ],
           const SizedBox(height: 8),
           const Text('پس از ذخیره، اتصال را قطع و دوباره برقرار کنید.', style: TextStyle(fontSize: 11, color: Colors.white60)),
@@ -417,13 +434,14 @@ class _HomePageState extends State<HomePage> {
       )));
     if (ok != true) return;
     final address = custom.text.trim();
-    if (dns == 'custom' && !RegExp(r'^[0-9]{1,3}([.][0-9]{1,3}){3}$').hasMatch(address)) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IPv4 معتبر وارد کنید')));
+    if (dns == 'custom' && InternetAddress.tryParse(address) == null) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IP معتبر وارد کنید')));
       return;
     }
     if (!mounted) return;
     setState(() {
       bypassLan = lan;
+      ipv6Enabled = ipv6;
       dnsMode = dns;
       if (dns == 'custom') customDns = address;
     });
