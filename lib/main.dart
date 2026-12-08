@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
+import 'core/xray_proxy_chain.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,7 +74,15 @@ class _HomePageState extends State<HomePage> {
   bool smartRoutingEnabled = true;
   String dnsMode = 'cloudflare';
   String customDns = '1.1.1.1';
-  String get activeDns => dnsMode == 'google' ? '8.8.8.8' : dnsMode == 'custom' ? customDns : '1.1.1.1';
+  String dnsQueryStrategy = 'UseIP';
+  String domainStrategy = 'IPIfNonMatch';
+  List<String> proxyChainConfigs = [];
+  String get activeDns => switch (dnsMode) {
+    'google' => '8.8.8.8', 'custom' => customDns,
+    'cloudflare_doh' => 'https://cloudflare-dns.com/dns-query',
+    'google_doh' => 'https://dns.google/dns-query',
+    'quad9_doh' => 'https://dns.quad9.net/dns-query', _ => '1.1.1.1',
+  };
 
   @override
   void initState() {
@@ -235,6 +244,9 @@ class _HomePageState extends State<HomePage> {
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
+      dnsQueryStrategy = prefs.getString('click2ray_dns_query_strategy') ?? 'UseIP';
+      domainStrategy = prefs.getString('click2ray_domain_strategy') ?? 'IPIfNonMatch';
+      proxyChainConfigs = prefs.getStringList('click2ray_proxy_chain') ?? <String>[];
     });
   }
 
@@ -245,6 +257,9 @@ class _HomePageState extends State<HomePage> {
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
+    await prefs.setString('click2ray_dns_query_strategy', dnsQueryStrategy);
+    await prefs.setString('click2ray_domain_strategy', domainStrategy);
+    await prefs.setStringList('click2ray_proxy_chain', proxyChainConfigs);
   }
 
   String _runtimeConfig(String source) {
@@ -268,7 +283,7 @@ class _HomePageState extends State<HomePage> {
         }
         dns['servers'] = servers;
         // Select DNS address families to match the native TUN interface.
-        dns['queryStrategy'] = ipv6Enabled ? 'UseIP' : 'UseIPv4';
+        dns['queryStrategy'] = ipv6Enabled ? dnsQueryStrategy : 'UseIPv4';
         if (ipv6Enabled && !servers.any((server) => server is String && server.trim() == '2606:4700:4700::1111')) {
           servers.add('2606:4700:4700::1111');
         }
@@ -303,7 +318,7 @@ class _HomePageState extends State<HomePage> {
             'outboundTag': 'direct',
           });
         }
-        routing['domainStrategy'] = smartRoutingEnabled ? 'IPIfNonMatch' : 'AsIs';
+        routing['domainStrategy'] = smartRoutingEnabled ? domainStrategy : 'AsIs';
         routing['rules'] = rules;
         config['routing'] = routing;
         return jsonEncode(config);
@@ -326,6 +341,9 @@ class _HomePageState extends State<HomePage> {
       'smartRoutingEnabled': smartRoutingEnabled,
       'dnsMode': dnsMode,
       'customDns': customDns,
+      'dnsQueryStrategy': dnsQueryStrategy,
+      'domainStrategy': domainStrategy,
+      'proxyChainConfigs': proxyChainConfigs,
     };
     await Clipboard.setData(ClipboardData(text: const JsonEncoder.withIndent('  ').convert(backup)));
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان JSON کپی شد؛ آن را در یک فایل ذخیره کنید.')));
@@ -359,6 +377,9 @@ class _HomePageState extends State<HomePage> {
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
+      final restoredDnsStrategy = ['UseIP', 'UseIPv4', 'UseIPv6', 'UseIPv4v6'].contains(data['dnsQueryStrategy']) ? data['dnsQueryStrategy'] as String : 'UseIP';
+      final restoredDomainStrategy = ['AsIs', 'IPIfNonMatch', 'IPOnDemand'].contains(data['domainStrategy']) ? data['domainStrategy'] as String : 'IPIfNonMatch';
+      final restoredChain = data['proxyChainConfigs'] is List ? (data['proxyChainConfigs'] as List).whereType<String>().take(4).toList() : <String>[];
       final restoredLan = data['bypassLan'] == true;
       final restoredIpv6 = data['ipv6Enabled'] != false;
       final restoredSmartRouting = data['smartRoutingEnabled'] != false;
@@ -371,6 +392,9 @@ class _HomePageState extends State<HomePage> {
       await prefs.setBool('click2ray_smart_routing', restoredSmartRouting);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
+      await prefs.setString('click2ray_dns_query_strategy', restoredDnsStrategy);
+      await prefs.setString('click2ray_domain_strategy', restoredDomainStrategy);
+      await prefs.setStringList('click2ray_proxy_chain', restoredChain);
       await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
       if (!mounted) return;
       setState(() {
@@ -382,6 +406,9 @@ class _HomePageState extends State<HomePage> {
         smartRoutingEnabled = restoredSmartRouting;
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
+        dnsQueryStrategy = restoredDnsStrategy;
+        domainStrategy = restoredDomainStrategy;
+        proxyChainConfigs = restoredChain;
         selectedConfig = restoredSelected;
         delays.clear();
       });
@@ -402,16 +429,72 @@ class _HomePageState extends State<HomePage> {
     ));
   }
 
+  List<String> _availableServerConfigs() => {
+    ...nodesByFeed.values.expand((items) => items),
+    ...personalGroups.values.expand((items) => items),
+  }.toList();
+
+  Future<bool> _showProxyChainSettings() async {
+    if (connected || connectionBusy) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای تغییر زنجیره ابتدا اتصال را قطع کنید')));
+      return false;
+    }
+    final available = _availableServerConfigs();
+    if (available.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای ساخت زنجیره، دست‌کم دو سرور وارد کنید')));
+      return false;
+    }
+    var draft = List<String>.from(proxyChainConfigs);
+    final saved = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
+        title: const Text('پروکسی زنجیره‌ای'),
+        content: SizedBox(width: 460, height: 420, child: Column(children: [
+          const Text('ترتیب انتخاب مهم است: سرور اول ورودی ترافیک و آخرین سرور خروجی نهایی است. حداکثر ۴ مرحله.', style: TextStyle(fontSize: 12, color: Colors.white70)),
+          const SizedBox(height: 8),
+          Expanded(child: ListView.builder(itemCount: available.length, itemBuilder: (context, index) {
+            final link = available[index];
+            final selected = draft.contains(link);
+            return CheckboxListTile(
+              dense: true, value: selected,
+              title: Text(label(link, index), maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: Text(Uri.tryParse(link)?.host ?? 'Server', maxLines: 1),
+              onChanged: (value) => refresh(() {
+                if (value == true && draft.length < 4) {
+                  draft.add(link);
+                } else if (value == false) {
+                  draft.remove(link);
+                }
+              }),
+            );
+          })),
+          if (draft.isNotEmpty) Align(alignment: Alignment.centerRight, child: Text('ترتیب: ' + draft.map((link) => label(link, available.indexOf(link))).join(' ← '), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF67D8EE)))),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          TextButton(onPressed: () => refresh(() => draft.clear()), child: const Text('پاک‌کردن زنجیره')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ذخیره')),
+        ],
+      )));
+    if (saved != true || !mounted) return false;
+    if (draft.length == 1) draft.clear();
+    setState(() => proxyChainConfigs = draft);
+    await _saveNetworkSettings();
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(draft.length > 1 ? 'زنجیره ' + draft.length.toString() + ' مرحله‌ای ذخیره شد' : 'زنجیره غیرفعال شد')));
+    return true;
+  }
+
   Future<void> _showNetworkSettings() async {
     var lan = bypassLan;
     var ipv6 = ipv6Enabled;
     var smartRouting = smartRoutingEnabled;
+    var dnsStrategy = dnsQueryStrategy;
+    var routeStrategy = domainStrategy;
     var dns = dnsMode;
     final custom = TextEditingController(text: customDns);
     final ok = await showDialog<bool>(context: context, builder: (ctx) =>
       StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
         title: const Text('تنظیمات شبکه'),
-        content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        content: SizedBox(width: 420, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(contentPadding: EdgeInsets.zero, value: lan,
             title: const Text('عبور شبکه محلی از VPN'),
             subtitle: const Text('دسترسی مستقیم به مودم و دستگاه‌های شبکه داخلی'),
@@ -430,16 +513,42 @@ class _HomePageState extends State<HomePage> {
             items: const [
               DropdownMenuItem(value: 'cloudflare', child: Text('Cloudflare · 1.1.1.1')),
               DropdownMenuItem(value: 'google', child: Text('Google · 8.8.8.8')),
-              DropdownMenuItem(value: 'custom', child: Text('DNS دلخواه')),
+              DropdownMenuItem(value: 'cloudflare_doh', child: Text('Cloudflare · DNS over HTTPS')),
+              DropdownMenuItem(value: 'google_doh', child: Text('Google · DNS over HTTPS')),
+              DropdownMenuItem(value: 'quad9_doh', child: Text('Quad9 · DNS over HTTPS')),
+              DropdownMenuItem(value: 'custom', child: Text('DNS دلخواه (IP یا HTTPS'))),
             ],
             onChanged: (v) => refresh(() => dns = v ?? 'cloudflare')),
           if (dns == 'custom') ...[
             const SizedBox(height: 10),
-            TextField(controller: custom, decoration: const InputDecoration(labelText: 'آدرس DNS (IPv4 یا IPv6)', border: OutlineInputBorder())),
+            TextField(controller: custom, decoration: const InputDecoration(labelText: 'IP یا نشانی DoH', border: OutlineInputBorder())),
           ],
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(value: dnsStrategy, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'راهبرد پاسخ DNS', border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 'UseIP', child: Text('IPv4 و IPv6 (UseIP)')),
+              DropdownMenuItem(value: 'UseIPv4', child: Text('فقط IPv4')),
+              DropdownMenuItem(value: 'UseIPv6', child: Text('فقط IPv6')),
+              DropdownMenuItem(value: 'UseIPv4v6', child: Text('IPv4 سپس IPv6')),
+            ], onChanged: (v) => refresh(() => dnsStrategy = v ?? 'UseIP')),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(value: routeStrategy, isExpanded: true,
+            decoration: const InputDecoration(labelText: 'راهبرد تشخیص IP دامنه', border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem(value: 'AsIs', child: Text('بدون Resolve (AsIs)')),
+              DropdownMenuItem(value: 'IPIfNonMatch', child: Text('Resolve هنگام عدم تطبیق')),
+              DropdownMenuItem(value: 'IPOnDemand', child: Text('Resolve در صورت نیاز')),
+            ], onChanged: (v) => refresh(() => routeStrategy = v ?? 'IPIfNonMatch')),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(onPressed: () async {
+            await _showProxyChainSettings();
+            if (ctx.mounted) refresh(() {});
+          }, icon: const Icon(Icons.account_tree_rounded),
+            label: Text(proxyChainConfigs.isEmpty ? 'تنظیم پروکسی زنجیره‌ای' : 'زنجیره فعال: ' + proxyChainConfigs.length.toString() + ' سرور')),
           const SizedBox(height: 8),
           const Text('پس از ذخیره، اتصال را قطع و دوباره برقرار کنید.', style: TextStyle(fontSize: 11, color: Colors.white60)),
-        ])),
+        ]))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ذخیره')),
@@ -447,11 +556,11 @@ class _HomePageState extends State<HomePage> {
       )));
     if (ok != true) return;
     final address = custom.text.trim();
-    if (dns == 'custom' && InternetAddress.tryParse(address) == null) {
+    if (dns == 'custom' && InternetAddress.tryParse(address) == null && !address.startsWith('https://')) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IP معتبر وارد کنید')));
       return;
     }
-    if (dns == 'custom' && !ipv6 && address.contains(':')) {
+    if (dns == 'custom' && !ipv6 && InternetAddress.tryParse(address)?.type == InternetAddressType.IPv6) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای استفاده از DNS مبتنی بر IPv6، ابتدا پشتیبانی IPv6 را فعال کنید')));
       return;
     }
@@ -460,6 +569,8 @@ class _HomePageState extends State<HomePage> {
       bypassLan = lan;
       ipv6Enabled = ipv6;
       smartRoutingEnabled = smartRouting;
+      dnsQueryStrategy = dnsStrategy;
+      domainStrategy = routeStrategy;
       dnsMode = dns;
       if (dns == 'custom') customDns = address;
     });
@@ -644,6 +755,9 @@ class _HomePageState extends State<HomePage> {
     }
     setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
     try {
+      final chainLinks = proxyChainConfigs.isEmpty ? <String>[link] : proxyChainConfigs;
+      final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
+      final effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
       final parser = V2ray.parseFromURL(link);
       final permission = await v2ray.requestPermission().timeout(const Duration(seconds: 20));
       if (!permission) {
@@ -651,8 +765,8 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       await v2ray.startV2Ray(
-        remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
-        config: _runtimeConfig(parser.getFullConfiguration()),
+        remark: chainLinks.length > 1 ? 'Click2Ray · زنجیره ' + chainLinks.length.toString() + ' مرحله‌ای' : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark),
+        config: effectiveConfig,
         blockedApps: excludedApps.toList(),
         // Do not pass BYPASS_SUBNETS: the plugin currently maps those
         // entries to included VPN routes, which can route only LAN traffic.
