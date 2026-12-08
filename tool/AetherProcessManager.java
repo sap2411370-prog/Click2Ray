@@ -127,10 +127,12 @@ public final class AetherProcessManager {
             if (greeting[0] != 0x05 || greeting[1] != 0x00) return false;
 
             // Require a real outbound TCP connection through Aether, not just
-            // an open local listener. Cloudflare's public HTTP endpoint is used
-            // only as a short reachability probe.
+            // an open local listener. Use a domain target so IPv6-only networks
+            // with DNS64/NAT64 are not rejected by a hard-coded IPv4 probe.
             socket.getOutputStream().write(new byte[] {
-                0x05, 0x01, 0x00, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00, 0x50
+                0x05, 0x01, 0x00, 0x03, 0x0b,
+                'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm',
+                0x00, 0x50
             });
             byte[] connectReply = new byte[4];
             readFully(socket, connectReply);
