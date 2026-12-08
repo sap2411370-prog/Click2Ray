@@ -7,7 +7,7 @@ import sys
 root = Path.home() / ".pub-cache/hosted/pub.dev/flutter_v2ray_client-3.5.0/android/src/main/java/dev/amirzr/flutter_v2ray_client/v2ray"
 service_path = root / "services/V2rayVPNService.java"
 utilities_path = root / "utils/Utilities.java"
-plugin_path = root.parent.parent / "FlutterV2rayPlugin.java"
+plugin_path = root.parent / "FlutterV2rayPlugin.java"
 manager_source = Path(__file__).with_name("AetherProcessManager.java")
 manager_target = root.parent / "AetherProcessManager.java"
 
