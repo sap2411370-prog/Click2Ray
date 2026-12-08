@@ -25,8 +25,12 @@ class Click2RayApp extends StatelessWidget {
     theme: ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
-      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF18A8DB), brightness: Brightness.dark),
-      scaffoldBackgroundColor: const Color(0xFF071521),
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF21B6D7), brightness: Brightness.dark, surface: const Color(0xFF0D1B29)),
+      scaffoldBackgroundColor: const Color(0xFF07111D),
+      appBarTheme: const AppBarTheme(backgroundColor: Color(0xFF07111D), foregroundColor: Color(0xFFEAF6FC), centerTitle: false, elevation: 0, scrolledUnderElevation: 0),
+      cardTheme: CardThemeData(color: const Color(0xFF102233), elevation: 0, margin: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: Color(0xFF20384B)))),
+      inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: const Color(0xFF102233), border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none), enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF20384B))), focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF21B6D7), width: 1.4))),
+      dividerColor: const Color(0xFF20384B),
     ),
     home: const HomePage(),
   );
@@ -766,70 +770,116 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900)),
-      actions: [
-        IconButton(tooltip: 'وارد کردن کانفیگ از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
-        IconButton(tooltip: 'آزمایش همه سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
-        IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
-        const SizedBox(width: 6),
+    appBar: AppBar(
+      title: Row(children: [
+        Container(width: 36, height: 36, decoration: BoxDecoration(color: const Color(0xFF21B6D7).withOpacity(.14), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF48D8F0), size: 23)),
+        const SizedBox(width: 10),
+        const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+          Text('اتصال امن و مدیریت سرورها', style: TextStyle(fontSize: 10, color: Colors.white54)),
+        ]),
       ]),
-    drawer: Drawer(backgroundColor: const Color(0xFF0B1D2B), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
-      const DrawerHeader(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [Icon(Icons.shield_rounded, size: 38, color: Color(0xFF54C9F4)), SizedBox(height: 10), Text('Click2Ray', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)), Text('مدیریت اتصال و سرورها', style: TextStyle(color: Colors.white60))])),
+      actions: [
+        IconButton(tooltip: 'وارد کردن از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
+        IconButton(tooltip: 'تست سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
+        IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
+      ],
+    ),
+    drawer: Drawer(backgroundColor: const Color(0xFF0D1B29), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
+      Padding(padding: const EdgeInsets.fromLTRB(20, 26, 20, 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(width: 54, height: 54, decoration: BoxDecoration(color: const Color(0xFF21B6D7).withOpacity(.14), borderRadius: BorderRadius.circular(18)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF48D8F0), size: 34)),
+        const SizedBox(height: 12),
+        const Text('Click2Ray', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        const Text('مدیریت اتصال و سرورها', style: TextStyle(color: Colors.white60, fontSize: 12)),
+        const SizedBox(height: 10),
+        Text('Xray $coreVersion', style: const TextStyle(color: Colors.white38, fontSize: 11)),
+      ])),
+      const Divider(height: 1),
       ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
-      ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: ' + activeDns), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
+      ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: $activeDns'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
       ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
     ]))),
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
-      Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF123D5A), Color(0xFF0B2438), Color(0xFF102C45)]),
-        border: Border.all(color: Color(0xFF2C9BC8))),
+      Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF123B53), Color(0xFF0D2639), Color(0xFF0C1C2B)]),
+          border: Border.all(color: const Color(0xFF24516A)),
+          boxShadow: const [BoxShadow(color: Color(0x3310A9D0), blurRadius: 22, offset: Offset(0, 8))],
+        ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(width: 48, height: 48, decoration: BoxDecoration(color: Color(0xFF1BA6D8).withOpacity(.18), borderRadius: BorderRadius.circular(16)), child: const Icon(Icons.shield_rounded, color: Color(0xFF54C9F4), size: 29)),
+            Container(width: 44, height: 44, decoration: BoxDecoration(color: const Color(0xFF20B9D8).withOpacity(.16), borderRadius: BorderRadius.circular(15)), child: Icon(connected ? Icons.shield_rounded : Icons.shield_outlined, color: connected ? const Color(0xFF54E0B0) : const Color(0xFF53D5F2), size: 27)),
             const SizedBox(width: 12),
-            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text('اتصال امن و سریع', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)), SizedBox(height: 3), Text('مدیریت سرورها و اشتراک‌ها', style: TextStyle(color: Colors.white70, fontSize: 12))])),
-            if (connected) const Icon(Icons.check_circle_rounded, color: Color(0xFF48D597), size: 26),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(connected ? 'اتصال برقرار است' : connectionBusy ? 'در حال اتصال…' : 'آماده اتصال', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: connected ? const Color(0xFF6CE3B5) : Colors.white)),
+              const SizedBox(height: 3),
+              Text(connectionInfo, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+            ])),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: (connected ? const Color(0xFF37C994) : const Color(0xFF8A9AAA)).withOpacity(.13), borderRadius: BorderRadius.circular(20)), child: Text(connected ? 'ONLINE' : 'OFFLINE', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6))),
           ]),
-          const SizedBox(height: 14),
-          SizedBox(width: double.infinity, height: 48, child: FilledButton.icon(onPressed: loading ? null : refreshFeeds, icon: loading ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.sync_rounded), label: Text(loading ? 'در حال به‌روزرسانی…' : 'به‌روزرسانی کانفیگ‌ها'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))))),
-          const SizedBox(height: 12),
-          Text(info, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          const SizedBox(height: 5),
-          Text('هسته اتصال: Xray $coreVersion', style: const TextStyle(color: Colors.white54, fontSize: 10)),
-          if (testing) ...[const SizedBox(height: 10), ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 6)), const SizedBox(height: 5), Text('تست $testedCount از $totalNodes', style: const TextStyle(fontSize: 11, color: Colors.white60))],
-        ])),
+          const SizedBox(height: 16),
+          Container(width: double.infinity, padding: const EdgeInsets.all(13), decoration: BoxDecoration(color: Colors.black.withOpacity(.16), borderRadius: BorderRadius.circular(17)), child: Row(children: [
+            const Icon(Icons.dns_rounded, color: Color(0xFF59CDE8), size: 20),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('سرور انتخاب‌شده', style: TextStyle(fontSize: 10, color: Colors.white54)),
+              const SizedBox(height: 3),
+              Text(selectedConfig == null ? 'هنوز سروری انتخاب نشده' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+            ])),
+            if (selectedConfig != null && delays[selectedConfig!] != null) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
+          ])),
+          const SizedBox(height: 13),
+          SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
+            onPressed: engineReady && !connectionBusy ? toggleConnection : null,
+            icon: connectionBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(connected ? Icons.stop_circle_rounded : Icons.power_settings_new_rounded),
+            label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال به VPN', style: const TextStyle(fontWeight: FontWeight.w800)),
+            style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB63D50) : const Color(0xFF087FAE), disabledBackgroundColor: Colors.white12, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+          )),
+          const SizedBox(height: 10),
+          Row(children: [
+            const Icon(Icons.memory_rounded, size: 14, color: Colors.white38),
+            const SizedBox(width: 6),
+            Text('موتور Xray · $coreVersion', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+            const Spacer(),
+            if (!engineReady) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
+          ]),
+          if (testing) ...[
+            const SizedBox(height: 12),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 5)),
+            const SizedBox(height: 5),
+            Text('آزمایش $testedCount از $totalNodes سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+          ],
+        ]),
+      ),
       const SizedBox(height: 14),
-      Row(children: [Expanded(child: _summaryTile('کل سرورها', '$totalNodes', Icons.dns_rounded)), const SizedBox(width: 9), Expanded(child: _summaryTile('سالم', '${delays.length}', Icons.check_circle_outline, tint: const Color(0xFF48D597)))]),
+      Row(children: [
+        Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded)),
+        const SizedBox(width: 9),
+        Expanded(child: _summaryTile('سرورهای سالم', '${delays.length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
+        const SizedBox(width: 9),
+        Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967))),
+      ]),
       const SizedBox(height: 20),
-      Row(children: [const Expanded(child: Text('گروه‌های سرور', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))), TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه'))]),
-      TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: InputDecoration(prefixIcon: const Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا نام کانفیگ', filled: true, fillColor: const Color(0xFF102536), border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none), contentPadding: const EdgeInsets.symmetric(vertical: 12))),
+      Row(children: [
+        const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
+        TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
+      ]),
+      TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
       if (loading) const LinearProgressIndicator(minHeight: 2),
       for (final feed in feeds) _sourceCard(title: feed['name']!, icon: Icons.cloud_download_rounded, nodes: nodesByFeed[feed['name']!] ?? const <String>[], color: const Color(0xFF45BCEB)),
       for (final entry in personalGroups.entries) _sourceCard(title: entry.key, icon: Icons.folder_special_rounded, nodes: entry.value, color: const Color(0xFF48D597), personal: true),
       const SizedBox(height: 10),
-      OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_circle_outline_rounded), label: const Text('افزودن کانفیگ شخصی یا گروه جدید'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)))),
-      const SizedBox(height: 20),
-      const Center(child: Text('طراحی شده توسط : کافی نت کلیک (نکا)', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.w600))),
-      const SizedBox(height: 12),
+      OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_rounded), label: const Text('افزودن سرور یا گروه شخصی'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
+      const SizedBox(height: 18),
+      const Center(child: Text('Click2Ray · کافی‌نت کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
     ])),
-    bottomNavigationBar: SafeArea(top: false, child: Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      decoration: BoxDecoration(color: const Color(0xFF0B1D2B), border: Border(top: BorderSide(color: Colors.white10)), boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 18, offset: Offset(0, -5))]),
-      child: Row(children: [
-        Expanded(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(connected ? 'اتصال برقرار است' : 'سرور انتخاب‌شده', style: TextStyle(fontSize: 12, color: connected ? const Color(0xFF48D597) : Colors.white70, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 3),
-          Text(selectedConfig == null ? 'ابتدا یک سرور انتخاب کنید' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
-        ])),
-        const SizedBox(width: 12),
-        SizedBox(height: 52, child: FilledButton.icon(onPressed: engineReady && !connectionBusy ? toggleConnection : null, icon: connectionBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(connected ? Icons.stop_rounded : Icons.power_settings_new_rounded), label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال'), style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB83D4A) : const Color(0xFF087FAE), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)), padding: const EdgeInsets.symmetric(horizontal: 20)))),
-      ]),
-    )),
+    bottomNavigationBar: null,
   );
 
   Widget _summaryTile(String title, String value, IconData icon, {Color tint = const Color(0xFF55C8F1)}) => Container(
