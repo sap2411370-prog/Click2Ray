@@ -61,6 +61,7 @@ class _HomePageState extends State<HomePage> {
   bool connectionBusy = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
+  String? previousConfig;
   String searchQuery = '';
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
   List<AppInfo> installedApps = [];
@@ -120,6 +121,8 @@ class _HomePageState extends State<HomePage> {
         final all = nodesByFeed.values.expand((e) => e).toList();
         final savedSelected = prefs.getString('click2ray_selected_config');
         if (savedSelected != null && all.contains(savedSelected)) selectedConfig = savedSelected;
+        final savedPrevious = prefs.getString('click2ray_previous_config');
+        if (savedPrevious != null && all.contains(savedPrevious)) previousConfig = savedPrevious;
         if (selectedConfig == null && all.isNotEmpty) selectedConfig = all.first;
         info = '${all.length} کانفیگ ذخیره‌شده بارگذاری شد';
       });
@@ -130,6 +133,7 @@ class _HomePageState extends State<HomePage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_subscription_groups', jsonEncode(nodesByFeed));
     await prefs.setString('click2ray_selected_config', selectedConfig ?? '');
+    await prefs.setString('click2ray_previous_config', previousConfig ?? '');
   }
 
   Future<void> _savePersonalConfigs() async {
@@ -535,6 +539,47 @@ class _HomePageState extends State<HomePage> {
     ));
   }
 
+  List<String> _healthyServersBySpeed() {
+    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
+    final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
+    healthy.sort((a, b) => delays[a]!.compareTo(delays[b]!));
+    return healthy;
+  }
+
+  Future<void> connectToBestServer() async {
+    if (connected || connectionBusy) return;
+    final ranked = _healthyServersBySpeed();
+    if (ranked.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا «تست همه» را اجرا کنید تا بهترین سرور مشخص شود.')));
+      return;
+    }
+    final best = ranked.first;
+    final old = selectedConfig;
+    if (old != null && old != best) previousConfig = old;
+    setState(() {
+      selectedConfig = best;
+      connectionInfo = 'بهترین سرور آزمایش‌شده انتخاب شد · ${delays[best]} ms';
+    });
+    await _saveAllConfigs();
+    await toggleConnection();
+  }
+
+  Future<void> restorePreviousServer() async {
+    if (connected || connectionBusy || previousConfig == null) return;
+    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
+    if (!all.contains(previousConfig)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سرور قبلی دیگر در فهرست موجود نیست.')));
+      return;
+    }
+    final current = selectedConfig;
+    setState(() {
+      selectedConfig = previousConfig;
+      previousConfig = current;
+      connectionInfo = 'سرور قبلی بازیابی شد';
+    });
+    await _saveAllConfigs();
+  }
+
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
@@ -844,6 +889,18 @@ class _HomePageState extends State<HomePage> {
             label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال به VPN', style: const TextStyle(fontWeight: FontWeight.w800)),
             style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB63D50) : const Color(0xFF087FAE), disabledBackgroundColor: Colors.white12, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
           )),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(
+              onPressed: !connected && !connectionBusy && !testing ? connectToBestServer : null,
+              icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+              label: const Text('اتصال به بهترین سرور'),
+            )),
+            if (previousConfig != null) ...[
+              const SizedBox(width: 8),
+              IconButton(tooltip: 'بازگشت به سرور قبلی', onPressed: !connected && !connectionBusy ? restorePreviousServer : null, icon: const Icon(Icons.history_rounded)),
+            ],
+          ]),
           const SizedBox(height: 10),
           Row(children: [
             const Icon(Icons.memory_rounded, size: 14, color: Colors.white38),
