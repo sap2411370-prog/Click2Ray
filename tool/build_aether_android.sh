@@ -17,11 +17,15 @@ HOST_TAG=""
 for candidate in linux-x86_64 linux-arm64; do if [[ -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$candidate/bin" ]]; then HOST_TAG="$candidate"; break; fi; done
 [[ -n "$HOST_TAG" ]] || { echo "NDK LLVM toolchain not found" >&2; exit 1; }
 TOOLCHAIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/bin"
-LIBCLANG_PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$HOST_TAG/lib64"
+LIBCLANG_FILE="$(find "$ANDROID_NDK_HOME" /usr/lib /usr/local/lib -name 'libclang.so*' -print -quit 2>/dev/null || true)"
+if [[ -z "$LIBCLANG_FILE" ]]; then
+  echo "libclang shared library not found in NDK or system paths" >&2
+  exit 1
+fi
+LIBCLANG_PATH="$(dirname "$LIBCLANG_FILE")"
 export LIBCLANG_PATH
 command -v cmake >/dev/null 2>&1 || { echo "cmake is required" >&2; exit 1; }
 command -v pkg-config >/dev/null 2>&1 || { echo "pkg-config is required" >&2; exit 1; }
-[[ -f "$LIBCLANG_PATH/libclang.so" ]] || { echo "NDK libclang.so not found: $LIBCLANG_PATH" >&2; exit 1; }
 SYSROOT="$(cd "$TOOLCHAIN/../sysroot" && pwd)"
 triple_for() { case "$1" in armeabi-v7a) echo armv7-linux-androideabi;; arm64-v8a) echo aarch64-linux-android;; x86_64) echo x86_64-linux-android;; *) echo "Unsupported ABI: $1" >&2; exit 1;; esac; }
 clang_for() { case "$1" in armeabi-v7a) echo "armv7a-linux-androideabi${API_LEVEL}";; *) echo "$(triple_for "$1")${API_LEVEL}";; esac; }
