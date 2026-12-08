@@ -27,7 +27,7 @@ public final class AetherProcessManager {
 
     private final Context context;
     private volatile Process process;
-    private volatile String lastOutput = "";
+    private final StringBuilder outputBuffer = new StringBuilder();
 
     private AetherProcessManager(Context context) {
         this.context = context.getApplicationContext();
@@ -84,7 +84,7 @@ public final class AetherProcessManager {
 
         Process started = builder.start();
         process = started;
-        lastOutput = "";
+        synchronized (outputBuffer) { outputBuffer.setLength(0); }
         Thread outputReader = new Thread(() -> readOutput(started), "click2ray-aether-log");
         outputReader.setDaemon(true);
         outputReader.start();
@@ -95,24 +95,37 @@ public final class AetherProcessManager {
                 int code;
                 try { code = started.exitValue(); } catch (Exception ignored) { code = -1; }
                 process = null;
-                throw new IllegalStateException("Aether exited during startup (code " + code + "): " + lastOutput);
+                throw new IllegalStateException("Aether exited during startup (code " + code + "): " + getLastOutput());
             }
-            if (isSocksReady()) return true;
-            Thread.sleep(250L);
+            if (isSocksListening() && isSocksReady()) return true;
+            Thread.sleep(400L);
         }
         stop();
-        throw new IllegalStateException("Aether SOCKS5 listener did not become ready: " + lastOutput);
+        throw new IllegalStateException("Aether SOCKS5 listener did not become ready: " + getLastOutput());
     }
 
     private void readOutput(Process owner) {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(owner.getInputStream()))) {
             String line;
             while ((line = reader.readLine()) != null) {
-                lastOutput = line.length() > 700 ? line.substring(0, 700) : line;
-                Log.i(TAG, lastOutput);
+                String safeLine = line.length() > 700 ? line.substring(0, 700) : line;
+                synchronized (outputBuffer) {
+                    if (outputBuffer.length() > 7000) outputBuffer.delete(0, outputBuffer.length() - 5000);
+                    outputBuffer.append(safeLine).append('\n');
+                }
+                Log.i(TAG, safeLine);
             }
         } catch (Exception e) {
             Log.w(TAG, "Aether output stream closed", e);
+        }
+    }
+
+    private boolean isSocksListening() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 700);
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 
@@ -132,7 +145,7 @@ public final class AetherProcessManager {
             socket.getOutputStream().write(new byte[] {
                 0x05, 0x01, 0x00, 0x03, 0x0b,
                 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm',
-                0x00, 0x50
+                0x01, 0xbb
             });
             byte[] connectReply = new byte[4];
             readFully(socket, connectReply);
@@ -193,6 +206,8 @@ public final class AetherProcessManager {
     }
 
     public String getLastOutput() {
-        return lastOutput;
+        synchronized (outputBuffer) {
+            return outputBuffer.toString();
+        }
     }
 }
