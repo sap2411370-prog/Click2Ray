@@ -74,9 +74,14 @@ replacement = r'''    private boolean establishVpnInterface() {
             builder.addAddress("fd00:1:fd00:1:fd00:1:fd00:2", 126);
             builder.addRoute("::", 0);
         } else {
-            // Fail closed on devices whose kernel cannot establish an IPv6 VPN interface.
-            builder.addAddress("fd00:1:fd00:1:fd00:1:fd00:1", 126);
-            builder.addRoute("::", 0);
+            // Retain the previous IPv6 sinkhole where the kernel supports it.
+            // If IPv6 is disabled at kernel level, PattNG-style IPv4 fallback must still establish.
+            try {
+                builder.addAddress("fd00:1:fd00:1:fd00:1:fd00:1", 126);
+                builder.addRoute("::", 0);
+            } catch (Exception e) {
+                Log.w("V2rayVPNService", "IPv6 sinkhole unavailable on this device; continuing with IPv4-only VPN", e);
+            }
         }
 
         try {
