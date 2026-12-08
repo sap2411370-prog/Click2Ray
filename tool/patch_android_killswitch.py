@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""Patch the generated Flutter Android host with read-only VPN lockdown status."""
+from pathlib import Path
+import re
+
+matches = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
+if len(matches) != 1:
+    raise SystemExit(f"Expected one generated MainActivity.kt, found {len(matches)}")
+path = matches[0]
+source = path.read_text(encoding="utf-8")
+if "click2ray/system_vpn" in source:
+    print("Android system VPN bridge already present.")
+    raise SystemExit(0)
+
+anchor = "class MainActivity : FlutterActivity()"
+if anchor not in source:
+    raise SystemExit("Unexpected Flutter MainActivity template; no changes made.")
+
+replacement = """class MainActivity : FlutterActivity() {
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.click2ray/system_vpn")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getKillSwitchStatus" -> {
+                        try {
+                            val alwaysOnPackage = Settings.Secure.getString(
+                                contentResolver, "always_on_vpn_app"
+                            )
+                            val lockdownEnabled = Settings.Secure.getInt(
+                                contentResolver, "always_on_vpn_lockdown", 0
+                            ) == 1
+                            val alwaysOnForThisApp = alwaysOnPackage == packageName
+                            result.success(
+                                mapOf(
+                                    "alwaysOnForThisApp" to alwaysOnForThisApp,
+                                    "lockdownEnabled" to lockdownEnabled,
+                                    "fullyEnabled" to (alwaysOnForThisApp && lockdownEnabled)
+                                )
+                            )
+                        } catch (error: Exception) {
+                            result.error("VPN_STATUS_UNAVAILABLE", error.message, null)
+                        }
+                    }
+                    "openVpnSettings" -> {
+                        try {
+                            startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                            result.success(true)
+                        } catch (error: Exception) {
+                            result.error("VPN_SETTINGS_UNAVAILABLE", error.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+}"""
+source = source.replace(anchor, replacement, 1)
+imports = [
+    "import android.content.Intent",
+    "import android.provider.Settings",
+    "import io.flutter.embedding.engine.FlutterEngine",
+    "import io.flutter.plugin.common.MethodChannel",
+]
+for item in imports:
+    if item not in source:
+        source = item + "\n" + source
+path.write_text(source, encoding="utf-8")
+print(f"Installed read-only Android VPN status bridge in {path}")
