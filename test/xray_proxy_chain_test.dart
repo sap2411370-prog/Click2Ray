@@ -19,7 +19,7 @@ void main() {
       jsonEncode(config('vmess', 'proxy')),
     ])) as Map<String, dynamic>;
     final outbounds = result['outbounds'] as List;
-    expect(outbounds[0]['tag'], 'click2ray-chain-0');
+    expect(outbounds[0]['tag'], 'proxy');
     expect(outbounds[0]['proxySettings']['tag'], 'click2ray-chain-1');
     expect(outbounds[1]['tag'], 'click2ray-chain-1');
     expect(outbounds[1].containsKey('proxySettings'), isFalse);
