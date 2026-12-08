@@ -880,7 +880,7 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(height: 3),
               Text(selectedConfig == null ? 'هنوز سروری انتخاب نشده' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ])),
-            if (selectedConfig != null && delays[selectedConfig!] != null) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
+            if (selectedConfig != null && (delays[selectedConfig!] ?? -1) > 0) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
           ])),
           const SizedBox(height: 13),
           SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
@@ -921,7 +921,7 @@ class _HomePageState extends State<HomePage> {
       Row(children: [
         Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded)),
         const SizedBox(width: 9),
-        Expanded(child: _summaryTile('سرورهای سالم', '${delays.length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
+        Expanded(child: _summaryTile('سرورهای سالم', '${delays.values.where((value) => value > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
         const SizedBox(width: 9),
         Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967))),
       ]),
