@@ -10,6 +10,7 @@ import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'core/xray_proxy_chain.dart';
 import 'core/aether_bridge.dart';
+import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
 import 'theme/click2ray_theme.dart';
 
@@ -322,46 +323,6 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (_) {}
     return source;
-  }
-
-  String _routeConfigThroughAether(String source) {
-    final decoded = jsonDecode(source);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('ساختار تنظیمات Xray برای Aether معتبر نیست');
-    }
-    final config = Map<String, dynamic>.from(decoded);
-    final rawOutbounds = config['outbounds'];
-    if (rawOutbounds is! List) {
-      throw const FormatException('فهرست outbound در تنظیمات Xray پیدا نشد');
-    }
-    final outbounds = rawOutbounds
-        .whereType<Map>()
-        .map((item) => Map<String, dynamic>.from(item))
-        .toList();
-    const directProtocols = {'freedom', 'blackhole', 'dns', 'loopback'};
-    Map<String, dynamic>? finalProxy;
-    for (final outbound in outbounds) {
-      final protocol = (outbound['protocol'] ?? '').toString().toLowerCase();
-      if (!directProtocols.contains(protocol) && outbound['tag'] != 'click2ray-aether') {
-        finalProxy = outbound;
-      }
-    }
-    if (finalProxy == null) {
-      throw const FormatException('هیچ outbound پروکسی برای اتصال به Aether وجود ندارد');
-    }
-    finalProxy['proxySettings'] = <String, dynamic>{'tag': 'click2ray-aether'};
-    outbounds.removeWhere((item) => item['tag'] == 'click2ray-aether');
-    outbounds.add(<String, dynamic>{
-      'tag': 'click2ray-aether',
-      'protocol': 'socks',
-      'settings': <String, dynamic>{
-        'servers': <Map<String, dynamic>>[
-          <String, dynamic>{'address': '127.0.0.1', 'port': 1819}
-        ]
-      }
-    });
-    config['outbounds'] = outbounds;
-    return jsonEncode(config);
   }
 
   Future<void> _exportBackup() async {
@@ -803,7 +764,7 @@ class _HomePageState extends State<HomePage> {
       final chainLinks = proxyChainConfigs.isEmpty ? <String>[link] : proxyChainConfigs;
       final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
       var effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
-      if (useAetherEngine) effectiveConfig = _routeConfigThroughAether(effectiveConfig);
+      if (useAetherEngine) effectiveConfig = XrayAetherRouter.attach(effectiveConfig);
       final parser = V2ray.parseFromURL(link);
       final permission = await coreEngine.requestPermission().timeout(const Duration(seconds: 20));
       if (!permission) {
