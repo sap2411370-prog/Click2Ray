@@ -70,6 +70,7 @@ class _HomePageState extends State<HomePage> {
   bool appsLoading = false;
   bool bypassLan = true;
   bool ipv6Enabled = true;
+  bool smartRoutingEnabled = true;
   String dnsMode = 'cloudflare';
   String customDns = '1.1.1.1';
   String get activeDns => dnsMode == 'google' ? '8.8.8.8' : dnsMode == 'custom' ? customDns : '1.1.1.1';
@@ -231,6 +232,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       bypassLan = prefs.getBool('click2ray_bypass_lan') ?? true;
       ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
+      smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
     });
@@ -240,6 +242,7 @@ class _HomePageState extends State<HomePage> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool('click2ray_bypass_lan', bypassLan);
     await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
+    await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
   }
@@ -300,6 +303,7 @@ class _HomePageState extends State<HomePage> {
             'outboundTag': 'direct',
           });
         }
+        routing['domainStrategy'] = smartRoutingEnabled ? 'IPIfNonMatch' : 'AsIs';
         routing['rules'] = rules;
         config['routing'] = routing;
         return jsonEncode(config);
@@ -319,6 +323,7 @@ class _HomePageState extends State<HomePage> {
       'excludedApps': excludedApps.toList(),
       'bypassLan': bypassLan,
       'ipv6Enabled': ipv6Enabled,
+      'smartRoutingEnabled': smartRoutingEnabled,
       'dnsMode': dnsMode,
       'customDns': customDns,
     };
@@ -356,12 +361,14 @@ class _HomePageState extends State<HomePage> {
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
       final restoredIpv6 = data['ipv6Enabled'] != false;
+      final restoredSmartRouting = data['smartRoutingEnabled'] != false;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
       await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
       await prefs.setStringList('click2ray_excluded_apps', restoredApps.toList());
       await prefs.setBool('click2ray_bypass_lan', restoredLan);
       await prefs.setBool('click2ray_ipv6_enabled', restoredIpv6);
+      await prefs.setBool('click2ray_smart_routing', restoredSmartRouting);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
@@ -372,6 +379,7 @@ class _HomePageState extends State<HomePage> {
         excludedApps = restoredApps;
         bypassLan = restoredLan;
         ipv6Enabled = restoredIpv6;
+        smartRoutingEnabled = restoredSmartRouting;
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         selectedConfig = restoredSelected;
@@ -397,6 +405,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _showNetworkSettings() async {
     var lan = bypassLan;
     var ipv6 = ipv6Enabled;
+    var smartRouting = smartRoutingEnabled;
     var dns = dnsMode;
     final custom = TextEditingController(text: customDns);
     final ok = await showDialog<bool>(context: context, builder: (ctx) =>
@@ -411,6 +420,10 @@ class _HomePageState extends State<HomePage> {
             title: const Text('پشتیبانی IPv6'),
             subtitle: const Text('تونل دوگانه IPv4 و IPv6 همراه با محافظت در صورت ناسازگاری دستگاه'),
             onChanged: (v) => refresh(() => ipv6 = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, value: smartRouting,
+            title: const Text('مسیریابی هوشمند دامنه'),
+            subtitle: const Text('تشخیص IP برای دامنه‌ها هنگام نیاز به تطبیق قوانین مسیریابی'),
+            onChanged: (v) => refresh(() => smartRouting = v)),
           const Divider(),
           DropdownButtonFormField<String>(value: dns, isExpanded: true,
             decoration: const InputDecoration(labelText: 'DNS', border: OutlineInputBorder()),
@@ -442,6 +455,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       bypassLan = lan;
       ipv6Enabled = ipv6;
+      smartRoutingEnabled = smartRouting;
       dnsMode = dns;
       if (dns == 'custom') customDns = address;
     });
