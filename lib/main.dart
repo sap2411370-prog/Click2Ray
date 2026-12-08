@@ -715,7 +715,7 @@ class _HomePageState extends State<HomePage> {
     if (all.isEmpty) return;
     setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
     // تست هم‌زمان ۱۲ سرور؛ تعادل سرعت بالا با جلوگیری از فشار بیش از حد به موتور VPN.
-    const batchSize = 12;
+    const batchSize = 4; // Keep native core delay probes from saturating the VPN service.
     for (final groupEntry in groups.entries) {
       final items = groupEntry.value.toSet().toList();
       for (var start = 0; start < items.length; start += batchSize) {
@@ -723,7 +723,7 @@ class _HomePageState extends State<HomePage> {
       final results = await Future.wait(batch.map((link) async {
         try {
           final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 4));
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
           return MapEntry(link, delay > 0 ? delay : -1);
         } catch (_) { return MapEntry(link, -1); }
       }));
