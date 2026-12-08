@@ -4,8 +4,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
-/// Runs probes from the app process. The Android VPN service must include this
-/// package in the tunnel for these observations to represent the VPN path.
+/// Runs public-IP and authoritative DNS observations from the app process.
+/// The Android VPN service must include this package in the Xray tunnel.
 class NetworkSecurityAudit {
   static const _base = 'https://dnsleak.dev';
 
@@ -39,6 +39,7 @@ class NetworkSecurityAudit {
           payload['hostnames'] is! List) {
         throw const FormatException('پاسخ سرویس آزمون DNS معتبر نیست');
       }
+
       final testId = payload['testId'] as String;
       final hostnames = (payload['hostnames'] as List)
           .whereType<String>()
@@ -49,18 +50,18 @@ class NetworkSecurityAudit {
         throw const FormatException('نام آزمایشی DNS دریافت نشد');
       }
 
-      // Each hostname is single-use. Resolve both A and AAAA-only test names
-      // through Android's resolver while the app UID is inside the VPN TUN.
+      // Each hostname is single-use. Resolve both A and AAAA-only names via
+      // Android's resolver while the app UID is inside the VPN TUN.
       await Future.wait(hostnames.map((host) async {
-        final type = RegExp(r'-q[0-9]+\.t\.dnsleak\.dev).hasMatch(host)
+        final firstLabel = host.split('.').first;
+        final type = RegExp(r'-q[0-9]+$').hasMatch(firstLabel)
             ? InternetAddressType.IPv6
             : InternetAddressType.IPv4;
         try {
           await InternetAddress.lookup(host, type: type)
               .timeout(const Duration(seconds: 7));
         } catch (_) {
-          // The unique lookup itself is the test payload; no answer is expected
-          // for every family on every network.
+          // The unique lookup is the test payload; an answer is not required.
         }
       }));
 
@@ -107,83 +108,13 @@ class NetworkSecurityAudit {
     Uri uri,
     InternetAddressType expectedType,
   ) async {
-    final response = await client.get(uri, headers: const {'Accept': 'text/plain'})
-        .timeout(const Duration(seconds: 8));
-    if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
-    final value = response.body.trim();
-    final address = InternetAddress.tryParse(value);
-    if (address == null || address.type != expectedType) {
-      throw const FormatException('IP معتبر دریافت نشد');
+    final response = await client.get(
+      uri,
+      headers: const {'Accept': 'text/plain'},
+    ).timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw HttpException('HTTP ${response.statusCode}');
     }
-    return value;
-  }
-
-  static String _shortError(Object error) {
-    if (error is SocketException) return 'مسیر شبکه یا DNS پاسخ نداد';
-    if (error is TimeoutException) return 'مهلت پاسخ تمام شد';
-    if (error is FormatException) return error.message;
-    if (error is HttpException) return error.message;
-    return 'ارتباط با سرویس آزمون برقرار نشد';
-  }
-}
-).hasMatch(host)
-            ? InternetAddressType.IPv6
-            : InternetAddressType.IPv4;
-        try {
-          await InternetAddress.lookup(host, type: type)
-              .timeout(const Duration(seconds: 7));
-        } catch (_) {
-          // The unique lookup itself is the test payload; no answer is expected
-          // for every family on every network.
-        }
-      }));
-
-      await Future<void>.delayed(const Duration(milliseconds: 1200));
-      Map<String, dynamic>? report;
-      for (var attempt = 0; attempt < 2; attempt++) {
-        final response = await client.get(
-          Uri.parse('$_base/api/result/$testId'),
-          headers: const {'Accept': 'application/json'},
-        ).timeout(const Duration(seconds: 8));
-        if (response.statusCode == 503 && attempt == 0) {
-          await Future<void>.delayed(const Duration(milliseconds: 1500));
-          continue;
-        }
-        if (response.statusCode != 200) {
-          throw HttpException('دریافت نتیجه DNS ناموفق بود · HTTP ${response.statusCode}');
-        }
-        final decoded = jsonDecode(response.body);
-        if (decoded is! Map<String, dynamic>) {
-          throw const FormatException('ساختار نتیجه DNS معتبر نیست');
-        }
-        report = decoded;
-        final observed = decoded['lookups'];
-        if (observed is num && observed < hostnames.length && attempt == 0) {
-          await Future<void>.delayed(const Duration(milliseconds: 1500));
-          continue;
-        }
-        break;
-      }
-      if (report == null) {
-        throw const FormatException('نتیجه آزمون DNS دریافت نشد');
-      }
-      result['dns'] = report;
-    } catch (error) {
-      result['dnsError'] = _shortError(error);
-    } finally {
-      client.close();
-    }
-    return result;
-  }
-
-  static Future<String> _readPublicIp(
-    http.Client client,
-    Uri uri,
-    InternetAddressType expectedType,
-  ) async {
-    final response = await client.get(uri, headers: const {'Accept': 'text/plain'})
-        .timeout(const Duration(seconds: 8));
-    if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
     final value = response.body.trim();
     final address = InternetAddress.tryParse(value);
     if (address == null || address.type != expectedType) {
