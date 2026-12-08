@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
@@ -81,6 +82,10 @@ class _HomePageState extends State<HomePage> {
   bool autoSwitchEnabled = true;
   bool autoSwitchInProgress = false;
   bool manualDisconnectRequested = false;
+  StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
+  String _networkSignature = '';
+  int _networkChangeToken = 0;
+  bool _networkRecoveryInProgress = false;
   String githubHunterStatus = 'آماده جست‌وجو در مخازن عمومی GitHub';
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
@@ -115,6 +120,84 @@ class _HomePageState extends State<HomePage> {
     _loadSavedFeeds();
     _loadExcludedApps();
     _loadNetworkSettings();
+    _startNetworkMonitoring();
+  }
+
+  @override
+  void dispose() {
+    _networkSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _startNetworkMonitoring() {
+    _networkSubscription = Connectivity().onConnectivityChanged.listen(
+      _onConnectivityChanged,
+      onError: (_) {},
+    );
+    Connectivity().checkConnectivity().then((results) {
+      _networkSignature = _usableNetworkSignature(results);
+    }).catchError((_) {});
+  }
+
+  String _usableNetworkSignature(List<ConnectivityResult> results) {
+    final usable = results
+        .where((item) => item != ConnectivityResult.none && item != ConnectivityResult.vpn)
+        .map((item) => item.name)
+        .toSet()
+        .toList()..sort();
+    return usable.join(',');
+  }
+
+  void _onConnectivityChanged(List<ConnectivityResult> results) {
+    final next = _usableNetworkSignature(results);
+    if (next.isEmpty || next == _networkSignature) return;
+    final previous = _networkSignature;
+    _networkSignature = next;
+    if (previous.isEmpty || !connected || manualDisconnectRequested ||
+        !autoSwitchEnabled || _networkRecoveryInProgress) return;
+    final token = ++_networkChangeToken;
+    Future<void>.delayed(const Duration(milliseconds: 1800), () {
+      if (!mounted || token != _networkChangeToken) return;
+      _recoverAfterNetworkChange();
+    });
+  }
+
+  Future<void> _recoverAfterNetworkChange() async {
+    if (!mounted || !connected || connectionBusy || manualDisconnectRequested ||
+        !autoSwitchEnabled || _networkRecoveryInProgress) return;
+    _networkRecoveryInProgress = true;
+    autoSwitchInProgress = true;
+    final keepConfig = selectedConfig;
+    try {
+      if (mounted) setState(() => connectionInfo = 'تغییر شبکه شناسایی شد؛ در حال بازیابی همان سرور…');
+      manualDisconnectRequested = true;
+      await coreEngine.stop().timeout(const Duration(seconds: 10));
+      if (useAetherEngine) await AetherBridge.stop().timeout(const Duration(seconds: 6));
+      if (!mounted) return;
+      setState(() => connected = false);
+      selectedConfig = keepConfig;
+      manualDisconnectRequested = false;
+      await toggleConnection();
+      final deadline = DateTime.now().add(const Duration(seconds: 18));
+      while (mounted && DateTime.now().isBefore(deadline) && !connected && !connectionBusy) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      if (mounted && !connected) {
+        setState(() => connectionInfo = 'شبکه تغییر کرد؛ اتصال خودکار برقرار نشد. سرور انتخابی حفظ شد.');
+      } else if (mounted) {
+        setState(() => connectionInfo = 'اتصال پس از تغییر شبکه بازیابی شد');
+      }
+    } catch (error) {
+      manualDisconnectRequested = false;
+      if (mounted) setState(() {
+        connected = false;
+        connectionInfo = 'بازیابی پس از تغییر شبکه ناموفق بود: $error';
+      });
+    } finally {
+      manualDisconnectRequested = false;
+      autoSwitchInProgress = false;
+      _networkRecoveryInProgress = false;
+    }
   }
 
   Future<void> _loadPersonalConfigs() async {
