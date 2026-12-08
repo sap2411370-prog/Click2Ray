@@ -509,7 +509,7 @@ class _HomePageState extends State<HomePage> {
               DropdownMenuItem(value: 'cloudflare_doh', child: Text('Cloudflare · DNS over HTTPS')),
               DropdownMenuItem(value: 'google_doh', child: Text('Google · DNS over HTTPS')),
               DropdownMenuItem(value: 'quad9_doh', child: Text('Quad9 · DNS over HTTPS')),
-              DropdownMenuItem(value: 'custom', child: Text('DNS دلخواه (IP یا HTTPS'))),
+              DropdownMenuItem(value: 'custom', child: Text('DNS دلخواه (IP یا HTTPS')),
             ],
             onChanged: (v) => refresh(() => dns = v ?? 'cloudflare')),
           if (dns == 'custom') ...[
