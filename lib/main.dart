@@ -40,6 +40,7 @@ class _HomePageState extends State<HomePage> {
   static const feeds = <Map<String, String>>[
     {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
     {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
+    {'name':'MatinGhanbari · Super Sub','url':'https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt'},
   ];
   Map<String, List<String>> nodesByFeed = {};
   final Map<String, int> delays = {};
