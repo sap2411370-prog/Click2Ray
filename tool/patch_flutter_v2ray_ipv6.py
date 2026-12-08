@@ -94,13 +94,19 @@ replacement = r'''    private boolean establishVpnInterface() {
             builder.addRoute("::", 0);
         }
 
-        try {
-            builder.addDisallowedApplication(getPackageName());
-        } catch (Exception e) {
-            if (aetherEnabled) {
+        if (aetherEnabled) {
+            // Aether is a separate native process without VpnService socket
+            // protection. Keep the app UID outside the TUN to prevent loops.
+            try {
+                builder.addDisallowedApplication(getPackageName());
+            } catch (Exception e) {
                 throw new IllegalStateException("Cannot exclude Click2Ray from its own VPN; refusing Aether to prevent a routing loop", e);
             }
-            Log.w("V2rayVPNService", "Failed to exclude self from VPN", e);
+        } else {
+            // In Xray mode, include the app UID in the TUN. This is required
+            // for in-app public-IP and authoritative DNS leak probes to measure
+            // the VPN route rather than the underlying network.
+            Log.i("V2rayVPNService", "Click2Ray app traffic is included in VPN for routed security probes");
         }
         if (v2rayConfig.BLOCKED_APPS != null) {
             for (String app : v2rayConfig.BLOCKED_APPS) {
