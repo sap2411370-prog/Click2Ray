@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'core/xray_proxy_chain.dart';
+import 'core/core_engine.dart';
 import 'theme/click2ray_theme.dart';
 
 void main() async {
@@ -49,6 +50,7 @@ class _HomePageState extends State<HomePage> {
   int testedCount = 0;
   bool loading = false;
   late final V2ray v2ray;
+  late final Click2RayCoreEngine coreEngine;
   bool engineReady = false;
   String coreVersion = 'در حال بررسی…';
   bool connected = false;
@@ -88,6 +90,7 @@ class _HomePageState extends State<HomePage> {
         connectionInfo = status.state.toString();
       });
     });
+    coreEngine = XrayPluginEngine(v2ray);
     _initializeEngine();
     _loadPersonalConfigs();
     _loadSavedFeeds();
@@ -181,12 +184,9 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _initializeEngine() async {
     try {
-      await v2ray.initialize(
-        notificationIconResourceType: 'mipmap',
-        notificationIconResourceName: 'ic_launcher',
-      );
+      await coreEngine.initialize();
       var detectedVersion = 'نامشخص';
-      try { detectedVersion = await v2ray.getCoreVersion(); } catch (_) {}
+      try { detectedVersion = await coreEngine.getVersion(); } catch (_) {}
       if (mounted) setState(() {
         engineReady = true;
         coreVersion = detectedVersion;
@@ -201,7 +201,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _showEngineDiagnostics() async {
     List<String> logs = const [];
     String errorText = '';
-    try { logs = await v2ray.getLogs(); } catch (e) { errorText = e.toString(); }
+    try { logs = await coreEngine.getLogs(); } catch (e) { errorText = e.toString(); }
     if (!mounted) return;
     await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('گزارش و اطلاعات موتور'),
@@ -219,7 +219,7 @@ class _HomePageState extends State<HomePage> {
       )),
       actions: [
         TextButton(onPressed: () async {
-          try { await v2ray.clearLogs(); if (ctx.mounted) Navigator.pop(ctx); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('گزارش موتور پاک شد'))); }
+          try { await coreEngine.clearLogs(); if (ctx.mounted) Navigator.pop(ctx); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('گزارش موتور پاک شد'))); }
           catch (e) { if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text('پاک‌کردن گزارش ناموفق بود: $e'))); }
         }, child: const Text('پاک‌کردن گزارش')),
         FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
@@ -725,7 +725,7 @@ class _HomePageState extends State<HomePage> {
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
       try {
-        await v2ray.stopV2Ray().timeout(const Duration(seconds: 12));
+        await coreEngine.stop().timeout(const Duration(seconds: 12));
         stopped = true;
       } on TimeoutException {
         if (mounted) setState(() => connectionInfo = 'پاسخ موتور برای قطع اتصال دیر شد؛ وضعیت را بررسی کنید');
@@ -751,19 +751,15 @@ class _HomePageState extends State<HomePage> {
       final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
       final effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
       final parser = V2ray.parseFromURL(link);
-      final permission = await v2ray.requestPermission().timeout(const Duration(seconds: 20));
+      final permission = await coreEngine.requestPermission().timeout(const Duration(seconds: 20));
       if (!permission) {
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
-      await v2ray.startV2Ray(
+      await coreEngine.start(
         remark: chainLinks.length > 1 ? 'Click2Ray · زنجیره ' + chainLinks.length.toString() + ' مرحله‌ای' : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark),
         config: effectiveConfig,
         blockedApps: excludedApps.toList(),
-        // Do not pass BYPASS_SUBNETS: the plugin currently maps those
-        // entries to included VPN routes, which can route only LAN traffic.
-        bypassSubnets: null,
-        proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
     } on TimeoutException {
