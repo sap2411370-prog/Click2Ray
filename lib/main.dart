@@ -673,14 +673,15 @@ class _HomePageState extends State<HomePage> {
           }
         }
         final sourceNodes = <String>{};
-        final isSecondSource = feed['url'] == feeds[1]['url'];
+        final sourceIndex = feeds.indexOf(feed);
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
           if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
-          // منبع اول بدون فیلتر کشور باقی می‌ماند؛ منبع دوم فقط پنج کشور و حداکثر ۱۰۰ کانفیگ.
-          if (isSecondSource && _allowedCountry(item) == null) continue;
+          // منبع دوم و سوم از همه کشورها دریافت می‌شوند؛ هرکدام حداکثر ۱۰۰ کانفیگ.
+          if (sourceIndex == 1 || sourceIndex == 2) {
+            if (sourceNodes.length >= 100) break;
+          }
           sourceNodes.add(item);
-          if (isSecondSource && sourceNodes.length >= 100) break;
         }
         grouped[feed['name']!] = sourceNodes.toList();
         if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
