@@ -59,6 +59,7 @@ class XrayAetherRouter {
       }
     });
     config['outbounds'] = outbounds;
+    config['_click2ray_aether'] = true;
     return jsonEncode(config);
   }
 }
