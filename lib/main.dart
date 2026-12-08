@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -530,15 +531,19 @@ class _HomePageState extends State<HomePage> {
     if (connectionBusy) return;
     if (connected) {
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
+      var stopped = false;
       try {
         await v2ray.stopV2Ray().timeout(const Duration(seconds: 12));
+        stopped = true;
+      } on TimeoutException {
+        if (mounted) setState(() => connectionInfo = 'پاسخ موتور برای قطع اتصال دیر شد؛ وضعیت را بررسی کنید');
       } catch (e) {
         if (mounted) setState(() => connectionInfo = 'خطا در قطع اتصال: $e');
       } finally {
         if (mounted) setState(() {
-          connected = false;
+          if (stopped) connected = false;
           connectionBusy = false;
-          connectionInfo = 'اتصال قطع شد';
+          if (stopped) connectionInfo = 'اتصال قطع شد';
         });
       }
       return;
@@ -551,7 +556,8 @@ class _HomePageState extends State<HomePage> {
     setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
     try {
       final parser = V2ray.parseFromURL(link);
-      if (!await v2ray.requestPermission()) {
+      final permission = await v2ray.requestPermission().timeout(const Duration(seconds: 20));
+      if (!permission) {
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
@@ -563,8 +569,18 @@ class _HomePageState extends State<HomePage> {
         // entries to included VPN routes, which can route only LAN traffic.
         bypassSubnets: null,
         proxyOnly: false,
-      );
+      ).timeout(const Duration(seconds: 25));
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
+    } on TimeoutException {
+      // A stalled platform-channel call must not leave the UI permanently busy.
+      // Ask the native service to stop in case startup partially succeeded.
+      try {
+        await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
+      } catch (_) {}
+      if (mounted) setState(() {
+        connected = false;
+        connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
+      });
     } catch (e) {
       if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $e'; });
     } finally {
