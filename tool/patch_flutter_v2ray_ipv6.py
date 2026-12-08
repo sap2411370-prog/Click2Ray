@@ -235,6 +235,22 @@ plugin = plugin.replace(case_anchor, case_insert, 1)
 # Copy the manager into the plugin Java package and persist all patched sources.
 service_path.write_text(service2, encoding="utf-8")
 utilities_path.write_text(utilities2, encoding="utf-8")
+# Stop the auxiliary process whenever the VPN service is torn down (including
+# notification/OS-driven stops), so it cannot outlive the Xray tunnel.
+destroy_anchor = '''    public void onDestroy() {
+        Log.i("V2rayVPNService", "onDestroy called - cleaning up resources");'''
+destroy_insert = '''    public void onDestroy() {
+        Log.i("V2rayVPNService", "onDestroy called - cleaning up resources");
+        try {
+            dev.amirzr.flutter_v2ray_client.AetherProcessManager.getInstance(this).stop();
+        } catch (Exception e) {
+            Log.w("V2rayVPNService", "Aether shutdown during VPN teardown failed", e);
+        }'''
+if destroy_anchor not in service2:
+    raise SystemExit("Could not locate VPN service teardown hook.")
+service2 = service2.replace(destroy_anchor, destroy_insert, 1)
+
 plugin_path.write_text(plugin, encoding="utf-8")
 manager_target.write_text(manager_java, encoding="utf-8")
-print("Patched flutter_v2ray_client 3.5.0: dual-stack TUN, IPv4 fallback, fail-closed IPv6, DNS strategy, and native Aether bridge.")
+service_path.write_text(service2, encoding="utf-8")
+print("Patched flutter_v2ray_client 3.5.0: dual-stack TUN, IPv4 fallback, fail-closed IPv6, DNS strategy, and supervised native Aether bridge.")
