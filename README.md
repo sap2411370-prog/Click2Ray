@@ -1,16 +1,36 @@
 # Click2Ray
 
-Flutter Android starter for the Click2Ray project.
+Click2Ray is a Persian-first Android VPN client built with Flutter and the Xray core through `flutter_v2ray_client`.
 
-## Current build scope
-- Persian-first Flutter UI.
-- Two default subscription URLs.
-- Fetches plain-text/Base64 subscription feeds.
-- Extracts and de-duplicates VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and TUIC share links.
-- Displays the received server links.
+## Current app capabilities
 
-## Important limitation
-This initial CI APK is **not yet a VPN client**: it does not start Android VpnService or run sing-box. VPN core integration, connection lifecycle, traffic routing, ping measurements and on-device testing are separate required work. Do not treat this build as a secure or working VPN tunnel.
+- Import VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and TUIC links.
+- Manage subscription sources and personal server groups.
+- Measure server responsiveness, retain unresponsive entries, and connect to the fastest server with a successful test.
+- Restore the previously selected server.
+- Exclude selected Android applications from the VPN tunnel.
+- Configure DNS, local-network bypass and backup/restore.
+- View Xray version and engine logs.
+
+## IPv6 dual-stack work
+
+The `upgrade/ipv6-pattng-engine` branch adds a build-time patch for the pinned `flutter_v2ray_client 3.5.0` Android source:
+
+- Adds an IPv6 address and default IPv6 route to Android `VpnService.Builder` when IPv6 is enabled.
+- Uses Xray `UseIP` DNS strategy in dual-stack mode and `UseIPv4` when IPv6 is disabled.
+- Reads DNS server addresses from the Xray configuration and registers IPv4/IPv6 DNS servers with Android.
+- Falls back to IPv4-only startup if dual-stack interface setup fails, while retaining an IPv6 sinkhole route. If that leak-protection route cannot be installed, VPN startup fails closed rather than silently exposing IPv6 traffic.
+- The IPv6 toggle and DNS settings are persisted and included in app backups.
+
+**Important:** a successful CI build verifies compilation, not end-to-end IPv6 connectivity. Before describing IPv6 as fully validated, test on a real Android device and an IPv6-capable network. Verify IPv4 and IPv6 egress, DNS AAAA resolution, IPv6-only destinations, app exclusions, LAN bypass, reconnect/disconnect and fallback behavior. A network without IPv6 connectivity cannot prove IPv6 tunnel operation.
+
+## Architecture notes
+
+- Flutter provides the app UI and subscription/server management.
+- Android `VpnService` establishes the TUN interface.
+- Xray processes traffic and routing rules.
+- The plugin version is pinned to `3.5.0`; the workflow applies the Click2Ray native patch after `flutter pub get` so dependency upgrades do not silently skip it.
 
 ## Build
-GitHub Actions workflow builds a release APK on every push to main.
+
+GitHub Actions builds the Android release APK on pushes to `main` and `upgrade/**`, and can also be started manually from the Actions tab.
