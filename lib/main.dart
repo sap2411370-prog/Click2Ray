@@ -13,6 +13,7 @@ import 'core/aether_bridge.dart';
 import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
+import 'core/network_security_audit.dart';
 import 'theme/click2ray_theme.dart';
 
 void main() async {
@@ -1116,41 +1117,111 @@ class _HomePageState extends State<HomePage> {
   Future<void> _showHealthCenter() async {
     final healthy = delays.values.where((value) => value > 0).length;
     final total = _uniqueNodeCount;
-    final checks = <Map<String, dynamic>>[
-      {'title': 'موتور Xray', 'value': engineReady ? 'آماده · $coreVersion' : 'آماده نیست', 'ok': engineReady},
-      {'title': 'وضعیت VPN', 'value': connected ? 'اتصال برقرار' : 'متصل نیست', 'ok': connected},
-      {'title': 'IPv6', 'value': ipv6Enabled ? 'در تنظیمات فعال' : 'غیرفعال', 'ok': ipv6Enabled},
-      {'title': 'DNS انتخابی', 'value': activeDns, 'ok': true},
-      {'title': 'سرورهای پاسخ‌گو', 'value': '$healthy از $total', 'ok': healthy > 0},
-      {'title': 'Aether', 'value': useAetherEngine ? 'فعال · آزمایشی' : 'غیرفعال', 'ok': !useAetherEngine},
-    ];
-    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
-      title: const Text('مرکز سلامت و امنیت'),
-      content: SizedBox(width: 480, child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Text('این گزارش وضعیت محلی برنامه و تنظیمات را نشان می‌دهد؛ فعال‌بودن IPv6 یا DNS به‌تنهایی اثبات‌کننده نبود نشت نیست.',
-            style: TextStyle(fontSize: 11, color: Colors.white60)),
-          const SizedBox(height: 10),
-          for (final item in checks) ListTile(
-            dense: true,
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(item['ok'] == true ? Icons.check_circle_outline : Icons.info_outline,
-              color: item['ok'] == true ? Colors.greenAccent : Colors.orangeAccent),
-            title: Text(item['title'].toString(), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-            subtitle: Text(item['value'].toString(), style: const TextStyle(fontSize: 11)),
-          ),
-          const Divider(),
-          const Text('برای تأیید نهایی نبود نشت DNS/IP باید آزمون شبکه از داخل گوشی و هنگام اتصال انجام شود.',
-            style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
-        ],
-      )),
-      actions: [
-        TextButton(onPressed: () { Navigator.pop(ctx); _showEngineDiagnostics(); },
-          child: const Text('گزارش موتور')),
-        FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
-      ],
-    ));
+    var auditBusy = false;
+    Map<String, String> auditResults = {};
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, refreshDialog) {
+          Future<void> runAudit() async {
+            if (!connected || auditBusy) return;
+            refreshDialog(() {
+              auditBusy = true;
+              auditResults = {};
+            });
+            final result = await NetworkSecurityAudit.run();
+            if (!ctx.mounted) return;
+            refreshDialog(() {
+              auditResults = result;
+              auditBusy = false;
+            });
+          }
+
+          Widget auditRow(String title, String value, {bool warning = false}) =>
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  warning ? Icons.info_outline : Icons.verified_outlined,
+                  color: warning ? Colors.orangeAccent : Colors.lightGreenAccent,
+                ),
+                title: Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                subtitle: Text(value, style: const TextStyle(fontSize: 11)),
+              );
+
+          return AlertDialog(
+            title: const Text('مرکز سلامت و امنیت'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text(
+                      'آزمون شبکه، IP خروجی قابل مشاهده از برنامه و دسترسی DNS را هنگام اتصال بررسی می‌کند. نتیجه به‌تنهایی تضمین قطعی نبود نشت نیست.',
+                      style: TextStyle(fontSize: 11, color: Colors.white60),
+                    ),
+                    const SizedBox(height: 10),
+                    auditRow('موتور Xray', engineReady ? 'آماده · $coreVersion' : 'آماده نیست', warning: !engineReady),
+                    auditRow('وضعیت VPN', connected ? 'اتصال برقرار' : 'متصل نیست', warning: !connected),
+                    auditRow('IPv6 در تنظیمات', ipv6Enabled ? 'فعال' : 'غیرفعال', warning: !ipv6Enabled),
+                    auditRow('DNS انتخابی', activeDns),
+                    auditRow('سرورهای پاسخ‌گو', '$healthy از $total', warning: healthy == 0),
+                    auditRow('Aether', useAetherEngine ? 'فعال · آزمایشی' : 'غیرفعال', warning: useAetherEngine),
+                    const Divider(),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text('آزمون زنده شبکه', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    ),
+                    const SizedBox(height: 6),
+                    if (auditResults.isEmpty && !auditBusy)
+                      const Text('برای بررسی IP خروجی و دسترسی DNS، هنگام اتصال دکمه زیر را بزنید.',
+                        style: TextStyle(fontSize: 11, color: Colors.white60))
+                    else ...[
+                      if (auditBusy)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Row(children: [
+                            SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                            SizedBox(width: 10),
+                            Text('در حال بررسی مسیر IPv4، IPv6 و DNS…', style: TextStyle(fontSize: 11)),
+                          ]),
+                        ),
+                      if (auditResults.containsKey('ipv4'))
+                        auditRow('IP خروجی IPv4', auditResults['ipv4']!),
+                      if (auditResults.containsKey('ipv6'))
+                        auditRow('IP خروجی IPv6', auditResults['ipv6']!,
+                          warning: auditResults['ipv6']!.startsWith('در دسترس نیست')),
+                      if (auditResults.containsKey('dns'))
+                        auditRow('دسترسی DNS', auditResults['dns']!,
+                          warning: auditResults['dns']!.startsWith('ناموفق')),
+                      if (auditResults.containsKey('dnsLeak'))
+                        auditRow('تشخیص نشت DNS', auditResults['dnsLeak']!, warning: true),
+                    ],
+                    const SizedBox(height: 8),
+                    const Text(
+                      'نکته: این نسخه Resolver واقعی استفاده‌شده را شناسایی نمی‌کند؛ بنابراین نتیجه DNS Leak عمداً «نامشخص» گزارش می‌شود. برای نتیجه قطعی به سرویس آزمون DNS تحت کنترل نیاز داریم.',
+                      style: TextStyle(fontSize: 10, color: Colors.amberAccent),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: !connected || auditBusy ? null : runAudit,
+                child: Text(auditBusy ? 'در حال بررسی…' : 'اجرای آزمون شبکه'),
+              ),
+              TextButton(
+                onPressed: () { Navigator.pop(ctx); _showEngineDiagnostics(); },
+                child: const Text('گزارش موتور'),
+              ),
+              FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   Future<void> refreshFeeds() async {
