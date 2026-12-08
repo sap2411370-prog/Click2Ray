@@ -13,10 +13,10 @@ The inspected PattNG my-releases tree contains a substantial Kotlin integration,
 - AetherCore and AetherCoreManager manage command arguments, process lifecycle, listener allocation, readiness checks, cleanup and logging.
 - CoreConfigContextBuilder and CoreOutboundBuilder translate profile models and build Xray-compatible outbounds around Aether exits.
 - Proxy-chain support has profile resolution and validation; PattNG rejects a second Aether hop because only one Aether process is managed at a time.
-- compile-aether.sh requires a separate aether/aether Rust source checkout, Rust/Cargo, Android NDK and ABI-specific cross-compilation. The expected source directory is not present in the inspected PattNG Git tree.
+- PattNG tracks Aether as a separate Git submodule pointing to patterniha/Aether. Its compile-aether.sh requires that submodule to be checked out, Rust/Cargo, Android NDK and ABI-specific cross-compilation. Click2Ray currently has neither that submodule nor the resulting native executable packaged.
 - The PattNG app uses app/libs for native AAR/JAR/JNI payloads and declares JNI library packaging. Its build targets Android API 29+ and ships several ABIs.
 
-Therefore, copying Kotlin files alone would not integrate Aether. Click2Ray would also need the compatible Aether Rust source/submodule, native build pipeline and binaries, Android process/service lifecycle bridge, profile/config translation, permissions and ABI coverage. PattNG is GPL-3.0; any code reuse or distribution of a derivative must preserve the applicable license and source/corresponding-source obligations and notices. This branch does not copy PattNG source or binaries.
+Therefore, copying Kotlin files alone would not integrate Aether. Aether itself exposes a local SOCKS5 proxy; using it beside Click2Ray's Xray VPN also requires carefully protecting Aether's network sockets from being captured by the same VPN, otherwise a routing loop can occur. Click2Ray would need the pinned Aether submodule, native build pipeline and ABI binaries, persistent identity storage, supervised process lifecycle/readiness/cleanup, a protected-socket or upstream-routing design, profile/config translation and ABI coverage. PattNG is GPL-3.0; any code reuse or distribution of a derivative must preserve the applicable license and source/corresponding-source obligations and notices. This branch does not copy PattNG source or binaries.
 
 ## Safe integration sequence
 
