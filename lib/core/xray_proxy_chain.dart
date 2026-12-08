@@ -39,7 +39,11 @@ class XrayProxyChainBuilder {
       primaryOutbounds.add(primary);
     }
 
-    final tags = List<String>.generate(primaryOutbounds.length, (i) => 'click2ray-chain-$i');
+    final firstTag = (primaryOutbounds.first['tag'] ?? '').toString().trim();
+    final tags = List<String>.generate(
+      primaryOutbounds.length,
+      (i) => i == 0 && firstTag.isNotEmpty ? firstTag : 'click2ray-chain-$i',
+    );
     for (var i = 0; i < primaryOutbounds.length; i++) {
       final outbound = primaryOutbounds[i];
       outbound['tag'] = tags[i];
