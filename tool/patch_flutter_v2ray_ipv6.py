@@ -202,9 +202,12 @@ old_dns = '''            if (!dns.has("queryStrategy")) {
 new_dns = '''            if (!dns.has("queryStrategy")) {
                 dns.put("queryStrategy", ipv6Enabled ? "UseIP" : "UseIPv4");
             }'''
+forced_dns = '''            dns.put("queryStrategy", ipv6Enabled ? "UseIP" : "UseIPv4");'''
 if old_dns in utilities2:
     utilities2 = utilities2.replace(old_dns, new_dns, 1)
-elif 'if (ipv6Enabled)' not in utilities2:
+elif forced_dns in utilities2:
+    utilities2 = utilities2.replace(forced_dns, new_dns, 1)
+elif 'if (!dns.has("queryStrategy"))' not in utilities2:
     raise SystemExit("Could not locate DNS queryStrategy block.")
 
 # Add a native Aether process bridge to the pinned plugin. The Aether executable
