@@ -28,10 +28,10 @@ jobs:
         with:
           channel: stable
           cache: true
-      - name: Set up Android SDK and NDK
-        uses: android-actions/setup-android@v3
       - name: Install Android NDK
-        run: sdkmanager --install "ndk;27.2.12479018"
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager --install "ndk;27.2.12479018"
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
       - name: Install native build dependencies
