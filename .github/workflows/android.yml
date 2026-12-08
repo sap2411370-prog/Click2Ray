@@ -57,9 +57,9 @@ jobs:
       - name: Resolve packages
         run: flutter pub get
       - name: Build pinned Aether Android binaries
-        env:
-          ANDROID_NDK_HOME: ${{ env.ANDROID_HOME }}/ndk/27.2.12479018
-        run: bash tool/build_aether_android.sh
+        run: |
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          bash tool/build_aether_android.sh
       - name: Patch Xray VPN service for dual-stack IPv6
         run: python3 tool/patch_flutter_v2ray_ipv6.py
       - name: Analyze
