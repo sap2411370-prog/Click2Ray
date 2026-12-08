@@ -208,6 +208,88 @@ class _HomePageState extends State<HomePage> {
     return source;
   }
 
+  Future<void> _exportBackup() async {
+    final backup = <String, dynamic>{
+      'format': 'click2ray-backup',
+      'version': 1,
+      'createdAt': DateTime.now().toIso8601String(),
+      'subscriptionGroups': nodesByFeed,
+      'personalGroups': personalGroups,
+      'selectedConfig': selectedConfig,
+      'excludedApps': excludedApps.toList(),
+      'bypassLan': bypassLan,
+      'dnsMode': dnsMode,
+      'customDns': customDns,
+    };
+    await Clipboard.setData(ClipboardData(text: const JsonEncoder.withIndent('  ').convert(backup)));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان JSON کپی شد؛ آن را در یک فایل ذخیره کنید.')));
+  }
+
+  Future<void> _restoreBackup() async {
+    final raw = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map || data['format'] != 'click2ray-backup' || data['version'] != 1) {
+        throw const FormatException('قالب پشتیبان Click2Ray معتبر نیست');
+      }
+      final restoredFeeds = <String, List<String>>{};
+      final sourceData = data['subscriptionGroups'];
+      if (sourceData is Map) {
+        for (final feed in feeds) {
+          final values = sourceData[feed['name']];
+          if (values is List) restoredFeeds[feed['name']!] = values.whereType<String>().toList();
+        }
+      }
+      final restoredPersonal = <String, List<String>>{};
+      final personalData = data['personalGroups'];
+      if (personalData is Map) {
+        for (final entry in personalData.entries) {
+          if (entry.value is List) restoredPersonal[entry.key.toString()] = (entry.value as List).whereType<String>().toList();
+        }
+      }
+      final restoredApps = data['excludedApps'] is List
+          ? (data['excludedApps'] as List).whereType<String>().toSet()
+          : <String>{};
+      final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
+      final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
+      final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
+      final restoredLan = data['bypassLan'] == true;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
+      await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
+      await prefs.setStringList('click2ray_excluded_apps', restoredApps.toList());
+      await prefs.setBool('click2ray_bypass_lan', restoredLan);
+      await prefs.setString('click2ray_dns_mode', restoredDns);
+      await prefs.setString('click2ray_custom_dns', restoredCustomDns);
+      await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
+      if (!mounted) return;
+      setState(() {
+        nodesByFeed = restoredFeeds;
+        personalGroups..clear()..addAll(restoredPersonal);
+        excludedApps = restoredApps;
+        bypassLan = restoredLan;
+        dnsMode = restoredDns;
+        customDns = restoredCustomDns;
+        selectedConfig = restoredSelected;
+        delays.clear();
+      });
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان بازیابی شد؛ برای بررسی سرورها «تست همه» را اجرا کنید.')));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازیابی انجام نشد: $e')));
+    }
+  }
+
+  Future<void> _showBackupOptions() async {
+    await showDialog<void>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('پشتیبان‌گیری و بازیابی'),
+      content: const Text('پشتیبان شامل کانفیگ‌ها، گروه‌ها، سرور انتخاب‌شده، برنامه‌های مستثنا و تنظیمات شبکه است.'),
+      actions: [
+        TextButton(onPressed: () { Navigator.pop(ctx); _restoreBackup(); }, child: const Text('بازیابی از حافظه کپی')),
+        FilledButton(onPressed: () { Navigator.pop(ctx); _exportBackup(); }, child: const Text('کپی پشتیبان')),
+      ],
+    ));
+  }
+
   Future<void> _showNetworkSettings() async {
     var lan = bypassLan;
     var dns = dnsMode;
@@ -596,7 +678,7 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: ' + activeDns), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
-      ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری کانفیگ‌ها'), onTap: () async { Navigator.pop(context); await _saveAllConfigs(); await _savePersonalConfigs(); if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ‌ها ذخیره شدند'))); }),
+      ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
     ]))),
     body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
       Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(
