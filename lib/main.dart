@@ -199,7 +199,7 @@ class _HomePageState extends State<HomePage> {
           Text('وضعیت: $connectionInfo', style: const TextStyle(color: Colors.white70, fontSize: 12)),
           const Divider(height: 18),
           Expanded(child: SingleChildScrollView(child: SelectableText(
-            errorText.isNotEmpty ? 'دریافت گزارش ناموفق بود: $errorText' : logs.isEmpty ? 'گزارشی در دسترس نیست.' : logs.join('\\n'),
+            errorText.isNotEmpty ? 'دریافت گزارش ناموفق بود: $errorText' : logs.isEmpty ? 'گزارشی در دسترس نیست.' : logs.join('\n'),
             style: const TextStyle(fontFamily: 'monospace', fontSize: 10),
           ))),
         ],
