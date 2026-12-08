@@ -949,7 +949,7 @@ class _HomePageState extends State<HomePage> {
           Wrap(spacing: 7, runSpacing: 7, children: [
             _featurePill('IPv6 دوگانه', ipv6Enabled, Icons.public_rounded),
             _featurePill('مسیریابی هوشمند', smartRoutingEnabled, Icons.route_rounded),
-            _featurePill('DNS رمزگذاری‌نشده در تونل', true, Icons.dns_rounded),
+            _featurePill('محافظت نشت IPv6', true, Icons.shield_rounded),
           ]),
           if (testing) ...[
             const SizedBox(height: 12),
