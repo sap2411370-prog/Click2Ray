@@ -1118,13 +1118,13 @@ class _HomePageState extends State<HomePage> {
     final healthy = delays.values.where((value) => value > 0).length;
     final total = _uniqueNodeCount;
     var auditBusy = false;
-    Map<String, String> auditResults = {};
+    Map<String, dynamic> auditResults = {};
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, refreshDialog) {
           Future<void> runAudit() async {
-            if (!connected || auditBusy) return;
+            if (!connected || auditBusy || useAetherEngine) return;
             refreshDialog(() {
               auditBusy = true;
               auditResults = {};
@@ -1142,12 +1142,39 @@ class _HomePageState extends State<HomePage> {
                 dense: true,
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(
-                  warning ? Icons.info_outline : Icons.verified_outlined,
+                  warning ? Icons.warning_amber_rounded : Icons.verified_outlined,
                   color: warning ? Colors.orangeAccent : Colors.lightGreenAccent,
                 ),
                 title: Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                 subtitle: Text(value, style: const TextStyle(fontSize: 11)),
               );
+
+          final dns = auditResults['dns'] is Map
+              ? Map<String, dynamic>.from(auditResults['dns'] as Map)
+              : <String, dynamic>{};
+          final verdict = dns['verdict'] is Map
+              ? Map<String, dynamic>.from(dns['verdict'] as Map)
+              : <String, dynamic>{};
+          final client = dns['client'] is Map
+              ? Map<String, dynamic>.from(dns['client'] as Map)
+              : <String, dynamic>{};
+          final resolvers = dns['resolvers'] is List
+              ? (dns['resolvers'] as List).whereType<Map>().toList()
+              : <Map>[];
+          final status = (verdict['status'] ?? '').toString();
+          final dnsStatus = switch (status) {
+            'no_leak' => 'مسیر DNS یکپارچه مشاهده شد؛ نشت تفکیکی در این نوبت دیده نشد',
+            'split' => 'چند مسیر/Resolver مشاهده شد؛ احتمال نشت یا مسیر DNS ناهمگون وجود دارد',
+            'inconclusive' => 'نتیجه قطعی نیست؛ این وضعیت به معنی امن‌بودن نیست',
+            '' => (auditResults['dnsError'] ?? 'آزمون DNS اجرا نشده').toString(),
+            _ => 'وضعیت ناشناخته: $status',
+          };
+          final resolverLines = resolvers.take(5).map((entry) {
+            final operatorName = (entry['operator'] ?? entry['hostname'] ?? 'Resolver ناشناس').toString();
+            final ip = (entry['ip'] ?? entry['ip_address'] ?? '').toString();
+            final country = (entry['country'] ?? '').toString();
+            return [operatorName, ip, country].where((part) => part.isNotEmpty).join(' · ');
+          }).toList();
 
           return AlertDialog(
             title: const Text('مرکز سلامت و امنیت'),
@@ -1158,7 +1185,7 @@ class _HomePageState extends State<HomePage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text(
-                      'این بررسی اولیه، IP عمومیِ قابل مشاهده برای درخواست‌های خود برنامه و دسترسی DNS را می‌سنجد؛ لزوماً IP خروجی تونل VPN نیست و نبود نشت را ثابت نمی‌کند.',
+                      'آزمون IP و DNS از داخل مسیر برنامه انجام می‌شود. در حالت Xray، ترافیک خود Click2Ray نیز وارد تونل می‌شود تا نتیجه، مسیر VPN را اندازه‌گیری کند.',
                       style: TextStyle(fontSize: 11, color: Colors.white60),
                     ),
                     const SizedBox(height: 10),
@@ -1171,11 +1198,16 @@ class _HomePageState extends State<HomePage> {
                     const Divider(),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: Text('آزمون زنده شبکه', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                      child: Text('آزمون زنده IP و نشت DNS', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
                     ),
                     const SizedBox(height: 6),
-                    if (auditResults.isEmpty && !auditBusy)
-                      const Text('برای بررسی اولیه IP عمومی و دسترسی DNS، دکمه زیر را بزنید.',
+                    if (useAetherEngine)
+                      const Text(
+                        'برای جلوگیری از حلقه مسیریابی، ترافیک خود برنامه در حالت Aether از VPN مستثنا است؛ بنابراین آزمون داخل برنامه نمی‌تواند مسیر Aether را معتبر اندازه‌گیری کند. برای این حالت فعلاً آزمون را اجرا نکنید.',
+                        style: TextStyle(fontSize: 11, color: Colors.amberAccent),
+                      )
+                    else if (auditResults.isEmpty && !auditBusy)
+                      const Text('هنگام اتصال Xray، آزمون را اجرا کنید تا IP خروجی و Resolverهای پاسخ‌گو شناسایی شوند.',
                         style: TextStyle(fontSize: 11, color: Colors.white60))
                     else ...[
                       if (auditBusy)
@@ -1184,23 +1216,35 @@ class _HomePageState extends State<HomePage> {
                           child: Row(children: [
                             SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                             SizedBox(width: 10),
-                            Text('در حال بررسی مسیر IPv4، IPv6 و DNS…', style: TextStyle(fontSize: 11)),
+                            Text('در حال اجرای آزمون IPv4، IPv6 و DNS…', style: TextStyle(fontSize: 11)),
                           ]),
                         ),
                       if (auditResults.containsKey('ipv4'))
-                        auditRow('IP عمومی درخواست IPv4', auditResults['ipv4']!),
+                        auditRow('IP خروجی تونل IPv4', auditResults['ipv4'].toString(),
+                          warning: auditResults['ipv4'].toString().startsWith('نامشخص')),
                       if (auditResults.containsKey('ipv6'))
-                        auditRow('IP عمومی درخواست IPv6', auditResults['ipv6']!,
-                          warning: auditResults['ipv6']!.startsWith('در دسترس نیست')),
-                      if (auditResults.containsKey('dns'))
-                        auditRow('دسترسی DNS', auditResults['dns']!,
-                          warning: auditResults['dns']!.startsWith('ناموفق')),
-                      if (auditResults.containsKey('dnsLeak'))
-                        auditRow('تشخیص نشت DNS', auditResults['dnsLeak']!, warning: true),
+                        auditRow('IP خروجی تونل IPv6', auditResults['ipv6'].toString(),
+                          warning: auditResults['ipv6'].toString().startsWith('در دسترس نیست')),
+                      if (dns.isNotEmpty) ...[
+                        auditRow('نتیجه نشت DNS', dnsStatus, warning: status != 'no_leak'),
+                        if (client.isNotEmpty)
+                          auditRow('IP دیده‌شده توسط آزمون DNS',
+                            [client['ip'], client['org'], client['country']].where((v) => v != null && v.toString().isNotEmpty).join(' · ')),
+                        auditRow('تعداد پرس‌وجوهای مشاهده‌شده',
+                          '${dns['lookups'] ?? 'نامشخص'} از نام‌های آزمایشی'),
+                        for (final line in resolverLines)
+                          auditRow('Resolver مشاهده‌شده', line, warning: status == 'split'),
+                        if (resolverLines.isEmpty)
+                          auditRow('Resolverها', 'هیچ Resolver قابل‌شناسایی گزارش نشد', warning: true),
+                        if (verdict['detail'] != null)
+                          auditRow('توضیح سرویس آزمون', verdict['detail'].toString()),
+                      ],
+                      if (auditResults['dnsError'] != null)
+                        auditRow('خطای آزمون DNS', auditResults['dnsError'].toString(), warning: true),
                     ],
                     const SizedBox(height: 8),
                     const Text(
-                      'محدودیت: ترافیک خود برنامه ممکن است خارج از VPN مسیریابی شود؛ بنابراین این اعداد IP خروجی تونل را اثبات نمی‌کنند. شناسایی Resolver و آزمون قطعی نشت به مسیر آزمایشی داخل تونل و سرویس DNS تحت کنترل نیاز دارد.',
+                      'حریم خصوصی: برای آزمون DNS نام‌های یکتای آزمایشی به dnsleak.dev فرستاده می‌شوند. این سرویس IP عمومی و Resolverهای درخواست را می‌بیند و طبق مستندات، نتیجه آزمون را حدود ۱۰ دقیقه نگه می‌دارد. نتیجه فقط وضعیت همین اتصال و همین لحظه است.',
                       style: TextStyle(fontSize: 10, color: Colors.amberAccent),
                     ),
                   ],
@@ -1209,7 +1253,7 @@ class _HomePageState extends State<HomePage> {
             ),
             actions: [
               TextButton(
-                onPressed: !connected || auditBusy ? null : runAudit,
+                onPressed: !connected || auditBusy || useAetherEngine ? null : runAudit,
                 child: Text(auditBusy ? 'در حال بررسی…' : 'اجرای آزمون شبکه'),
               ),
               TextButton(
