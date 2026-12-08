@@ -1123,7 +1123,7 @@ class _HomePageState extends State<HomePage> {
       const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
       const SizedBox(height: 16),
       _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
-      _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', _showProxyChainSettings),
+      _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', () async { await _showProxyChainSettings(); }),
       _settingsAction(Icons.apps_rounded, 'تونل برنامه‌ها', excludedApps.length.toString() + ' برنامه مستثنا از VPN', _showAppExclusions),
       _settingsAction(Icons.monitor_heart_rounded, 'گزارش و اطلاعات موتور', 'Xray ' + coreVersion, _showEngineDiagnostics),
       _settingsAction(Icons.backup_rounded, 'پشتیبان‌گیری و بازیابی', 'ذخیره یا بازیابی سرورها و تنظیمات', _showBackupOptions),
