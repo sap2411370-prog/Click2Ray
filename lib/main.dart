@@ -1151,7 +1151,7 @@ class _HomePageState extends State<HomePage> {
         },
         secondary: const Icon(Icons.hub_rounded, color: Click2RayTheme.cyanBright),
         title: const Text('موتور آزمایشی Aether', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-        subtitle: const Text('Xray رابط VPN را نگه می‌دارد و ترافیک خروجی را به SOCKS5 موتور Aether می‌سپارد. پیش‌فرض خاموش است.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+        subtitle: const Text('Xray رابط VPN را نگه می‌دارد و اتصال شبکه‌ای سرورهای Xray را از SOCKS5 موتور Aether عبور می‌دهد. خروجی نهایی همچنان سرور انتخابی Xray است.', style: TextStyle(fontSize: 11, color: Colors.white60)),
       )),
       _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', () async { await _showProxyChainSettings(); }),
       _settingsAction(Icons.apps_rounded, 'تونل برنامه‌ها', excludedApps.length.toString() + ' برنامه مستثنا از VPN', _showAppExclusions),
@@ -1169,7 +1169,7 @@ class _HomePageState extends State<HomePage> {
         ]),
         const SizedBox(height: 8),
         Text(useAetherEngine
-          ? 'Aether به‌صورت Native و از طریق SOCKS5 به‌عنوان خروجی نهایی Xray اجرا می‌شود. این مسیر آزمایشی است و تا تکمیل آزمون روی گوشی واقعی، موتور پیش‌فرض نیست.'
+          ? 'Aether به‌صورت Native و از طریق SOCKS5 به‌عنوان مسیر انتقال اتصال سرور Xray اجرا می‌شود؛ خروجی نهایی همچنان سرور Xray است. این مسیر آزمایشی است.'
           : 'Xray موتور پایدار و پیش‌فرض Click2Ray است. Aether فقط با فعال‌کردن دستی گزینه آزمایشی اجرا می‌شود.',
           style: const TextStyle(fontSize: 12, color: Colors.white60, height: 1.5)),
       ]))),
