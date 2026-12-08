@@ -28,6 +28,27 @@ void main() {
     expect(result['routing']['rules'][0]['outboundTag'], 'click2ray-chain-1');
   });
 
+  test('supports a four-hop entry-to-exit chain', () {
+    final result = jsonDecode(XrayProxyChainBuilder.compose([
+      jsonEncode(config('vless', 'entry')),
+      jsonEncode(config('vmess', 'middle-1')),
+      jsonEncode(config('trojan', 'middle-2')),
+      jsonEncode(config('shadowsocks', 'exit')),
+    ])) as Map<String, dynamic>;
+    final outbounds = (result['outbounds'] as List);
+    expect(outbounds.take(4).map((item) => item['tag']).toList(), [
+      'click2ray-chain-3',
+      'click2ray-chain-2',
+      'click2ray-chain-1',
+      'entry',
+    ]);
+    expect(outbounds[0]['streamSettings']['sockopt']['dialerProxy'], 'click2ray-chain-2');
+    expect(outbounds[1]['streamSettings']['sockopt']['dialerProxy'], 'click2ray-chain-1');
+    expect(outbounds[2]['streamSettings']['sockopt']['dialerProxy'], 'entry');
+    expect(outbounds[3].containsKey('streamSettings'), isFalse);
+    expect(result['routing']['rules'][0]['outboundTag'], 'click2ray-chain-3');
+  });
+
   test('rejects a chain member without a proxy outbound', () {
     expect(
       () => XrayProxyChainBuilder.compose([
