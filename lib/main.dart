@@ -1158,7 +1158,7 @@ class _HomePageState extends State<HomePage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Text(
-                      'آزمون شبکه، IP خروجی قابل مشاهده از برنامه و دسترسی DNS را هنگام اتصال بررسی می‌کند. نتیجه به‌تنهایی تضمین قطعی نبود نشت نیست.',
+                      'این بررسی اولیه، IP عمومیِ قابل مشاهده برای درخواست‌های خود برنامه و دسترسی DNS را می‌سنجد؛ لزوماً IP خروجی تونل VPN نیست و نبود نشت را ثابت نمی‌کند.',
                       style: TextStyle(fontSize: 11, color: Colors.white60),
                     ),
                     const SizedBox(height: 10),
@@ -1175,7 +1175,7 @@ class _HomePageState extends State<HomePage> {
                     ),
                     const SizedBox(height: 6),
                     if (auditResults.isEmpty && !auditBusy)
-                      const Text('برای بررسی IP خروجی و دسترسی DNS، هنگام اتصال دکمه زیر را بزنید.',
+                      const Text('برای بررسی اولیه IP عمومی و دسترسی DNS، دکمه زیر را بزنید.',
                         style: TextStyle(fontSize: 11, color: Colors.white60))
                     else ...[
                       if (auditBusy)
@@ -1188,9 +1188,9 @@ class _HomePageState extends State<HomePage> {
                           ]),
                         ),
                       if (auditResults.containsKey('ipv4'))
-                        auditRow('IP خروجی IPv4', auditResults['ipv4']!),
+                        auditRow('IP عمومی درخواست IPv4', auditResults['ipv4']!),
                       if (auditResults.containsKey('ipv6'))
-                        auditRow('IP خروجی IPv6', auditResults['ipv6']!,
+                        auditRow('IP عمومی درخواست IPv6', auditResults['ipv6']!,
                           warning: auditResults['ipv6']!.startsWith('در دسترس نیست')),
                       if (auditResults.containsKey('dns'))
                         auditRow('دسترسی DNS', auditResults['dns']!,
@@ -1200,7 +1200,7 @@ class _HomePageState extends State<HomePage> {
                     ],
                     const SizedBox(height: 8),
                     const Text(
-                      'نکته: این نسخه Resolver واقعی استفاده‌شده را شناسایی نمی‌کند؛ بنابراین نتیجه DNS Leak عمداً «نامشخص» گزارش می‌شود. برای نتیجه قطعی به سرویس آزمون DNS تحت کنترل نیاز داریم.',
+                      'محدودیت: ترافیک خود برنامه ممکن است خارج از VPN مسیریابی شود؛ بنابراین این اعداد IP خروجی تونل را اثبات نمی‌کنند. شناسایی Resolver و آزمون قطعی نشت به مسیر آزمایشی داخل تونل و سرویس DNS تحت کنترل نیاز دارد.',
                       style: TextStyle(fontSize: 10, color: Colors.amberAccent),
                     ),
                   ],
