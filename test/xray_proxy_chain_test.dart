@@ -20,9 +20,9 @@ void main() {
     ])) as Map<String, dynamic>;
     final outbounds = result['outbounds'] as List;
     expect(outbounds[0]['tag'], 'click2ray-chain-1');
-    expect(outbounds[0]['proxySettings']['tag'], 'proxy');
+    expect(outbounds[0]['streamSettings']['sockopt']['dialerProxy'], 'proxy');
     expect(outbounds[1]['tag'], 'proxy');
-    expect(outbounds[1].containsKey('proxySettings'), isFalse);
+    expect(!(outbounds[1]['streamSettings'] is Map && (outbounds[1]['streamSettings'] as Map).containsKey('sockopt') && ((outbounds[1]['streamSettings'] as Map)['sockopt'] as Map).containsKey('dialerProxy')), isFalse);
     expect(outbounds.any((item) => item['tag'] == 'direct'), isTrue);
     expect(outbounds.any((item) => item['tag'] == 'block'), isTrue);
     expect(result['routing']['rules'][0]['outboundTag'], 'click2ray-chain-1');
