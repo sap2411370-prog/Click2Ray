@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-/// Adds Aether's loopback SOCKS5 listener as an outer transport relay for the
-/// first selected Xray hop. Existing Xray proxy chains remain intact; the last
-/// selected Xray profile remains the actual destination/exit proxy.
+/// Adds Aether's loopback SOCKS5 listener as an outer transport relay using
+/// Xray 26.9.9's supported streamSettings.sockopt.dialerProxy field. Existing
+/// Xray proxy chains remain intact; the last selected profile remains the exit.
 class XrayAetherRouter {
   const XrayAetherRouter._();
 
@@ -31,18 +31,23 @@ class XrayAetherRouter {
     if (finalProxy == null) {
       throw const FormatException('هیچ outbound پروکسی برای اتصال به Aether وجود ندارد');
     }
-    final existingProxySettings = finalProxy['proxySettings'];
-    if (existingProxySettings is Map && existingProxySettings.isNotEmpty) {
-      throw const FormatException('این کانفیگ از قبل زنجیره داخلی دارد و با مسیر آزمایشی Aether قابل ترکیب نیست');
+    if (finalProxy.containsKey('proxySettings')) {
+      throw const FormatException('این کانفیگ از proxySettings قدیمی استفاده می‌کند و با Xray 26.9.9 سازگار نیست');
     }
     final streamRaw = finalProxy['streamSettings'];
-    if (streamRaw is Map) {
-      final sockoptRaw = streamRaw['sockopt'];
-      if (sockoptRaw is Map && (sockoptRaw['dialerProxy']?.toString().isNotEmpty ?? false)) {
-        throw const FormatException('این کانفیگ از dialerProxy استفاده می‌کند و با مسیر آزمایشی Aether تداخل دارد');
-      }
+    final stream = streamRaw is Map
+        ? Map<String, dynamic>.from(streamRaw)
+        : <String, dynamic>{};
+    final sockoptRaw = stream['sockopt'];
+    final sockopt = sockoptRaw is Map
+        ? Map<String, dynamic>.from(sockoptRaw)
+        : <String, dynamic>{};
+    if ((sockopt['dialerProxy']?.toString().isNotEmpty ?? false)) {
+      throw const FormatException('این کانفیگ از قبل dialerProxy دارد و با مسیر آزمایشی Aether قابل ترکیب نیست');
     }
-    finalProxy['proxySettings'] = <String, dynamic>{'tag': 'click2ray-aether'};
+    sockopt['dialerProxy'] = 'click2ray-aether';
+    stream['sockopt'] = sockopt;
+    finalProxy['streamSettings'] = stream;
     outbounds.removeWhere((item) => item['tag'] == 'click2ray-aether');
     outbounds.add(<String, dynamic>{
       'tag': 'click2ray-aether',
