@@ -41,7 +41,7 @@ class HomePage extends StatefulWidget {
   @override State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> {\n  static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
   static const feeds = <Map<String, String>>[
     {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
     {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
@@ -301,6 +301,22 @@ class _HomePageState extends State<HomePage> {
 
 
   Future<void> _showKillSwitchGuide() async {
+    Map<String, dynamic>? status;
+    String? statusError;
+    try {
+      status = await _systemVpnChannel.invokeMapMethod<String, dynamic>('getKillSwitchStatus');
+    } catch (e) {
+      statusError = e.toString();
+    }
+    if (!mounted) return;
+    final alwaysOn = status?['alwaysOnForThisApp'] == true;
+    final lockdown = status?['lockdownEnabled'] == true;
+    final fullyEnabled = status?['fullyEnabled'] == true;
+    final statusText = statusError != null
+        ? 'خواندن وضعیت از اندروید ممکن نشد. تنظیمات VPN را باز کنید و وضعیت را دستی بررسی کنید.'
+        : fullyEnabled
+            ? 'محافظت کامل فعال است؛ Click2Ray به‌عنوان VPN همیشه‌فعال انتخاب شده و مسدودسازی اتصال خارج از VPN روشن است.'
+            : 'محافظت کامل فعال نیست. برای فعال‌شدن آن، هر دو گزینه زیر باید برای Click2Ray روشن باشند.';
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -309,25 +325,56 @@ class _HomePageState extends State<HomePage> {
           SizedBox(width: 8),
           Expanded(child: Text('محافظت هنگام قطع VPN')),
         ]),
-        content: const SingleChildScrollView(child: Column(
+        content: SingleChildScrollView(child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('محافظت کامل در سطح اندروید باید از تنظیمات خود سیستم‌عامل فعال شود؛ برنامه‌های VPN اجازه ندارند این قفل سیستمی را بی‌اجازه کاربر فعال کنند.'),
-            SizedBox(height: 12),
-            Text('مراحل فعال‌سازی:', style: TextStyle(fontWeight: FontWeight.w800)),
-            SizedBox(height: 6),
-            Text('۱. تنظیمات گوشی را باز کنید.\n۲. وارد بخش شبکه و اینترنت یا اتصالات شوید.\n۳. بخش VPN را باز کنید و روی چرخ‌دنده Click2Ray بزنید.\n۴. گزینه «VPN همیشه‌فعال» را روشن کنید.\n۵. گزینه «مسدودکردن اتصال‌ها بدون VPN» یا Block connections without VPN را نیز روشن کنید.'),
-            SizedBox(height: 12),
-            Text('نکته مهم: اگر این گزینه آخر فعال باشد، با قطع یا توقف Click2Ray اینترنت برنامه‌ها مسدود می‌شود تا تونل دوباره برقرار شود. در صورت نیاز به اینترنت عادی، باید این محدودیت را از تنظیمات اندروید خاموش کنید.', style: TextStyle(fontSize: 12)),
-            SizedBox(height: 10),
-            Text('این صفحه فقط راهنماست و وضعیت قفل سیستمی را از اندروید نمی‌خواند؛ بنابراین تا زمانی که گزینه‌های بالا را دستی فعال نکرده‌اید، Kill Switch فعال محسوب نمی‌شود.', style: TextStyle(fontWeight: FontWeight.w700, color: Colors.orangeAccent, fontSize: 12)),
+            Text(statusText, style: TextStyle(
+              color: fullyEnabled ? Colors.lightGreenAccent : Colors.orangeAccent,
+              fontWeight: FontWeight.w700,
+            )),
+            const SizedBox(height: 12),
+            _killSwitchStatusRow('VPN همیشه‌فعال برای Click2Ray', alwaysOn),
+            const SizedBox(height: 6),
+            _killSwitchStatusRow('مسدودسازی اتصال بدون VPN', lockdown),
+            const SizedBox(height: 14),
+            const Text('برای فعال‌سازی: در تنظیمات اندروید وارد بخش VPN شوید، چرخ‌دنده Click2Ray را باز کنید، «VPN همیشه‌فعال» و سپس «مسدودکردن اتصال‌ها بدون VPN» را روشن کنید.'),
+            const SizedBox(height: 10),
+            const Text('توجه: گزینه مسدودسازی ممکن است هنگام قطع VPN اینترنت همه برنامه‌ها را ببندد. این برنامه فقط وضعیت را می‌خواند و بدون اجازه شما تنظیمات امنیتی سیستم را تغییر نمی‌دهد.', style: TextStyle(fontSize: 12, color: Colors.white70)),
           ],
         )),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('متوجه شدم'))],
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+          FilledButton.icon(
+            onPressed: () async {
+              try {
+                await _systemVpnChannel.invokeMethod<bool>('openVpnSettings');
+                if (ctx.mounted) Navigator.pop(ctx);
+              } catch (e) {
+                if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(
+                  SnackBar(content: Text('بازکردن تنظیمات VPN ناموفق بود: $e')),
+                );
+              }
+            },
+            icon: const Icon(Icons.settings_rounded),
+            label: const Text('تنظیمات VPN اندروید'),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _killSwitchStatusRow(String label, bool enabled) => Row(
+    children: [
+      Icon(enabled ? Icons.check_circle_rounded : Icons.cancel_rounded,
+        color: enabled ? Colors.lightGreenAccent : Colors.orangeAccent, size: 18),
+      const SizedBox(width: 8),
+      Expanded(child: Text(label, style: const TextStyle(fontSize: 12))),
+      Text(enabled ? 'روشن' : 'خاموش',
+        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+          color: enabled ? Colors.lightGreenAccent : Colors.orangeAccent)),
+    ],
+  );
 
   Future<void> _showEngineDiagnostics() async {
     List<String> logs = const [];
