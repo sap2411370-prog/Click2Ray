@@ -12,8 +12,8 @@ if "click2ray/system_vpn" in source:
     print("Android system VPN bridge already present.")
     raise SystemExit(0)
 
-anchor = "class MainActivity : FlutterActivity()"
-if anchor not in source:
+activity_match = re.search(r"class MainActivity\\s*:\\s*FlutterActivity\\s*\\(\\s*\\)\\s*(?:\\{\\s*\\})?", source)
+if not activity_match:
     raise SystemExit("Unexpected Flutter MainActivity template; no changes made.")
 
 replacement = """class MainActivity : FlutterActivity() {
@@ -55,7 +55,7 @@ replacement = """class MainActivity : FlutterActivity() {
             }
     }
 }"""
-source = source.replace(anchor, replacement, 1)
+source = source[:activity_match.start()] + replacement + source[activity_match.end():]
 imports = [
     "import android.content.Intent",
     "import android.provider.Settings",
