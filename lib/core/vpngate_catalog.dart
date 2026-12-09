@@ -139,9 +139,9 @@ class VpnGateCatalog {
     }
     // Fetch the official HTML table in parallel: the CSV supplies OpenVPN
     // profiles, while the table supplies SoftEther/SSTP/L2TP capabilities.
-    final metadataFuture = _fetchProtocolMetadata().catchError(
-      (_) => const <String, VpnGateProtocolMetadata>{},
-    );
+    final metadataFuture = _fetchProtocolMetadata()
+        .timeout(const Duration(seconds: 10))
+        .catchError((_) => const <String, VpnGateProtocolMetadata>{});
     final request = http.Request('GET', endpoint)
       ..headers.addAll(const {
         'User-Agent': 'Click2Ray-VPNGate/1.0',
