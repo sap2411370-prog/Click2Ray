@@ -984,10 +984,12 @@ class _HomePageState extends State<HomePage> {
       if (downloadSeconds <= 0) throw const FormatException('زمان‌سنج دانلود معتبر نیست');
       final measuredDownloadMbps = received * 8 / downloadSeconds / 1000000;
       downloadMbps = measuredDownloadMbps;
+      serverDownloadMbps[testedServer] = measuredDownloadMbps;
       if (mounted) setState(() {
         lastDownloadMbps = measuredDownloadMbps;
         lastSpeedTestAt = DateTime.now();
       });
+      try { await _saveServerSpeeds(); } catch (_) {}
 
       // Cloudflare's measurement endpoint accepts a bounded POST body.
       const uploadBytes = 5000000;
