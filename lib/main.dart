@@ -284,8 +284,9 @@ class _HomePageState extends State<HomePage> {
         unawaited(_finishSessionTracking());
       }
       if (wasConnected && isStopped && autoSwitchEnabled &&
-          !_networkChangePending && !manualDisconnectRequested &&
-          !_quickConnectInProgress && !autoSwitchInProgress) {
+          !_networkUnavailableDuringVpn && !_networkChangePending &&
+          !manualDisconnectRequested && !_quickConnectInProgress &&
+          !autoSwitchInProgress) {
         Future<void>.delayed(const Duration(milliseconds: 350), _recoverWithNextServer);
       }
     });
