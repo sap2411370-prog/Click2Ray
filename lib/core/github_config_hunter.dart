@@ -2,36 +2,61 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 
-class GithubHunterReport {
-  const GithubHunterReport({
+class InternetHunterReport {
+  const InternetHunterReport({
     required this.configs,
     required this.repositoriesFound,
     required this.repositoriesScanned,
     required this.filesScanned,
+    required this.sourcesFound,
+    required this.sourcesSucceeded,
     required this.errors,
   });
+
   final List<String> configs;
   final int repositoriesFound;
   final int repositoriesScanned;
   final int filesScanned;
+  final int sourcesFound;
+  final int sourcesSucceeded;
   final List<String> errors;
+
   bool get hadNetworkErrors => errors.isNotEmpty;
   String get summary =>
-      'مخزن: $repositoriesScanned/$repositoriesFound، فایل بررسی‌شده: $filesScanned، کانفیگ: ${configs.length}، خطا: ${errors.length}';
+      'منابع اینترنتی: $sourcesSucceeded/$sourcesFound موفق، مخزن GitHub: $repositoriesScanned/$repositoriesFound، فایل: $filesScanned، کانفیگ یکتا: ${configs.length}، خطا: ${errors.length}';
 }
 
-class GithubConfigHunter {
-  GithubConfigHunter({http.Client? client}) : _client = client ?? http.Client();
+// Kept as aliases so existing callers remain source-compatible.
+typedef GithubHunterReport = InternetHunterReport;
+
+class InternetConfigHunter {
+  InternetConfigHunter({http.Client? client}) : _client = client ?? http.Client();
+
   final http.Client _client;
   static const _headers = {
-    'Accept': 'application/vnd.github+json',
-    'User-Agent': 'Click2Ray-ConfigHunter/1.1',
-    'X-GitHub-Api-Version': '2022-11-28',
+    'User-Agent': 'Click2Ray-InternetHunter/2.0',
+    'Accept': 'text/plain, application/json, */*',
   };
   static final _supported = RegExp(
     r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://',
     caseSensitive: false,
   );
+
+  // Independent public aggregators and ready-made subscriptions. These are
+  // fetched directly; they are not discovered by searching GitHub repositories.
+  static const _publicFeeds = <({String name, String url})>[
+    (name: 'HiddenIO · VLESS', url: 'https://hiddenio.com/sub/vless?format=raw&limit=100'),
+    (name: 'HiddenIO · VMess', url: 'https://hiddenio.com/sub/vmess?format=raw&limit=100'),
+    (name: 'HiddenIO · Trojan', url: 'https://hiddenio.com/sub/trojan?format=raw&limit=100'),
+    (name: 'HiddenIO · Hysteria2', url: 'https://hiddenio.com/sub/hysteria2?format=raw&limit=100'),
+    (name: 'HiddenIO · TUIC', url: 'https://hiddenio.com/sub/tuic?format=raw&limit=100'),
+    (name: 'HiddenIO · Shadowsocks', url: 'https://hiddenio.com/sub/shadowsocks?format=raw&limit=100'),
+    (name: 'Free Sub · Public list', url: 'https://parsabrg.github.io/free_sub/sub.txt'),
+    (name: 'Morpheus · Best bundle', url: 'https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt'),
+    (name: 'Morpheus · Iran bundle', url: 'https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/iran.txt'),
+    (name: 'V2ray Tester · Secure list', url: 'https://raw.githubusercontent.com/funykaly/V2ray-Tester/refs/heads/main/configs/all_secure.txt'),
+    (name: 'sNSub · Best 59', url: 'https://cdn.jsdelivr.net/gh/3000S-HTTP/sNSub@main/output/best59_base64.txt'),
+  ];
 
   String _failure(String stage, Object error) {
     if (error is TimeoutException) return '$stage: زمان اتصال تمام شد';
@@ -39,30 +64,88 @@ class GithubConfigHunter {
     return '$stage: ${error.runtimeType}';
   }
 
-  Future<GithubHunterReport> discoverDetailed({
+  String _decodeBody(String body) {
+    final trimmed = body.trim();
+    if (_supported.hasMatch(trimmed)) return trimmed;
+    final compact = trimmed.replaceAll(RegExp(r'\\s+'), '');
+    if (compact.isEmpty) return trimmed;
+    try {
+      final decoded = utf8.decode(
+        base64.decode(base64.normalize(compact)),
+        allowMalformed: true,
+      );
+      if (_supported.hasMatch(decoded.trim())) return decoded;
+    } catch (_) {}
+    return trimmed;
+  }
+
+  Future<({List<String> configs, bool success, String? error})> _fetchFeed(
+    ({String name, String url}) feed,
+  ) async {
+    try {
+      final response = await _client.get(Uri.parse(feed.url), headers: _headers)
+          .timeout(const Duration(seconds: 14));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return (configs: <String>[], success: false, error: '${feed.name}: HTTP ${response.statusCode}');
+      }
+      final decoded = _decodeBody(response.body);
+      final found = <String>{};
+      for (final line in decoded.split(RegExp(r'\\r?\\n'))) {
+        final value = line.trim();
+        if (_supported.hasMatch(value)) found.add(value);
+        if (found.length >= 2500) break;
+      }
+      if (found.isEmpty) {
+        return (configs: <String>[], success: true, error: '${feed.name}: پاسخ دریافت شد اما کانفیگ قابل‌شناسایی نداشت');
+      }
+      return (configs: found.toList(), success: true, error: null);
+    } catch (error) {
+      return (configs: <String>[], success: false, error: _failure(feed.name, error));
+    }
+  }
+
+  Future<InternetHunterReport> discoverDetailed({
     void Function(String)? onProgress,
   }) async {
-    final repositories = <String, String>{};
+    final found = <String>{};
     final errors = <String>[];
+    var sourceSuccess = 0;
+    onProgress?.call('شکار در تجمیع‌کننده‌ها و فهرست‌های عمومی اینترنت…');
+
+    // Fetch independent public feeds concurrently, with a bounded timeout per feed.
+    final feedResults = await Future.wait(_publicFeeds.map(_fetchFeed));
+    for (var i = 0; i < feedResults.length; i++) {
+      final result = feedResults[i];
+      if (result.success) sourceSuccess++;
+      if (result.error != null) errors.add(result.error!);
+      found.addAll(result.configs);
+      onProgress?.call('منابع عمومی: ${i + 1} از ${_publicFeeds.length} · ${found.length} کانفیگ');
+    }
+
+    // Keep GitHub repository discovery as one additional source, not the only source.
+    final repositories = <String, String>{};
     const queries = [
       'v2ray subscription in:name,description',
       'vless config in:name,description',
     ];
     for (final query in queries) {
-      onProgress?.call('جست‌وجوی مخازن GitHub…');
+      onProgress?.call('جست‌وجوی تکمیلی مخازن GitHub…');
       final uri = Uri.https('api.github.com', '/search/repositories', {
         'q': query, 'sort': 'updated', 'order': 'desc', 'per_page': '5',
       });
       try {
-        final response = await _client.get(uri, headers: _headers)
-            .timeout(const Duration(seconds: 12));
+        final response = await _client.get(uri, headers: {
+          ..._headers,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        }).timeout(const Duration(seconds: 12));
         if (response.statusCode != 200) {
-          errors.add('جست‌وجوی مخزن: HTTP ${response.statusCode}');
+          errors.add('جست‌وجوی مخزن GitHub: HTTP ${response.statusCode}');
           continue;
         }
         final data = jsonDecode(response.body);
         if (data is! Map || data['items'] is! List) {
-          errors.add('جست‌وجوی مخزن: پاسخ GitHub ساختار معتبری ندارد');
+          errors.add('جست‌وجوی مخزن GitHub: پاسخ نامعتبر');
           continue;
         }
         for (final item in data['items'] as List) {
@@ -74,26 +157,28 @@ class GithubConfigHunter {
           }
         }
       } catch (error) {
-        errors.add(_failure('جست‌وجوی مخزن', error));
+        errors.add(_failure('جست‌وجوی مخزن GitHub', error));
       }
     }
 
-    final found = <String>{};
     var scanned = 0;
     var filesScanned = 0;
     for (final entry in repositories.entries.take(8)) {
       scanned++;
-      onProgress?.call('بررسی مخزن $scanned از ${repositories.length}: ${entry.key}');
+      onProgress?.call('بررسی تکمیلی GitHub: $scanned از ${repositories.length}');
       try {
         final treeUri = Uri.https(
           'api.github.com',
           '/repos/${entry.key}/git/trees/${Uri.encodeComponent(entry.value)}',
           {'recursive': '1'},
         );
-        final treeResponse = await _client.get(treeUri, headers: _headers)
-            .timeout(const Duration(seconds: 12));
+        final treeResponse = await _client.get(treeUri, headers: {
+          ..._headers,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        }).timeout(const Duration(seconds: 12));
         if (treeResponse.statusCode != 200) {
-          errors.add('${entry.key}: دریافت فهرست فایل‌ها HTTP ${treeResponse.statusCode}');
+          errors.add('${entry.key}: فهرست فایل‌ها HTTP ${treeResponse.statusCode}');
           continue;
         }
         final treeData = jsonDecode(treeResponse.body);
@@ -120,51 +205,39 @@ class GithubConfigHunter {
         });
         for (final path in paths.take(3)) {
           filesScanned++;
-          final rawUri = Uri.https(
-            'raw.githubusercontent.com', '/${entry.key}/${entry.value}/$path');
+          final rawUri = Uri.https('raw.githubusercontent.com', '/${entry.key}/${entry.value}/$path');
           try {
-            final response = await _client.get(rawUri, headers: const {
-              'User-Agent': 'Click2Ray-ConfigHunter/1.1',
-            }).timeout(const Duration(seconds: 12));
+            final response = await _client.get(rawUri, headers: _headers)
+                .timeout(const Duration(seconds: 12));
             if (response.statusCode < 200 || response.statusCode >= 300) {
-              errors.add('${entry.key}/$path: دریافت فایل HTTP ${response.statusCode}');
+              errors.add('${entry.key}/$path: HTTP ${response.statusCode}');
               continue;
             }
-            final body = response.body.trim();
-            var decoded = body;
-            if (!_supported.hasMatch(body)) {
-              final compact = body.replaceAll(RegExp(r'\s+'), '');
-              try {
-                decoded = utf8.decode(
-                  base64.decode(base64.normalize(compact)),
-                  allowMalformed: true,
-                );
-              } catch (_) {}
-            }
-            for (final line in decoded.split(RegExp(r'\r?\n'))) {
+            final decoded = _decodeBody(response.body);
+            for (final line in decoded.split(RegExp(r'\\r?\\n'))) {
               final value = line.trim();
               if (_supported.hasMatch(value)) found.add(value);
-              if (found.length >= 250) break;
+              if (found.length >= 5000) break;
             }
           } catch (error) {
             errors.add(_failure('${entry.key}/$path', error));
           }
-          if (found.length >= 250) break;
+          if (found.length >= 5000) break;
         }
       } catch (error) {
         errors.add(_failure(entry.key, error));
       }
-      if (found.length >= 250) break;
+      if (found.length >= 5000) break;
     }
-    if (repositories.isEmpty && errors.isEmpty) {
-      errors.add('GitHub هیچ مخزن منطبقی برنگرداند');
-    }
-    return GithubHunterReport(
+
+    return InternetHunterReport(
       configs: found.toList(),
       repositoriesFound: repositories.length,
       repositoriesScanned: scanned,
       filesScanned: filesScanned,
-      errors: errors.take(20).toList(),
+      sourcesFound: _publicFeeds.length + 1,
+      sourcesSucceeded: sourceSuccess + (repositories.isNotEmpty ? 1 : 0),
+      errors: errors.take(30).toList(),
     );
   }
 
@@ -173,3 +246,5 @@ class GithubConfigHunter {
 
   void close() => _client.close();
 }
+
+typedef GithubConfigHunter = InternetConfigHunter;
