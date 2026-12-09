@@ -1321,7 +1321,7 @@ class _HomePageState extends State<HomePage> {
                 metric('وضعیت سلامت سرور', _serverHealthLabel(link)),
                 metric('امتیاز سلامت بر پایه تست‌های محلی', '${_serverHealthScore(link).toStringAsFixed(0)} از ۱۰۰'),
                 metric('آخرین آزمایش', _lastTestAgeLabel(link)),
-                metric('سازگاری تلگرام و اینستاگرام', _serviceCompatibilityLabel(link)),
+                metric('سازگاری آزمایشی سرویس‌ها', _serviceCompatibilityLabel(link)),
                 metric('جریمه ناسازگاری سرویس‌ها', serviceCompatibility.containsKey(_compatibilityKey(link))
                     ? servicePenalty.toStringAsFixed(1) : 'هنوز آزمایش نشده'),
                 metric('سرعت دانلود ثبت‌شده', measuredSpeed == null
