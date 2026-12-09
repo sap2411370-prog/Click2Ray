@@ -3761,7 +3761,7 @@ class _HomePageState extends State<HomePage> {
             : 'برنامه به‌روز است · نسخه نصب‌شده ${package.version}';
       });
     } catch (error) {
-      if (mounted) setState(() => updateStatus = 'بررسی نسخه انجام نشد: ${error is StateError ? error.message : error.runtimeType}');
+      if (mounted) setState(() => updateStatus = 'بررسی نسخه انجام نشد: ${error is StateError ? error.message : error}');
     } finally {
       if (mounted) setState(() => updateCheckBusy = false);
     }
