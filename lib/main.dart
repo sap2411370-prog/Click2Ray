@@ -2340,9 +2340,13 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _recoverWithNextServer() async {
     if (!mounted || !autoSwitchEnabled || autoSwitchInProgress ||
-        manualDisconnectRequested || connectionBusy || connected) return;
+        manualDisconnectRequested || connectionBusy || connected) {
+      _instagramFailoverRequested = false;
+      return;
+    }
     if (proxyChainConfigs.length > 1) {
       if (mounted) setState(() => connectionInfo = 'اتصال زنجیره‌ای قطع شد؛ تعویض خودکار برای زنجیره غیرفعال است');
+      _instagramFailoverRequested = false;
       return;
     }
     final failed = selectedConfig;
@@ -2375,6 +2379,7 @@ class _HomePageState extends State<HomePage> {
             .toList();
     if (ranked.isEmpty) {
       if (mounted) setState(() => connectionInfo = 'اتصال قطع شد؛ سرور جایگزین تست‌شده‌ای موجود نیست');
+      _instagramFailoverRequested = false;
       return;
     }
 
