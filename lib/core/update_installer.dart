@@ -31,6 +31,17 @@ class Click2RayUpdateInstaller {
         ..headers['User-Agent'] = 'Click2Ray-Updater/1.0'
         ..headers['Accept'] = 'application/octet-stream';
       final response = await client.send(request).timeout(const Duration(seconds: 30));
+      final finalUri = response.request?.url;
+      const allowedHosts = {
+        'github.com',
+        'release-assets.githubusercontent.com',
+        'objects.githubusercontent.com',
+      };
+      if (finalUri == null ||
+          finalUri.scheme != 'https' ||
+          !allowedHosts.contains(finalUri.host)) {
+        throw const FormatException('مسیر نهایی دریافت فایل امن نیست.');
+      }
       if (response.statusCode != 200) {
         throw HttpException('دریافت فایل ناموفق بود (HTTP ${response.statusCode}).');
       }
