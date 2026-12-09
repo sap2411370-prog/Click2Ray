@@ -1778,6 +1778,9 @@ class _HomePageState extends State<HomePage> {
                             Text('در حال اجرای آزمون IPv4، IPv6 و DNS…', style: TextStyle(fontSize: 11)),
                           ]),
                         ),
+                      if (auditResults.containsKey('telegram'))
+                        auditRow('دسترسی HTTPS تلگرام', auditResults['telegram'].toString(),
+                          warning: auditResults['telegram'].toString().contains('ناموفق')),
                       if (auditResults.containsKey('ipv4'))
                         auditRow('IP خروجی تونل IPv4', auditResults['ipv4'].toString(),
                           warning: auditResults['ipv4'].toString().startsWith('نامشخص')),
