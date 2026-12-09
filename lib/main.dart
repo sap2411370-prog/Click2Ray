@@ -2358,12 +2358,25 @@ class _HomePageState extends State<HomePage> {
       );
       return;
     }
+    final forgeInputs = sourceConfigs.where((config) {
+      final uri = Uri.tryParse(config);
+      final security = (uri?.queryParameters['security'] ?? '').toLowerCase();
+      return uri?.scheme.toLowerCase() == 'vless' &&
+          (security == 'tls' || security == 'reality');
+    }).toList();
+    if (forgeInputs.isEmpty) {
+      setState(() => configForgeStatus = 'کانفیگ VLESS با TLS یا Reality برای ساخت fingerprint پیدا نشد.');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('سازنده فعلاً فقط می‌تواند از کانفیگ‌های VLESS دارای TLS یا Reality پروفایل جایگزین بسازد.')),
+      );
+      return;
+    }
     setState(() { configForgeBusy = true; configForgeStatus = 'در حال بررسی و ساخت پروفایل‌های جایگزین…'; });
     try {
       final sourceMap = <String, String>{
-        for (final config in sourceConfigs) config: configSourceByLink[config] ?? 'کانفیگ‌های ذخیره‌شده',
+        for (final config in forgeInputs) config: configSourceByLink[config] ?? 'کانفیگ‌های ذخیره‌شده',
       };
-      final result = const ClickConfigForge().forge(sourceConfigs, sourceByConfig: sourceMap, maxCandidates: 180);
+      final result = const ClickConfigForge().forge(forgeInputs, sourceByConfig: sourceMap, maxCandidates: 180);
       final generated = <ConfigForgeCandidate>[];
       for (final candidate in result.candidates.where((item) => item.generated)) {
         try {
