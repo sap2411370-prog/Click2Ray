@@ -14,6 +14,7 @@ class SmartToolPage extends StatelessWidget {
     required this.status,
     required this.actionLabel,
     required this.onRun,
+    this.onStop,
     required this.capabilities,
     required this.notice,
   });
@@ -27,6 +28,7 @@ class SmartToolPage extends StatelessWidget {
   final String status;
   final String actionLabel;
   final VoidCallback? onRun;
+  final VoidCallback? onStop;
   final List<String> capabilities;
   final String notice;
 
@@ -85,6 +87,22 @@ class SmartToolPage extends StatelessWidget {
               ),
             ),
           ),
+          if (busy && onStop != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onStop,
+                icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                label: const Text('توقف عملیات'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.orangeAccent,
+                  side: BorderSide(color: Colors.orangeAccent.withOpacity(.45)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+          ],
         ]),
       ),
       const SizedBox(height: 13),
