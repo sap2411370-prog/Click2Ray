@@ -126,9 +126,11 @@ class InternetConfigHunter {
         host.endsWith('.test') || host.endsWith('.invalid') ||
         host.endsWith('.example') || host.endsWith('.onion') ||
         !host.contains('.')) return false;
-
     final address = InternetAddress.tryParse(host);
-    if (address == null) return true;
+    return address == null || _isPublicAddress(address);
+  }
+
+  bool _isPublicAddress(InternetAddress address) {
     final bytes = address.rawAddress;
     if (address.type == InternetAddressType.IPv4) {
       final a = bytes[0], b = bytes[1], c = bytes[2];
@@ -147,8 +149,7 @@ class InternetConfigHunter {
 
     final allZeroPrefix = bytes.take(10).every((value) => value == 0);
     if (allZeroPrefix && bytes[10] == 0xff && bytes[11] == 0xff) {
-      final mapped = InternetAddress.fromRawAddress(bytes.sublist(12));
-      return isSafePublicUri(Uri(scheme: 'https', host: mapped.address, path: '/'));
+      return _isPublicAddress(InternetAddress.fromRawAddress(bytes.sublist(12)));
     }
     final unspecified = bytes.every((value) => value == 0);
     final loopback = bytes.take(15).every((value) => value == 0) && bytes[15] == 1;
@@ -156,6 +157,18 @@ class InternetConfigHunter {
     final linkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
     final multicast = bytes[0] == 0xff;
     return !(unspecified || loopback || uniqueLocal || linkLocal || multicast);
+  }
+
+  Future<bool> _resolvesToPublicHost(Uri uri) async {
+    if (!isSafePublicUri(uri)) return false;
+    if (InternetAddress.tryParse(uri.host) != null) return true;
+    try {
+      final addresses = await InternetAddress.lookup(uri.host)
+          .timeout(const Duration(seconds: 5));
+      return addresses.isNotEmpty && addresses.every(_isPublicAddress);
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<({int pages, int configs, int searches, List<String> errors})> _discoverPublicWebPages(
@@ -211,6 +224,10 @@ class InternetConfigHunter {
       pagesScanned++;
       onProgress?.call('بررسی صفحه عمومی $pagesScanned از ${pageUris.length}…');
       try {
+        if (!await _resolvesToPublicHost(uri)) {
+          errors.add('صفحه ${uri.host}: مقصد به نشانی عمومی resolve نشد');
+          continue;
+        }
         final response = await _client.get(uri, headers: _headers)
             .timeout(const Duration(seconds: 10));
         if (response.statusCode < 200 || response.statusCode >= 300) {
