@@ -400,6 +400,93 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  bool _hasFreshQuickProbe(Iterable<String> links) {
+    final now = DateTime.now();
+    return links.any((link) {
+      final testedAt = lastTestAtMs[link];
+      final ping = _medianLatency(link) ?? delays[link] ?? -1;
+      if (testedAt == null || ping <= 0) return false;
+      final age = now.difference(DateTime.fromMillisecondsSinceEpoch(testedAt));
+      return !age.isNegative && age <= const Duration(hours: 72);
+    });
+  }
+
+  Future<void> _probeQuickConnectCandidates(List<String> links) async {
+    final targets = links.take(8).toList();
+    final results = await Future.wait(targets.map((link) async {
+      try {
+        final parsed = V2ray.parseFromURL(link);
+        final delay = await coreEngine.getServerDelay(
+          config: parsed.getFullConfiguration(),
+        ).timeout(const Duration(seconds: 5));
+        return MapEntry(link, delay > 0 ? delay : -1);
+      } catch (_) {
+        return MapEntry(link, -1);
+      }
+    }));
+    for (final result in results) {
+      delays[result.key] = result.value;
+      _recordLatencySample(result.key, result.value);
+    }
+    await _saveLatencyHistory();
+  }
+
+  Future<List<String>> _prepareQuickConnectCandidates() async {
+    var candidates = _planQuickConnectCandidates();
+    if (proxyChainConfigs.isNotEmpty || _hasFreshQuickProbe(candidates)) {
+      return candidates;
+    }
+
+    var allConfigs = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+      if (_lastSuccessfulConfig != null) _lastSuccessfulConfig!,
+      if (selectedConfig != null) selectedConfig!,
+    };
+
+    if (allConfigs.isEmpty) {
+      if (mounted) setState(() => connectionInfo = 'سرور آماده‌ای ذخیره نشده؛ در حال پیدا کردن مسیرهای اولیه…');
+      final hunter = InternetConfigHunter();
+      try {
+        final report = await hunter.discoverDetailed(onProgress: (message) {
+          if (mounted && _quickConnectInProgress) {
+            setState(() => connectionInfo = 'پیدا کردن مسیر اولیه: $message');
+          }
+        });
+        if (!mounted) return const <String>[];
+        final group = personalGroups.putIfAbsent('شکار خودکار', () => <String>[]);
+        for (final raw in report.configs) {
+          final link = raw.trim();
+          if (link.isEmpty || allConfigs.contains(link) || allConfigs.length >= 18) continue;
+          if (!const ConfigPreflightValidator().validate(link).valid) continue;
+          try {
+            V2ray.parseFromURL(link).getFullConfiguration();
+            allConfigs.add(link);
+            group.add(link);
+            configSourceByLink[link] = report.configSources[link] ?? 'منبع عمومی';
+          } catch (_) {}
+        }
+        if (group.isNotEmpty) await _savePersonalConfigs();
+      } finally {
+        hunter.close();
+      }
+    }
+
+    if (allConfigs.isNotEmpty) {
+      final ordered = <String>[
+        if (selectedConfig != null && allConfigs.contains(selectedConfig)) selectedConfig!,
+        if (_lastSuccessfulConfig != null && allConfigs.contains(_lastSuccessfulConfig!))
+          _lastSuccessfulConfig!,
+        ...allConfigs,
+      ].toSet().toList();
+      if (mounted) setState(() => connectionInfo =
+          'در حال بررسی سریع چند سرور آماده…');
+      await _probeQuickConnectCandidates(ordered);
+    }
+    candidates = _planQuickConnectCandidates();
+    return candidates;
+  }
+
   Future<void> _quickConnectAndConnect() async {
     if (!mounted || connectionBusy || connected || _quickConnectInProgress) return;
     _quickConnectInProgress = true;
@@ -410,9 +497,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || connected) return;
 
       // Proxy chains are user-configured sequences; preserve them exactly.
-      final candidates = proxyChainConfigs.isNotEmpty
-          ? <String>[selectedConfig ?? proxyChainConfigs.first]
-          : _planQuickConnectCandidates();
+      final candidates = await _prepareQuickConnectCandidates();
       if (candidates.isEmpty) {
         if (mounted) {
           setState(() => connectionInfo = 'هنوز سرور معتبری آماده نیست؛ فهرست سرورها را به‌روزرسانی کنید.');
@@ -2542,7 +2627,7 @@ class _HomePageState extends State<HomePage> {
           return MapEntry(link, -1);
         }
       }));
-      if (!mounted) return;
+      if (!mounted || !connected || _activeUsesAether) return;
       for (final result in results) {
         delays[result.key] = result.value;
         _recordLatencySample(result.key, result.value);
