@@ -193,7 +193,7 @@ class _HomePageState extends State<HomePage> {
       onVpnStageChanged: (stage, raw) {
         if (!mounted || _activeVpnEngine != 'openvpn') return;
         final wasConnected = connected;
-        final nowConnected = stage.isConnected;
+        final nowConnected = stage.isConnected || stage.isConnecting;
         setState(() {
           connected = nowConnected;
           _tunnelTrafficVerified = false;
@@ -911,7 +911,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _runAutomaticInstagramProbe(String link) async {
-    if (!mounted || !connected || !_tunnelTrafficVerified || _activeUsesAether ||
+    if (!mounted || !connected || !_tunnelTrafficVerified || _activeVpnEngine != 'xray' || _activeUsesAether ||
         _instagramQuickProbeBusy || selectedConfig != link) return;
     final networkKey = _activeNetworkProfile.storageKey;
     final compatibilityKey = _compatibilityKey(link);
@@ -926,7 +926,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final results = await InstagramDiagnostics.run();
       if (!mounted || !connected || !_tunnelTrafficVerified ||
-          _activeUsesAether || selectedConfig != link ||
+          _activeVpnEngine != 'xray' || _activeUsesAether || selectedConfig != link ||
           _activeNetworkProfile.storageKey != networkKey) return;
       final score = InstagramCompatibilityScore.from(results);
       final sample = Map<String, dynamic>.from(
@@ -3036,7 +3036,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> runGithubHunter() async {
-    if (githubHunterBusy || loading || testing || connectionBusy || !engineReady) return;
+    if (githubHunterBusy || loading || testing || connectionBusy || !engineReady || _activeVpnEngine == 'openvpn') return;
     if (_activeUsesAether) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('شکارچی در حالت Aether هنوز به پراکسی محلی Aether متصل نیست؛ برای جست‌وجوی قابل‌انتساب، موتور Xray را انتخاب کنید.'),
