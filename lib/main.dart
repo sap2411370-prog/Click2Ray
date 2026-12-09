@@ -69,6 +69,7 @@ class _HomePageState extends State<HomePage> {
   bool _quickConnectInProgress = false;
   bool _backgroundHunterRunning = false;
   bool _instagramQuickProbeBusy = false;
+  bool _instagramFailoverRequested = false;
   bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
   static const feeds = <Map<String, String>>[
@@ -902,6 +903,34 @@ class _HomePageState extends State<HomePage> {
         );
       } catch (_) {
         // Keep the live ranking update even if persistence is unavailable.
+      }
+      if (score.score < 40 && autoSwitchEnabled && mounted && connected &&
+          selectedConfig == link) {
+        final candidates = <String>{
+          ...nodesByFeed.values.expand((items) => items),
+          ...personalGroups.values.expand((items) => items),
+        }..remove(link);
+        final hasKnownGoodAlternative = candidates.any((candidate) {
+          final alternative = serviceCompatibility[_compatibilityKey(candidate)];
+          final alternativeScore = alternative?['instagramAutoScore'] as num?;
+          final alternativeAt = alternative?['instagramAutoTestedAt'] as int? ?? 0;
+          final alternativeAge = DateTime.now().millisecondsSinceEpoch - alternativeAt;
+          return alternativeScore != null && alternativeScore >= 60 &&
+              alternativeAge >= 0 && alternativeAge <= const Duration(hours: 72).inMilliseconds &&
+              (alternative?['networkProfile'] ?? '') == networkKey &&
+              (_medianLatency(candidate) ?? delays[candidate] ?? -1) > 0;
+        });
+        if (hasKnownGoodAlternative) {
+          _instagramFailoverRequested = true;
+          await _toggleConnectionSingleAttempt();
+          if (mounted && !connected && manualDisconnectRequested) {
+            manualDisconnectRequested = false;
+            await _recoverWithNextServer();
+          } else {
+            _instagramFailoverRequested = false;
+            manualDisconnectRequested = false;
+          }
+        }
       }
     } catch (_) {
       // A diagnostic failure must never interrupt the active VPN session.
@@ -2321,14 +2350,27 @@ class _HomePageState extends State<HomePage> {
       ...nodesByFeed.values.expand((items) => items),
       ...personalGroups.values.expand((items) => items),
     };
+    final recoveryPool = _instagramFailoverRequested
+        ? allCandidates.where((link) {
+            if (link == failed) return false;
+            final sample = serviceCompatibility[_compatibilityKey(link)];
+            final score = sample?['instagramAutoScore'] as num?;
+            final testedAt = sample?['instagramAutoTestedAt'] as int? ?? 0;
+            final age = DateTime.now().millisecondsSinceEpoch - testedAt;
+            return score != null && score >= 60 && age >= 0 &&
+                age <= const Duration(hours: 72).inMilliseconds &&
+                (sample?['networkProfile'] ?? '') == _activeNetworkProfile.storageKey &&
+                (_medianLatency(link) ?? delays[link] ?? -1) > 0;
+          }).toSet()
+        : allCandidates;
     final ranked = clickAiEnabled
         ? _clickAiEngine.failoverCandidates(
-            allCandidates.map(_clickAiObservation),
+            recoveryPool.map(_clickAiObservation),
             failedId: failed,
             limit: 3,
           ).map((decision) => decision.id).toList()
         : _healthyServersBySpeed()
-            .where((link) => link != failed)
+            .where((link) => recoveryPool.contains(link) && link != failed)
             .take(3)
             .toList();
     if (ranked.isEmpty) {
@@ -2356,14 +2398,15 @@ class _HomePageState extends State<HomePage> {
         }
         if (!mounted || manualDisconnectRequested || !autoSwitchEnabled) break;
         await _toggleConnectionSingleAttempt();
-        final deadline = DateTime.now().add(const Duration(seconds: 12));
+        final deadline = DateTime.now().add(const Duration(seconds: 16));
         while (mounted && DateTime.now().isBefore(deadline) &&
-            !connected && !manualDisconnectRequested) {
+            (!connected || (!_activeUsesAether && !_tunnelTrafficVerified)) &&
+            !manualDisconnectRequested) {
           await Future<void>.delayed(const Duration(milliseconds: 300));
         }
-        if (connected) {
+        if (connected && (_activeUsesAether || _tunnelTrafficVerified)) {
           if (mounted) setState(() => connectionInfo =
-              'اتصال خودکار برقرار شد · سرور جایگزین با تأخیر ${delays[candidate] ?? 0} ms');
+              'اتصال خودکار برقرار شد · مسیر جایگزین تأیید شد');
           return;
         }
         try { await coreEngine.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
@@ -2377,6 +2420,7 @@ class _HomePageState extends State<HomePage> {
       }
     } finally {
       autoSwitchInProgress = false;
+      _instagramFailoverRequested = false;
     }
   }
 
