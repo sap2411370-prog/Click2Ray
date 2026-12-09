@@ -119,7 +119,7 @@ class InternetConfigHunter {
 
   bool _isPublicWebUri(Uri uri) {
     if ((uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) return false;
-    final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\., '');
+    final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
     if (host == 'localhost' || host.endsWith('.localhost') ||
         host.endsWith('.local') || host.endsWith('.internal') ||
         host.endsWith('.lan') || host.endsWith('.home.arpa') ||
