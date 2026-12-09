@@ -16,6 +16,7 @@ import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
 import 'core/config_forge.dart';
+import 'core/config_validation.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
 import 'core/media_asset_diagnostics.dart';
@@ -93,6 +94,7 @@ class _HomePageState extends State<HomePage> {
   bool connected = false;
   bool connectionBusy = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
+  int _trafficProbeToken = 0;
   String? selectedConfig;
   String? previousConfig;
   String searchQuery = '';
@@ -148,6 +150,7 @@ class _HomePageState extends State<HomePage> {
       });
       if (!wasConnected && nowConnected) {
         unawaited(_beginSessionTracking());
+        unawaited(_verifyTunnelTraffic());
       } else if (wasConnected && isStopped) {
         unawaited(_finishSessionTracking());
       }
@@ -1950,6 +1953,37 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _verifyTunnelTraffic() async {
+    final token = ++_trafficProbeToken;
+    if (useAetherEngine) {
+      if (mounted) setState(() => connectionInfo =
+        'هسته اتصال فعال است؛ آزمون عبور ترافیک برنامه در حالت Aether قابل انتساب به تونل نیست.');
+      return;
+    }
+    if (mounted) setState(() => connectionInfo = 'مرحله ۴/۴ · بررسی درخواست واقعی از مسیر تونل…');
+    try {
+      final response = await http.get(
+        Uri.parse('https://api.ipify.org?format=json'),
+        headers: const {'Accept': 'application/json', 'Cache-Control': 'no-cache'},
+      ).timeout(const Duration(seconds: 9));
+      if (token != _trafficProbeToken || !mounted || !connected) return;
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map || decoded['ip'] is! String ||
+          InternetAddress.tryParse(decoded['ip'] as String) == null) {
+        throw const FormatException('پاسخ IP معتبر نبود');
+      }
+      setState(() => connectionInfo =
+        'تونل فعال است · درخواست واقعی HTTPS موفق شد · IP خروجی دریافت شد');
+    } catch (error) {
+      if (token != _trafficProbeToken || !mounted || !connected) return;
+      setState(() => connectionInfo =
+        'موتور VPN متصل گزارش شده، اما عبور ترافیک هنوز تأیید نشد: ${error.runtimeType}');
+    }
+  }
+
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
@@ -1979,8 +2013,14 @@ class _HomePageState extends State<HomePage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')));
       return;
     }
-    setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
+    setState(() { connectionBusy = true; connectionInfo = 'مرحله ۱/۴ · اعتبارسنجی ساختاری کانفیگ…'; });
     try {
+      final preflight = const ConfigPreflightValidator().validate(link);
+      if (!preflight.valid) {
+        if (mounted) setState(() => connectionInfo = 'کانفیگ رد شد: ${preflight.reason}');
+        return;
+      }
+      if (mounted) setState(() => connectionInfo = 'مرحله ۲/۴ · آماده‌سازی مجوز VPN…');
       final chainLinks = proxyChainConfigs.isEmpty ? <String>[link] : proxyChainConfigs;
       final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
       var effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
@@ -1992,15 +2032,16 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       if (useAetherEngine) {
-        if (mounted) setState(() => connectionInfo = 'در حال راه‌اندازی پل Native Aether…');
+        if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی پل Native Aether…');
         await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
       }
+      if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی هسته VPN و تونل…');
       await coreEngine.start(
         remark: (useAetherEngine ? 'Click2Ray · Aether + Xray' : (chainLinks.length > 1 ? 'Click2Ray · زنجیره ' + chainLinks.length.toString() + ' مرحله‌ای' : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark))),
         config: effectiveConfig,
         blockedApps: excludedApps.toList(),
       ).timeout(const Duration(seconds: 25));
-      if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
+      if (mounted) setState(() => connectionInfo = 'هسته راه‌اندازی شد؛ در انتظار تأیید وضعیت تونل…');
     } on TimeoutException catch (error) {
       var timeoutDetail = error.toString();
       if (useAetherEngine) {
