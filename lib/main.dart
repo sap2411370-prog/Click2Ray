@@ -370,28 +370,38 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _loadLatencyHistory() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('click2ray_latency_history');
-    if (raw == null) return;
+    final rawHistory = prefs.getString('click2ray_latency_history');
+    final rawTimes = prefs.getString('click2ray_last_test_at');
+    Map<dynamic, dynamic>? decodedHistory;
+    Map<dynamic, dynamic>? decodedTimes;
+    // Load timestamps independently: a missing/corrupt history must not erase
+    // the freshness information used by server ranking.
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map && mounted) {
-        final savedTimes = prefs.getString('click2ray_last_test_at');
-        final decodedTimes = savedTimes == null ? null : jsonDecode(savedTimes);
-        setState(() {
-          for (final entry in decoded.entries) {
-            if (entry.value is List) {
-              latencyHistory[entry.key.toString()] =
-                  (entry.value as List).whereType<num>().map((v) => v.toInt()).toList();
-            }
-          }
-          if (decodedTimes is Map) {
-            for (final entry in decodedTimes.entries) {
-              if (entry.value is num) lastTestAtMs[entry.key.toString()] = (entry.value as num).toInt();
-            }
-          }
-        });
-      }
+      final value = rawHistory == null ? null : jsonDecode(rawHistory);
+      if (value is Map) decodedHistory = value;
     } catch (_) {}
+    try {
+      final value = rawTimes == null ? null : jsonDecode(rawTimes);
+      if (value is Map) decodedTimes = value;
+    } catch (_) {}
+    if (!mounted || (decodedHistory == null && decodedTimes == null)) return;
+    setState(() {
+      if (decodedHistory != null) {
+        for (final entry in decodedHistory!.entries) {
+          if (entry.value is List) {
+            latencyHistory[entry.key.toString()] =
+                (entry.value as List).whereType<num>().map((v) => v.toInt()).toList();
+          }
+        }
+      }
+      if (decodedTimes != null) {
+        for (final entry in decodedTimes!.entries) {
+          if (entry.value is num) {
+            lastTestAtMs[entry.key.toString()] = (entry.value as num).toInt();
+          }
+        }
+      }
+    });
   }
 
   void _recordLatencySample(String link, int delay) {
@@ -468,6 +478,102 @@ class _HomePageState extends State<HomePage> {
     if (score >= 65) return 'پایداری خوب';
     if (score >= 40) return 'پایداری متوسط';
     return 'ناپایدار';
+  }
+
+  String _lastTestAgeLabel(String link) {
+    final testedAt = lastTestAtMs[link];
+    if (testedAt == null) return 'هنوز تست نشده';
+    final age = DateTime.now().difference(
+      DateTime.fromMillisecondsSinceEpoch(testedAt),
+    );
+    if (age.isNegative) return 'زمان ثبت تست نامعتبر است';
+    if (age.inMinutes < 1) return 'همین الان';
+    if (age.inHours < 1) return '${age.inMinutes} دقیقه پیش';
+    if (age.inDays < 1) return '${age.inHours} ساعت پیش';
+    return '${age.inDays} روز پیش';
+  }
+
+  Future<void> _showServerRankingDetails(String link) async {
+    final samples = latencyHistory[link] ?? const <int>[];
+    final successful = samples.where((value) => value > 0).length;
+    final successRate = samples.isEmpty ? 0.0 : successful / samples.length * 100;
+    final delay = delays[link] ?? -1;
+    final jitter = _jitterMs(link);
+    final stability = _stabilityScore(link);
+    final measuredSpeed = serverDownloadMbps[link];
+    final freshnessPenalty = _lastTestAgePenalty(link);
+    final reliabilityPenalty = (100 - stability) * 2.5;
+    final jitterPenalty = jitter * 0.35;
+    final speedPenalty = measuredSpeed == null
+        ? 20.0
+        : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
+    final rankCost = _serverRankCost(link);
+
+    Widget metric(String title, String value, {Color? color}) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 12, color: Colors.white70))),
+        Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color ?? Colors.white)),
+      ]),
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('چرا این سرور این رتبه را دارد؟'),
+        content: SizedBox(
+          width: 430,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(label(link, 0), maxLines: 2, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 10),
+                metric('پینگ آخرین تست', delay > 0 ? '$delay ms' : 'ناموفق / تست‌نشده',
+                  color: delay > 0 ? Colors.lightGreenAccent : Colors.orangeAccent),
+                metric('امتیاز پایداری', '${stability.toStringAsFixed(0)} از ۱۰۰'),
+                metric('جیتر (نوسان پینگ)', samples.where((v) => v > 0).length < 2
+                    ? 'داده کافی نیست' : '${jitter.toStringAsFixed(1)} ms'),
+                metric('موفقیت نمونه‌ها', samples.isEmpty
+                    ? 'بدون نمونه' : '${successful} از ${samples.length} · ${successRate.toStringAsFixed(0)}٪'),
+                metric('آخرین آزمایش', _lastTestAgeLabel(link)),
+                metric('سرعت دانلود ثبت‌شده', measuredSpeed == null
+                    ? 'اندازه‌گیری نشده' : '${_formatMbps(measuredSpeed)} Mbps'),
+                const Divider(height: 18, color: Colors.white24),
+                const Text('اجزای امتیاز رتبه‌بندی', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 4),
+                metric('جریمه ناپایداری', '${reliabilityPenalty.toStringAsFixed(1)}'),
+                metric('جریمه جیتر', '${jitterPenalty.toStringAsFixed(1)}'),
+                metric('جریمه قدیمی بودن تست', '${freshnessPenalty.toStringAsFixed(1)}'),
+                metric('جریمه سرعت دانلود', '${speedPenalty.toStringAsFixed(1)}'),
+                metric('امتیاز نهایی رتبه‌بندی',
+                  rankCost >= 1000000000 ? 'فعلاً رتبه ندارد' : rankCost.toStringAsFixed(1),
+                  color: const Color(0xFF48D8F0)),
+                const SizedBox(height: 8),
+                const Text(
+                  'عدد نهایی یک هزینه رتبه‌بندی داخلی است و هرچه کمتر باشد، سرور بالاتر قرار می‌گیرد. سرور تست‌نشده یا ناموفق عمداً پایین‌تر از سرور پاسخ‌گو قرار می‌گیرد. سرعت دانلود فقط در صورت اندازه‌گیری معتبر وارد امتیاز می‌شود.',
+                  style: TextStyle(fontSize: 10, color: Colors.white60, height: 1.5),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('بستن')),
+          if (delay <= 0)
+            FilledButton(
+              onPressed: testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty
+                  ? null : () {
+                    Navigator.pop(ctx);
+                    _selectAndTestConfig(link);
+                  },
+              child: const Text('تست این سرور'),
+            ),
+        ],
+      ),
+    );
   }
 
   String _formatMbps(double value) => value >= 100
@@ -2938,13 +3044,25 @@ class _HomePageState extends State<HomePage> {
                                   '${delays[visible[i]] == null ? 'در انتظار تست' : delays[visible[i]]! > 0 ? '${delays[visible[i]]} ms' : 'بدون پاسخ'} · ${_stabilityLabel(visible[i])}',
                                   style: const TextStyle(fontSize: 9, color: Colors.white54),
                                 ),
-                                trailing: IconButton(
-                                  tooltip: 'کپی',
-                                  icon: const Icon(Icons.copy_rounded, size: 15, color: Colors.white54),
-                                  onPressed: () {
-                                    Clipboard.setData(ClipboardData(text: visible[i]));
-                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1)));
-                                  },
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'دلیل رتبه‌بندی این سرور',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.insights_rounded, size: 17, color: Color(0xFF48D8F0)),
+                                      onPressed: () => _showServerRankingDetails(visible[i]),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'کپی',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.copy_rounded, size: 15, color: Colors.white54),
+                                      onPressed: () {
+                                        Clipboard.setData(ClipboardData(text: visible[i]));
+                                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1)));
+                                      },
+                                    ),
+                                  ],
                                 ),
                               ),
                             ),
