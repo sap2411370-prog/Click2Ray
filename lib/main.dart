@@ -1899,41 +1899,49 @@ class _HomePageState extends State<HomePage> {
     }.toList();
     if (all.isEmpty) return;
     setState(() { testing = true; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
-    // حالت حداکثر سرعت: ۱۲ تست موازی؛ نتایج هر بسته بلافاصله در هر دو صفحه نمایش داده می‌شود.
-    const batchSize = 12;
-    for (var start = 0; start < all.length; start += batchSize) {
-      final batch = all.skip(start).take(batchSize).toList();
-      final results = await Future.wait(batch.map((link) async {
-        try {
-          final parser = V2ray.parseFromURL(link);
-          final delay = await coreEngine.getServerDelay(
-            config: parser.getFullConfiguration(),
-          ).timeout(const Duration(seconds: 7));
-          return MapEntry(link, delay > 0 ? delay : -1);
-        } catch (_) {
-          return MapEntry(link, -1);
-        }
-      }));
-      if (!mounted) return;
-      setState(() {
-        for (final result in results) {
-          delays[result.key] = result.value;
-          _recordLatencySample(result.key, result.value);
-          hiddenNodes.remove(result.key);
-        }
-        testedCount += batch.length;
-        info = 'تست سرورها · $testedCount از ${all.length}';
+    Object? persistenceError;
+    try {
+      // حالت حداکثر سرعت: ۱۲ تست موازی؛ نتایج هر بسته بلافاصله در هر دو صفحه نمایش داده می‌شود.
+      const batchSize = 12;
+      for (var start = 0; start < all.length; start += batchSize) {
+        final batch = all.skip(start).take(batchSize).toList();
+        final results = await Future.wait(batch.map((link) async {
+          try {
+            final parser = V2ray.parseFromURL(link);
+            final delay = await coreEngine.getServerDelay(
+              config: parser.getFullConfiguration(),
+            ).timeout(const Duration(seconds: 7));
+            return MapEntry(link, delay > 0 ? delay : -1);
+          } catch (_) {
+            return MapEntry(link, -1);
+          }
+        }));
+        if (!mounted) return;
+        setState(() {
+          for (final result in results) {
+            delays[result.key] = result.value;
+            _recordLatencySample(result.key, result.value);
+            hiddenNodes.remove(result.key);
+          }
+          testedCount += batch.length;
+          info = 'تست سرورها · $testedCount از ${all.length}';
+        });
+      }
+      // A local persistence failure must not leave the test controls locked.
+      try { await _savePersonalConfigs(); } catch (error) { persistenceError ??= error; }
+      try { await _saveAllConfigs(); } catch (error) { persistenceError ??= error; }
+      try { await _saveLatencyHistory(); } catch (error) { persistenceError ??= error; }
+    } catch (error) {
+      persistenceError ??= error;
+    } finally {
+      if (mounted) setState(() {
+        testing = false;
+        final healthy = all.where((link) => (delays[link] ?? -1) > 0).length;
+        final failed = all.length - healthy;
+        info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
+        if (persistenceError != null) info += ' · ذخیره نتایج با خطا مواجه شد';
       });
     }
-    await _savePersonalConfigs();
-    await _saveAllConfigs();
-    await _saveLatencyHistory();
-    if (mounted) setState(() {
-      testing = false;
-      final healthy = all.where((link) => (delays[link] ?? -1) > 0).length;
-      final failed = all.length - healthy;
-      info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
-    });
   }
   Future<void> testStabilityAllConfigs() async {
     if (stabilityTestBusy || testing || !engineReady || _uniqueNodeCount == 0) return;
