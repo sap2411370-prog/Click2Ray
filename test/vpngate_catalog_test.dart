@@ -13,7 +13,7 @@ void main() {
       final body = [
         '#vpn_servers',
         'HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64',
-        'relay-one,198.51.100.10,100,35,2000000,"United, States",US,2,900,20,5000,2weeks,"Operator, One","hello, world",$encoded',
+        'relay-one,8.8.8.8,100,35,2000000,"United, States",US,2,900,20,5000,2weeks,"Operator, One","hello, world",$encoded',
         '',
       ].join('\n');
       final catalog = VpnGateCatalog(client: MockClient(
@@ -26,13 +26,30 @@ void main() {
       expect(report.servers, hasLength(1));
       final server = report.servers.single;
       expect(server.hostName, 'relay-one');
-      expect(server.ip, '198.51.100.10');
+      expect(server.ip, '8.8.8.8');
       expect(server.country, 'United, States');
       expect(server.operator, 'Operator, One');
       expect(server.message, 'hello, world');
       expect(server.supportsOpenVpn, isTrue);
       expect(server.openVpnConfig, config);
+      expect(server.connectionConfig, 'client\\nremote 8.8.8.8 1194 udp\\n');
       expect(server.speedMbps, closeTo(16, 0.001));
+    });
+
+    test('filters non-public relay addresses', () async {
+      final body = [
+        '#vpn_servers',
+        'HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64',
+        'private-relay,192.168.1.10,100,10,2000000,Private,XX,1,100,2,100,2weeks,Operator,Message,',
+      ].join('\\n');
+      final catalog = VpnGateCatalog(client: MockClient(
+        (_) async => http.Response(body, 200),
+      ));
+
+      final report = await catalog.fetch();
+      catalog.close();
+
+      expect(report.servers, isEmpty);
     });
 
     test('rejects an unrecognized CSV schema', () async {
