@@ -571,7 +571,7 @@ class _HomePageState extends State<HomePage> {
             !manualDisconnectRequested) {
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
-        final verificationDeadline = DateTime.now().add(const Duration(seconds: 9));
+        final verificationDeadline = DateTime.now().add(const Duration(seconds: 15));
         while (mounted && connected && !_activeUsesAether &&
             !_tunnelTrafficVerified && DateTime.now().isBefore(verificationDeadline) &&
             !manualDisconnectRequested) {
@@ -2476,6 +2476,7 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() {
           if (stopped) {
             connected = false;
+            _tunnelTrafficVerified = false;
             _aetherFallbackActive = false;
           }
           connectionBusy = false;
