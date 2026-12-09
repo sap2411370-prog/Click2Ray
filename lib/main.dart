@@ -51,6 +51,7 @@ class _HomePageState extends State<HomePage> {
     {'name':'MatinGhanbari · Super Sub','url':'https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt'},
   ];
   Map<String, List<String>> nodesByFeed = {};
+  final Map<String, String> feedStatus = {};
   final Map<String, int> delays = {};
   final Map<String, List<int>> latencyHistory = {};
   final Map<String, double> serverDownloadMbps = {};
@@ -2019,57 +2020,145 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  String _feedErrorLabel(Object error) {
+    if (error is TimeoutException) return 'مهلت پاسخ تمام شد';
+    if (error is SocketException) return 'خطای شبکه یا DNS';
+    if (error is HandshakeException) return 'خطای TLS یا گواهی امنیتی';
+    if (error is HttpException) return error.message;
+    if (error is FormatException) return 'قالب پاسخ نامعتبر است';
+    return 'خطای دریافت (${error.runtimeType})';
+  }
+
   Future<void> refreshFeeds() async {
-    setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
-    final grouped = <String, List<String>>{};
-    final errors = <String>[];
+    if (loading) return;
+    setState(() {
+      loading = true;
+      info = 'در حال دریافت اشتراک‌ها؛ اطلاعات قبلی تا دریافت موفق حفظ می‌شوند…';
+      for (final feed in feeds) {
+        feedStatus[feed['name']!] = 'در صف دریافت';
+      }
+    });
+
+    var successCount = 0;
+    var failedCount = 0;
     for (final feed in feeds) {
-      try {
-        final response = await http.get(
-          Uri.parse(feed['url']!),
-          headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'},
-        ).timeout(const Duration(seconds: 25));
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          errors.add('${feed['name']}: HTTP ${response.statusCode}');
-          continue;
-        }
-        final body = response.body.trim();
-        var text = body;
-        if (!body.contains('://')) {
-          try {
-            final compact = body.replaceAll(RegExp(r'\s+'), '');
-            text = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
-          } catch (_) {
-            errors.add('${feed['name']}: قالب اشتراک قابل‌شناسایی نیست');
-            continue;
+      final name = feed['name']!;
+      final previousNodes = List<String>.from(nodesByFeed[name] ?? const <String>[]);
+      var completed = false;
+      var lastError = 'پاسخ معتبر دریافت نشد';
+
+      for (var attempt = 0; attempt < 2 && !completed; attempt++) {
+        if (!mounted) return;
+        setState(() {
+          feedStatus[name] = attempt == 0
+              ? 'در حال دریافت…'
+              : 'تلاش مجدد پس از خطای شبکه…';
+          info = 'دریافت منبع $name (${attempt + 1} از 2)…';
+        });
+
+        try {
+          final response = await http.get(
+            Uri.parse(feed['url']!),
+            headers: const {
+              'User-Agent': 'Click2Ray/1.0',
+              'Accept': 'text/plain,*/*',
+              'Cache-Control': 'no-cache',
+            },
+          ).timeout(const Duration(seconds: 18));
+
+          if (response.statusCode < 200 || response.statusCode >= 300) {
+            lastError = 'HTTP ${response.statusCode}';
+            final retryable = response.statusCode == 429 || response.statusCode >= 500;
+            if (retryable && attempt == 0) {
+              await Future<void>.delayed(const Duration(milliseconds: 1200));
+              continue;
+            }
+            break;
           }
-        }
-        final sourceNodes = <String>{};
-        final sourceIndex = feeds.indexOf(feed);
-        for (final line in text.split(RegExp(r'\r?\n'))) {
-          final item = line.trim();
-          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
-          // منبع دوم و سوم از همه کشورها دریافت می‌شوند؛ هرکدام حداکثر ۱۰۰ کانفیگ.
-          if (sourceIndex == 1 || sourceIndex == 2) {
-            if (sourceNodes.length >= 100) break;
+
+          final body = response.body.trim();
+          var decodedText = body;
+          if (!body.contains('://')) {
+            try {
+              final compact = body.replaceAll(RegExp(r'\s+'), '');
+              decodedText = utf8.decode(
+                base64.decode(base64.normalize(compact)),
+                allowMalformed: true,
+              );
+            } on FormatException {
+              throw const FormatException('قالب اشتراک قابل‌شناسایی نیست');
+            }
           }
-          sourceNodes.add(item);
+
+          final sourceNodes = <String>{};
+          final sourceIndex = feeds.indexOf(feed);
+          for (final line in decodedText.split(RegExp(r'\r?\n'))) {
+            final item = line.trim();
+            if (!RegExp(
+              r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://',
+              caseSensitive: false,
+            ).hasMatch(item)) continue;
+            if ((sourceIndex == 1 || sourceIndex == 2) &&
+                sourceNodes.length >= 100) break;
+            sourceNodes.add(item);
+          }
+
+          if (sourceNodes.isEmpty) {
+            throw const FormatException('کانفیگ معتبری در پاسخ پیدا نشد');
+          }
+
+          if (!mounted) return;
+          setState(() {
+            nodesByFeed[name] = sourceNodes.toList();
+            feedStatus[name] = 'به‌روزرسانی موفق · ${sourceNodes.length} کانفیگ جدید';
+          });
+          successCount++;
+          completed = true;
+        } on TimeoutException catch (error) {
+          lastError = _feedErrorLabel(error);
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+          }
+        } on SocketException catch (error) {
+          lastError = _feedErrorLabel(error);
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+          }
+        } on HandshakeException catch (error) {
+          lastError = _feedErrorLabel(error);
+          if (attempt == 0) {
+            await Future<void>.delayed(const Duration(milliseconds: 1200));
+          }
+        } catch (error) {
+          lastError = _feedErrorLabel(error);
+          break;
         }
-        grouped[feed['name']!] = sourceNodes.toList();
-        if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
-      } catch (e) {
-        errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
+      }
+
+      if (!completed) {
+        failedCount++;
+        if (mounted) {
+          setState(() {
+            nodesByFeed[name] = previousNodes;
+            feedStatus[name] = previousNodes.isEmpty
+                ? 'ناموفق · $lastError · داده ذخیره‌شده‌ای موجود نیست'
+                : 'ناموفق · $lastError · ${previousNodes.length} کانفیگ قبلی حفظ شد';
+          });
+        }
       }
     }
+
     if (!mounted) return;
     setState(() {
-      nodesByFeed = grouped;
       loading = false;
-      final available = grouped.values.expand((e) => e).toList();
-      if (selectedConfig == null && available.isNotEmpty) selectedConfig = available.first;
-      final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
-      info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
-      if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
+      final total = nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length);
+      final cachedCount = feedStatus.values.where((status) => status.contains('حفظ شد')).length;
+      info = '$successCount منبع به‌روز شد · $failedCount منبع ناموفق · $total کانفیگ در دسترس';
+      if (cachedCount > 0) info += ' · داده قبلی $cachedCount منبع حفظ شد';
+      if (selectedConfig == null || !nodesByFeed.values.any((items) => items.contains(selectedConfig))) {
+        final available = nodesByFeed.values.expand((items) => items);
+        selectedConfig = available.isEmpty ? null : available.first;
+      }
     });
     await _saveAllConfigs();
     if (totalNodes > 0) await testAllConfigs();
@@ -2414,6 +2503,42 @@ class _HomePageState extends State<HomePage> {
         Text('در حال تست: $testedCount از $_uniqueNodeCount سرور', style: const TextStyle(fontSize: 11, color: Color(0xFF70DDB8))),
       ],
       Text(info, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.white54)),
+      if (feedStatus.isNotEmpty) Card(
+        margin: const EdgeInsets.only(top: 8, bottom: 8),
+        color: const Color(0xFF102536),
+        child: ExpansionTile(
+          initiallyExpanded: loading || feedStatus.values.any((status) => status.contains('ناموفق')),
+          leading: const Icon(Icons.cloud_sync_rounded, color: Click2RayTheme.cyanBright),
+          title: const Text('وضعیت منابع اشتراک', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+          subtitle: Text(
+            loading ? 'در حال بررسی منابع…' : '${feedStatus.values.where((status) => status.startsWith('به‌روزرسانی موفق')).length} منبع موفق از ${feeds.length}',
+            style: const TextStyle(fontSize: 11, color: Colors.white60),
+          ),
+          children: [
+            for (final feed in feeds)
+              ListTile(
+                dense: true,
+                leading: Icon(
+                  (feedStatus[feed['name']!] ?? '').startsWith('به‌روزرسانی موفق')
+                      ? Icons.check_circle_outline_rounded
+                      : (feedStatus[feed['name']!] ?? '').contains('ناموفق')
+                          ? Icons.warning_amber_rounded
+                          : Icons.hourglass_empty_rounded,
+                  color: (feedStatus[feed['name']!] ?? '').startsWith('به‌روزرسانی موفق')
+                      ? const Color(0xFF70DDB8)
+                      : (feedStatus[feed['name']!] ?? '').contains('ناموفق')
+                          ? Colors.orangeAccent
+                          : Colors.white54,
+                ),
+                title: Text(feed['name']!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                subtitle: Text(
+                  feedStatus[feed['name']!] ?? 'هنوز بررسی نشده',
+                  style: const TextStyle(fontSize: 10, color: Colors.white60),
+                ),
+              ),
+          ],
+        ),
+      ),
       const SizedBox(height: 10),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
