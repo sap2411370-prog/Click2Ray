@@ -4567,7 +4567,7 @@ class _HomePageState extends State<HomePage> {
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                       subtitle: Text(
                         '${server.ip} · پینگ ${server.pingMs > 0 ? '${server.pingMs} ms' : 'نامشخص'} · ${server.speedMbps.toStringAsFixed(1)} Mbps'
-                        '\\nپروتکل‌های شناسایی‌شده: ${detectedProtocols.isEmpty ? 'نامشخص' : detectedProtocols.join(' · ')}',
+                        '\nپروتکل‌های شناسایی‌شده: ${detectedProtocols.isEmpty ? 'نامشخص' : detectedProtocols.join(' · ')}',
                         style: const TextStyle(fontSize: 10, color: Colors.white60)),
                       trailing: const Icon(Icons.chevron_left_rounded),
                       onTap: server.supportsOpenVpn ? () {
