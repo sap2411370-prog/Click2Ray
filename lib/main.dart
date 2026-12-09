@@ -1411,15 +1411,15 @@ class _HomePageState extends State<HomePage> {
   String _redactDiagnosticText(String value) {
     var safe = value;
     safe = safe.replaceAll(
-      RegExp(r'(?:vless|vmess|trojan|ss|socks|http)://[^\\s]+', caseSensitive: false),
+      RegExp(r'(?:vless|vmess|trojan|ss|socks|http)://[^\s]+', caseSensitive: false),
       '[CONFIG_REDACTED]',
     );
     safe = safe.replaceAll(
-      RegExp(r'\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\\b'),
+      RegExp(r'\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\b'),
       '[ID_REDACTED]',
     );
     safe = safe.replaceAll(
-      RegExp(r'\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b'),
+      RegExp(r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b'),
       '[IP_REDACTED]',
     );
     return safe;
@@ -1453,7 +1453,7 @@ class _HomePageState extends State<HomePage> {
       '',
       'Aether native log:',
       nativeLog,
-    ].join('\\n');
+    ].join('\n');
     await Clipboard.setData(ClipboardData(text: report));
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
