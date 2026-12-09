@@ -50,6 +50,27 @@ jobs:
         run: python3 tool/patch_android_killswitch.py
       - name: Install Click2Ray Android brand assets and Quick Settings tile
         run: python3 tool/patch_android_branding.py
+      - name: Install Android API 37 and set compileSdk
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "platforms;android-37"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              p = Path("android/app/build.gradle")
+          s = p.read_text()
+          # Keep targetSdk/minSdk unchanged; only raise compileSdk for the
+          # AndroidX Core 1.19.x metadata requirement.
+          s, count = re.subn(r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|[0-9]+)", "compileSdk = 37", s, count=1)
+          if count != 1:
+              raise SystemExit("Could not set Android compileSdk to 37")
+          p.write_text(s)
+          print("Configured compileSdk 37; targetSdk and minSdk are unchanged.")
+          PY
       - name: Add Internet permission for release builds
         run: |
           python3 - <<'PY'
