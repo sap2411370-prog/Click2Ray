@@ -2155,9 +2155,12 @@ class _HomePageState extends State<HomePage> {
       final cachedCount = feedStatus.values.where((status) => status.contains('حفظ شد')).length;
       info = '$successCount منبع به‌روز شد · $failedCount منبع ناموفق · $total کانفیگ در دسترس';
       if (cachedCount > 0) info += ' · داده قبلی $cachedCount منبع حفظ شد';
-      if (selectedConfig == null || !nodesByFeed.values.any((items) => items.contains(selectedConfig))) {
-        final available = nodesByFeed.values.expand((items) => items);
-        selectedConfig = available.isEmpty ? null : available.first;
+      final allAvailable = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      };
+      if (selectedConfig == null || !allAvailable.contains(selectedConfig)) {
+        selectedConfig = allAvailable.isEmpty ? null : allAvailable.first;
       }
     });
     await _saveAllConfigs();
