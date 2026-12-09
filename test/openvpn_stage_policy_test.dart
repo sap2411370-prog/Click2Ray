@@ -46,6 +46,10 @@ void main() {
         expect(OpenVpnStagePolicy.isTerminal(stage), isTrue);
       }
       expect(OpenVpnStagePolicy.isTerminal('VPNStage.reconnect'), isFalse);
+      expect(OpenVpnStagePolicy.isDefinitelyStopped('VPNStage.disconnected'), isTrue);
+      expect(OpenVpnStagePolicy.isDefinitelyStopped('VPNStage.error'), isFalse);
+      expect(OpenVpnStagePolicy.isDefinitelyStopped('VPNStage.auth_failed'), isFalse);
+      expect(OpenVpnStagePolicy.isDefinitelyStopped('VPNStage.denied'), isFalse);
     });
 
     test('connected and disconnected stages follow the engine state', () {
