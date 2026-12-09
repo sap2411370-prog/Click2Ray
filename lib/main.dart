@@ -2395,10 +2395,16 @@ class _HomePageState extends State<HomePage> {
                   'Click2Ray DNS / HTTPS diagnostic',
                   'Time: ${DateTime.now().toIso8601String()}',
                   'Network type: ${_networkTypeLabel()}',
-                  'Summary: ${NetworkDiagnosticSummary.from(results).title}',
-                  NetworkDiagnosticSummary.from(results).detail,
-                  'Endpoints:',
-                  results.map((item) => item.toReportLine()).join('\n'),
+                  if (results.isNotEmpty) ...[
+                    'General summary: ${NetworkDiagnosticSummary.from(results).title}',
+                    NetworkDiagnosticSummary.from(results).detail,
+                    'General endpoints:',
+                    results.map((item) => item.toReportLine()).join('\\n'),
+                  ],
+                  if (serviceResults.isNotEmpty) ...[
+                    'Service route checks (DNS/HTTPS only; not app UI tests):',
+                    serviceResults.map((item) => item.toReportLine()).join('\\n'),
+                  ],
                 ].join('\n\n');
                 Clipboard.setData(ClipboardData(text: report));
                 ScaffoldMessenger.of(this.context).showSnackBar(
