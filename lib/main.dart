@@ -453,9 +453,9 @@ class _HomePageState extends State<HomePage> {
     final telegram = results.where((item) => item.name.startsWith('Telegram')).toList();
     final now = DateTime.now().millisecondsSinceEpoch;
     serviceCompatibility[link] = <String, int>{
-      'instagramPassed': instagram.where((item) => item.dnsSucceeded && item.httpsSucceeded).length,
+      'instagramPassed': instagram.where((item) => item.httpsSucceeded).length,
       'instagramTotal': instagram.length,
-      'telegramPassed': telegram.where((item) => item.dnsSucceeded && item.httpsSucceeded).length,
+      'telegramPassed': telegram.where((item) => item.httpsSucceeded).length,
       'telegramTotal': telegram.length,
       'testedAt': now,
     };
