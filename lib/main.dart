@@ -349,7 +349,7 @@ class _HomePageState extends State<HomePage> {
   String _compatibilityKey(String link) => '$link::${_activeNetworkProfile.storageKey}';
 
   void _onConnectivityChanged(List<ConnectivityResult> results) {
-    final observed = _usableNetworkSignature(results);
+    // Connectivity events are only hints; confirm the state after debounce.
     final token = ++_connectivityDebounceToken;
     // Android may briefly report no network while Wi-Fi hands over to mobile
     // data. Confirm the stable state before restarting any VPN engine.
