@@ -68,27 +68,30 @@ jobs:
           PY
       - name: Resolve packages
         run: flutter pub get
-      - name: Align apk_sideload compile SDK with AndroidX
+      - name: Align Flutter plugin compile SDKs with AndroidX
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import os
+          import re
 
           pub_cache = Path(os.environ.get("PUB_CACHE", Path.home() / ".pub-cache"))
-          candidates = sorted(pub_cache.glob("hosted/pub.dev/apk_sideload-*/android/build.gradle"))
-          if len(candidates) != 1:
-              raise SystemExit(f"Expected exactly one apk_sideload Android Gradle file, found {len(candidates)}")
-          gradle = candidates[0]
-          text = gradle.read_text(encoding="utf-8")
-          old = "compileSdkVersion 34"
-          if old not in text:
-              if "compileSdkVersion 36" in text:
-                  print(f"{gradle}: compileSdk already 36")
-              else:
-                  raise SystemExit(f"Could not find expected compileSdkVersion 34 in {gradle}")
-          else:
-              gradle.write_text(text.replace(old, "compileSdkVersion 36", 1), encoding="utf-8")
-              print(f"Updated {gradle} to compileSdkVersion 36; targetSdk remains unchanged")
+          candidates = sorted(pub_cache.glob("hosted/pub.dev/*/android/build.gradle"))
+          changed = []
+          already = []
+          for gradle in candidates:
+              text = gradle.read_text(encoding="utf-8")
+              updated, count = re.subn(r"compileSdkVersion\s+34\b", "compileSdkVersion 36", text)
+              if count:
+                  gradle.write_text(updated, encoding="utf-8")
+                  changed.append(str(gradle))
+              elif re.search(r"compileSdkVersion\s+36\b", text):
+                  already.append(str(gradle))
+          if not changed:
+              raise SystemExit("No Flutter plugin compileSdkVersion 34 declarations found; refusing an unverified build patch")
+          print("Updated plugin compile SDK to 36:")
+          print("\n".join(changed))
+          print(f"Already at 36: {len(already)}")
           PY
       - name: Build pinned Aether Android binaries
         run: bash tool/build_aether_android.sh
