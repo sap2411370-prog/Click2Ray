@@ -4227,7 +4227,7 @@ class _HomePageState extends State<HomePage> {
               ]),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: !engineReady || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty
+                onPressed: !engineReady || connectionBusy || _activeUsesAether || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty
                     ? null
                     : () => testGroupConfigs(title, nodes),
                 icon: groupBusy
