@@ -39,8 +39,8 @@ class XrayPluginEngine implements Click2RayCoreEngine {
 
   @override
   Future<void> initialize() => _plugin.initialize(
-    notificationIconResourceType: 'mipmap',
-    notificationIconResourceName: 'ic_launcher',
+    notificationIconResourceType: 'drawable',
+    notificationIconResourceName: 'click2ray_notification',
   );
 
   @override
