@@ -7,6 +7,7 @@ class QuickConnectCandidate {
     this.pingMs,
     this.lastTestAt,
     this.lastConnectedAt,
+    this.lastProbeSucceeded,
   });
 
   final String id;
@@ -15,6 +16,7 @@ class QuickConnectCandidate {
   final int? pingMs;
   final DateTime? lastTestAt;
   final DateTime? lastConnectedAt;
+  final bool? lastProbeSucceeded;
 }
 
 /// Builds a short, deterministic connection order from local observations.
@@ -59,7 +61,7 @@ class QuickConnectPlanner {
       final age = now.difference(successAt);
       final probeAt = lastSuccess?.lastTestAt;
       final failedAfterSuccess = lastSuccess != null &&
-          (lastSuccess.pingMs ?? 0) <= 0 &&
+          lastSuccess.lastProbeSucceeded == false &&
           probeAt != null &&
           probeAt.isAfter(successAt);
       if (!failedAfterSuccess && !age.isNegative && age <= preferredSuccessAge) {
@@ -69,7 +71,8 @@ class QuickConnectPlanner {
 
     final measured = byId.values.where((candidate) {
       final testedAt = candidate.lastTestAt;
-      if ((candidate.pingMs ?? 0) <= 0 || testedAt == null) return false;
+      if ((candidate.pingMs ?? 0) <= 0 ||
+          candidate.lastProbeSucceeded == false || testedAt == null) return false;
       final age = now.difference(testedAt);
       return !age.isNegative && age <= maxProbeAge;
     }).toList()
