@@ -1408,6 +1408,60 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  String _redactDiagnosticText(String value) {
+    var safe = value;
+    safe = safe.replaceAll(
+      RegExp(r'(?:vless|vmess|trojan|ss|socks|http)://[^\\s]+', caseSensitive: false),
+      '[CONFIG_REDACTED]',
+    );
+    safe = safe.replaceAll(
+      RegExp(r'\\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}\\b'),
+      '[ID_REDACTED]',
+    );
+    safe = safe.replaceAll(
+      RegExp(r'\\b(?:[0-9]{1,3}\\.){3}[0-9]{1,3}\\b'),
+      '[IP_REDACTED]',
+    );
+    return safe;
+  }
+
+  Future<void> _copyConnectionDiagnostics() async {
+    var running = 'unavailable';
+    var nativeLog = 'No native log available';
+    try {
+      running = (await AetherBridge.isRunning().timeout(const Duration(seconds: 4))).toString();
+    } catch (error) {
+      running = 'diagnostic error: ${error.runtimeType}';
+    }
+    try {
+      final log = await AetherBridge.lastLog().timeout(const Duration(seconds: 4));
+      if (log.trim().isNotEmpty) nativeLog = _redactDiagnosticText(log);
+    } catch (error) {
+      nativeLog = 'diagnostic error: ${error.runtimeType}';
+    }
+    final report = [
+      'Click2Ray connection diagnostic',
+      'Time: ${DateTime.now().toIso8601String()}',
+      'Platform: ${Platform.operatingSystem}',
+      'Xray: $coreVersion',
+      'Engine: ${useAetherEngine ? 'Aether + Xray' : 'Xray'}',
+      'IPv6 enabled: $ipv6Enabled',
+      'Aether running: $running',
+      '',
+      'Connection status:',
+      _redactDiagnosticText(connectionInfo),
+      '',
+      'Aether native log:',
+      nativeLog,
+    ].join('\\n');
+    await Clipboard.setData(ClipboardData(text: report));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('گزارش تشخیصی کپی شد؛ قبل از ارسال آن را مرور کنید.')),
+      );
+    }
+  }
+
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
@@ -2109,6 +2163,21 @@ class _HomePageState extends State<HomePage> {
               Text(connected ? 'اتصال برقرار است' : connectionBusy ? 'در حال اتصال…' : 'آماده اتصال', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: connected ? const Color(0xFF6CE3B5) : Colors.white)),
               const SizedBox(height: 3),
               Text(connectionInfo, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+              if (useAetherEngine && !connected && !connectionBusy &&
+                  (connectionInfo.contains('خطا') || connectionInfo.contains('لغو شد') || connectionInfo.toLowerCase().contains('timeout')))
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: _copyConnectionDiagnostics,
+                    icon: const Icon(Icons.copy_rounded, size: 15),
+                    label: const Text('کپی گزارش خطای Aether', style: TextStyle(fontSize: 11)),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFF70DDB8),
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                    ),
+                  ),
+                ),
             ])),
             Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: (connected ? const Color(0xFF37C994) : const Color(0xFF8A9AAA)).withOpacity(.13), borderRadius: BorderRadius.circular(20)), child: Text(connected ? 'ONLINE' : 'OFFLINE', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6))),
           ]),
