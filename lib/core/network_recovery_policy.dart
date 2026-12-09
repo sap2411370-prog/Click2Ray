@@ -1,6 +1,15 @@
 class NetworkRecoveryPolicy {
   const NetworkRecoveryPolicy._();
 
+  static bool shouldRememberOutage({
+    required bool sessionRecoveryArmed,
+    required bool tunnelConnected,
+    required bool manualDisconnectRequested,
+  }) {
+    return !manualDisconnectRequested &&
+        (sessionRecoveryArmed || tunnelConnected);
+  }
+
   static bool shouldRecover({
     required String previousSignature,
     required String nextSignature,
