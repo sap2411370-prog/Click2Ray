@@ -4553,6 +4553,12 @@ class _HomePageState extends State<HomePage> {
                   separatorBuilder: (_, __) => const Divider(height: 1),
                   itemBuilder: (context, index) {
                     final server = _vpnGateServers[index];
+                    final detectedProtocols = <String>[
+                      if (server.supportsOpenVpn) 'OpenVPN',
+                      if (server.supportsSoftEther) 'SoftEther · موتور در حال توسعه',
+                      if (server.supportsSstp) 'SSTP · موتور در حال توسعه',
+                      if (server.supportsL2tp) 'L2TP/IPsec · فقط Android 12 و قدیمی‌تر',
+                    ];
                     return ListTile(
                       dense: true,
                       leading: const Icon(Icons.public_rounded, color: Click2RayTheme.cyanBright),
@@ -4560,7 +4566,8 @@ class _HomePageState extends State<HomePage> {
                         maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                       subtitle: Text(
-                        '${server.ip} · پینگ ${server.pingMs > 0 ? '${server.pingMs} ms' : 'نامشخص'} · ${server.speedMbps.toStringAsFixed(1)} Mbps',
+                        '${server.ip} · پینگ ${server.pingMs > 0 ? '${server.pingMs} ms' : 'نامشخص'} · ${server.speedMbps.toStringAsFixed(1)} Mbps'
+                        '\\nپروتکل‌های شناسایی‌شده: ${detectedProtocols.isEmpty ? 'نامشخص' : detectedProtocols.join(' · ')}',
                         style: const TextStyle(fontSize: 10, color: Colors.white60)),
                       trailing: const Icon(Icons.chevron_left_rounded),
                       onTap: server.supportsOpenVpn ? () {
