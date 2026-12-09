@@ -2834,7 +2834,7 @@ class _HomePageState extends State<HomePage> {
               child: Text(serviceBusy ? 'در حال بررسی سرویس‌ها…' : 'تست تلگرام و اینستاگرام'),
             ),
             TextButton(
-              onPressed: busy || serviceBusy ? null : () async {
+              onPressed: busy || serviceBusy || (connected && useAetherEngine) ? null : () async {
                 updateDialog(() {
                   busy = true;
                   results = [];
