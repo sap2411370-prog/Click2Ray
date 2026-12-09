@@ -1005,9 +1005,10 @@ class _HomePageState extends State<HomePage> {
       // Start after response headers so DNS/TLS setup does not dominate download throughput.
       downloadWatch.start();
       var received = 0;
-      await for (final chunk in downloadResponse.stream.timeout(const Duration(seconds: 25))) {
-        received += chunk.length;
-      }
+      await downloadResponse.stream
+          .timeout(const Duration(seconds: 25))
+          .forEach((chunk) { received += chunk.length; })
+          .timeout(const Duration(seconds: 35));
       downloadWatch.stop();
       if (received < 500000) {
         throw const FormatException('حجم داده دانلودشده برای محاسبه سرعت کافی نبود');
