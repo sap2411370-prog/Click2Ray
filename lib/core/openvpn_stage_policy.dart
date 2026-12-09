@@ -12,6 +12,11 @@ class OpenVpnStagePolicy {
   static bool isRecovering(Object stage) =>
       const {'reconnect', 'no_network', 'paused'}.contains(nameOf(stage));
 
+  /// Terminal failures also release engine ownership; some plugin versions
+  /// report these without first emitting a separate disconnected stage.
+  static bool isTerminal(Object stage) =>
+      const {'disconnected', 'error', 'auth_failed', 'denied'}.contains(nameOf(stage));
+
   static bool keepsEstablishedTunnel({
     required bool wasConnected,
     required bool stageIsConnected,
