@@ -23,6 +23,7 @@ import 'core/github_config_hunter.dart';
 import 'core/config_forge.dart';
 import 'core/connection_quality_monitor.dart';
 import 'core/vpngate_catalog.dart';
+import 'core/openvpn_stage_policy.dart';
 import 'core/config_validation.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
@@ -194,9 +195,12 @@ class _HomePageState extends State<HomePage> {
       onVpnStageChanged: (stage, raw) {
         if (!mounted || _activeVpnEngine != 'openvpn') return;
         final wasConnected = connected;
-        final stageName = stage.toString().split('.').last.toLowerCase();
-        final isRecovering = const {'reconnect', 'no_network', 'paused'}.contains(stageName);
-        final nowConnected = stage.isConnected || (wasConnected && isRecovering);
+        final isRecovering = OpenVpnStagePolicy.isRecovering(stage);
+        final nowConnected = OpenVpnStagePolicy.keepsEstablishedTunnel(
+          wasConnected: wasConnected,
+          stageIsConnected: stage.isConnected,
+          stage: stage,
+        );
         final ended = stage.isDisconnected;
         final recovered = stage.isConnected && _openVpnRecovering;
         setState(() {
