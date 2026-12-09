@@ -4500,14 +4500,8 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  String _vpnGateOpenVpnConfig(VpnGateServer server) {
-    // Replace the relay DDNS name with its published numeric IP. VPN Gate
-    // recommends this when DNS-based hostname resolution is filtered.
-    return server.openVpnConfig.replaceAll(
-      'remote ${server.hostName} ',
-      'remote ${server.ip} ',
-    );
-  }
+  String _vpnGateOpenVpnConfig(VpnGateServer server) =>
+      server.connectionConfig;
 
   Future<void> _connectVpnGateServer(VpnGateServer server) async {
     if (connectionBusy || _vpnGateLoading || !server.supportsOpenVpn) return;
