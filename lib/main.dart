@@ -65,6 +65,7 @@ class _HomePageState extends State<HomePage> {
   int selectedTab = 0;
   bool testing = false;
   bool stopTestingRequested = false;
+  bool testWasCancelled = false;
   final Set<String> testingGroups = {};
   final Set<String> testingSingleConfigs = {};
   String serverListMode = 'all';
@@ -2186,7 +2187,7 @@ class _HomePageState extends State<HomePage> {
       ...personalGroups.values.expand((items) => items),
     }.toList();
     if (all.isEmpty) return;
-    setState(() { testing = true; stopTestingRequested = false; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
+    setState(() { testing = true; stopTestingRequested = false; testWasCancelled = false; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
     Object? persistenceError;
     try {
       // حالت حداکثر سرعت: ۱۲ تست موازی؛ نتایج هر بسته بلافاصله در هر دو صفحه نمایش داده می‌شود.
@@ -2225,6 +2226,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) setState(() {
         testing = false;
         final wasStopped = stopTestingRequested;
+        testWasCancelled = wasStopped;
         final healthy = all.where((link) => (delays[link] ?? -1) > 0).length;
         final failed = all.length - healthy;
         info = wasStopped
@@ -2241,7 +2243,7 @@ class _HomePageState extends State<HomePage> {
     try {
       // Three quick rounds provide enough samples for a first reliability score.
       for (var round = 0; round < 3; round++) {
-        if (!mounted || stopTestingRequested) break;
+        if (!mounted || testWasCancelled) break;
         await testAllConfigs();
       }
       if (mounted) {
@@ -2309,7 +2311,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> testGroupConfigs(String title, List<String> nodes) async {
-    if (!engineReady || testing || testingGroups.contains(title) || nodes.isEmpty) return;
+    if (!engineReady || testing || testingGroups.isNotEmpty || nodes.isEmpty) return;
     setState(() => testingGroups.add(title));
     var tested = 0;
     try {
@@ -2563,7 +2565,7 @@ class _HomePageState extends State<HomePage> {
       Row(children: [
         Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded, onTap: () => _openServerSection('all'))),
         const SizedBox(width: 9),
-        Expanded(child: _summaryTile('سرورهای سالم', '${delays.values.where((value) => value > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597), onTap: () => _openServerSection('healthy'))),
+        Expanded(child: _summaryTile('سرورهای سالم', '${<String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}.where((link) => (delays[link] ?? -1) > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597), onTap: () => _openServerSection('healthy'))),
         const SizedBox(width: 9),
         Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967), onTap: () => _openServerSection('groups'))),
       ]),
@@ -2846,7 +2848,7 @@ class _HomePageState extends State<HomePage> {
               ]),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: !engineReady || testing || groupBusy || nodes.isEmpty
+                onPressed: !engineReady || testing || testingGroups.isNotEmpty || nodes.isEmpty
                     ? null
                     : () => testGroupConfigs(title, nodes),
                 icon: groupBusy
