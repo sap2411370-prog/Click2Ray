@@ -73,6 +73,7 @@ class _HomePageState extends State<HomePage> {
   // Local observation timestamps; they do not claim the server's real creation date.
   final Map<String, Map<String, int>> serverLifecycle = {};
   final Map<String, double> serverDownloadMbps = {};
+  final Map<String, double> serverUploadMbps = {};
   // Per-profile service probes collected while that profile is connected.
   final Map<String, Map<String, dynamic>> serviceCompatibility = {};
   CarrierProfile selectedCarrier = CarrierProfile.unknown;
@@ -410,15 +411,26 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _loadServerSpeeds() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('click2ray_server_download_speeds');
-    if (raw == null) return;
+    final rawDownload = prefs.getString('click2ray_server_download_speeds');
+    final rawUpload = prefs.getString('click2ray_server_upload_speeds');
+    if (rawDownload == null && rawUpload == null) return;
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is Map && mounted) {
+      final decodedDownload = rawDownload == null ? null : jsonDecode(rawDownload);
+      final decodedUpload = rawUpload == null ? null : jsonDecode(rawUpload);
+      if (mounted && (decodedDownload is Map || decodedUpload is Map)) {
         setState(() {
-          for (final entry in decoded.entries) {
-            if (entry.value is num && (entry.value as num) > 0) {
-              serverDownloadMbps[entry.key.toString()] = (entry.value as num).toDouble();
+          if (decodedDownload is Map) {
+            for (final entry in decodedDownload.entries) {
+              if (entry.value is num && (entry.value as num) > 0) {
+                serverDownloadMbps[entry.key.toString()] = (entry.value as num).toDouble();
+              }
+            }
+          }
+          if (decodedUpload is Map) {
+            for (final entry in decodedUpload.entries) {
+              if (entry.value is num && (entry.value as num) > 0) {
+                serverUploadMbps[entry.key.toString()] = (entry.value as num).toDouble();
+              }
             }
           }
         });
@@ -429,6 +441,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _saveServerSpeeds() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_server_download_speeds', jsonEncode(serverDownloadMbps));
+    await prefs.setString('click2ray_server_upload_speeds', jsonEncode(serverUploadMbps));
   }
 
   Future<void> _loadLatencyHistory() async {
@@ -773,6 +786,7 @@ class _HomePageState extends State<HomePage> {
           ? null
           : DateTime.fromMillisecondsSinceEpoch(testedAt),
       downloadMbps: serverDownloadMbps[link],
+      uploadMbps: serverUploadMbps[link],
       serviceCompatibilityScore: serviceScore,
       sourceQualityPenalty: _sourceQualityPenalty(link),
     );
@@ -1002,6 +1016,7 @@ class _HomePageState extends State<HomePage> {
         lastSpeedTestAt = DateTime.now();
         lastSpeedTestServer = label(testedServer, 0);
         serverDownloadMbps[testedServer] = measuredDownloadMbps;
+        serverUploadMbps[testedServer] = uploadMbps;
       });
       try { await _saveServerSpeeds(); } catch (_) {}
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
