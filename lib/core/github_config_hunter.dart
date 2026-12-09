@@ -67,7 +67,7 @@ class InternetConfigHunter {
   String _decodeBody(String body) {
     final trimmed = body.trim();
     if (_supported.hasMatch(trimmed)) return trimmed;
-    final compact = trimmed.replaceAll(RegExp(r'\\s+'), '');
+    final compact = trimmed.replaceAll(RegExp(r'\s+'), '');
     if (compact.isEmpty) return trimmed;
     try {
       final decoded = utf8.decode(
@@ -90,7 +90,7 @@ class InternetConfigHunter {
       }
       final decoded = _decodeBody(response.body);
       final found = <String>{};
-      for (final line in decoded.split(RegExp(r'\\r?\\n'))) {
+      for (final line in decoded.split(RegExp(r'\r?\n'))) {
         final value = line.trim();
         if (_supported.hasMatch(value)) found.add(value);
         if (found.length >= 2500) break;
@@ -214,7 +214,7 @@ class InternetConfigHunter {
               continue;
             }
             final decoded = _decodeBody(response.body);
-            for (final line in decoded.split(RegExp(r'\\r?\\n'))) {
+            for (final line in decoded.split(RegExp(r'\r?\n'))) {
               final value = line.trim();
               if (_supported.hasMatch(value)) found.add(value);
               if (found.length >= 5000) break;
