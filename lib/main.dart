@@ -14,6 +14,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
+import 'package:openvpn_flutter/openvpn_flutter.dart';
 import 'core/xray_proxy_chain.dart';
 import 'core/aether_bridge.dart';
 import 'core/xray_aether_router.dart';
@@ -21,6 +22,7 @@ import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
 import 'core/config_forge.dart';
 import 'core/connection_quality_monitor.dart';
+import 'core/vpngate_catalog.dart';
 import 'core/config_validation.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
@@ -63,6 +65,12 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final ClickAiEngine _clickAiEngine = const ClickAiEngine();
   final QuickConnectPlanner _quickConnectPlanner = const QuickConnectPlanner();
+  late final OpenVPN _openVpn;
+  String _activeVpnEngine = 'xray';
+  bool _vpnGateLoading = false;
+  List<VpnGateServer> _vpnGateServers = <VpnGateServer>[];
+  DateTime? _vpnGateFetchedAt;
+  String _vpnGateStatus = 'برای دریافت فهرست عمومی VPN Gate آماده است';
   Future<void> _quickConnectDataReady = Future<void>.value();
   String? _lastSuccessfulConfig;
   int? _lastSuccessfulAtMs;
@@ -178,8 +186,27 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    _openVpn = OpenVPN(
+      onVpnStageChanged: (stage, raw) {
+        if (!mounted || _activeVpnEngine != 'openvpn') return;
+        final wasConnected = connected;
+        final nowConnected = stage.isConnected;
+        setState(() {
+          connected = nowConnected;
+          _tunnelTrafficVerified = false;
+          connectionInfo = 'OpenVPN · $stage';
+        });
+        if (!wasConnected && nowConnected) {
+          unawaited(_beginSessionTracking());
+          unawaited(_verifyOpenVpnTraffic());
+        } else if (wasConnected && stage.isDisconnected) {
+          unawaited(_finishSessionTracking());
+        }
+      },
+    );
+    _openVpn.initialize();
     v2ray = V2ray(onStatusChanged: (status) {
-      if (!mounted) return;
+      if (!mounted || _activeVpnEngine == 'openvpn') return;
       final state = status.state.toString().toLowerCase();
       final wasConnected = connected;
       final nowConnected = (state.contains('connected') || state.contains('running')) &&
@@ -228,6 +255,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _networkSubscription?.cancel();
     _qualityMonitorTimer?.cancel();
+    _openVpn.dispose();
     super.dispose();
   }
 
@@ -2695,8 +2723,12 @@ class _HomePageState extends State<HomePage> {
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
       try {
-        await coreEngine.stop().timeout(const Duration(seconds: 12));
-        if (useAetherEngine) await AetherBridge.stop().timeout(const Duration(seconds: 8));
+        if (_activeVpnEngine == 'openvpn') {
+          await _openVpn.disconnect().timeout(const Duration(seconds: 12));
+        } else {
+          await coreEngine.stop().timeout(const Duration(seconds: 12));
+          if (useAetherEngine) await AetherBridge.stop().timeout(const Duration(seconds: 8));
+        }
         stopped = true;
       } on TimeoutException {
         if (mounted) setState(() => connectionInfo = 'پاسخ موتور برای قطع اتصال دیر شد؛ وضعیت را بررسی کنید');
@@ -2708,6 +2740,7 @@ class _HomePageState extends State<HomePage> {
             connected = false;
             _tunnelTrafficVerified = false;
             _aetherFallbackActive = false;
+            _activeVpnEngine = 'xray';
           }
           connectionBusy = false;
           if (stopped) connectionInfo = 'اتصال قطع شد';
@@ -2779,6 +2812,7 @@ class _HomePageState extends State<HomePage> {
       }
 
       var started = false;
+      _activeVpnEngine = 'xray';
       try {
         started = await startEngine(
           effectiveConfig,
