@@ -854,21 +854,24 @@ class _HomePageState extends State<HomePage> {
                 metric('امتیاز سلامت بر پایه تست‌های محلی', '${_serverHealthScore(link).toStringAsFixed(0)} از ۱۰۰'),
                 metric('آخرین آزمایش', _lastTestAgeLabel(link)),
                 metric('سازگاری تلگرام و اینستاگرام', _serviceCompatibilityLabel(link)),
-                metric('جریمه ناسازگاری سرویس‌ها', serviceCompatibility.containsKey(link)
+                metric('جریمه ناسازگاری سرویس‌ها', serviceCompatibility.containsKey(_compatibilityKey(link))
                     ? servicePenalty.toStringAsFixed(1) : 'هنوز آزمایش نشده'),
                 metric('سرعت دانلود ثبت‌شده', measuredSpeed == null
                     ? 'اندازه‌گیری نشده' : '${_formatMbps(measuredSpeed)} Mbps'),
                 const Divider(height: 18, color: Colors.white24),
-                const Text('اجزای امتیاز رتبه‌بندی', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 4),
-                metric('جریمه ناپایداری', '${reliabilityPenalty.toStringAsFixed(1)}'),
-                metric('جریمه جیتر', '${jitterPenalty.toStringAsFixed(1)}'),
-                metric('جریمه قدیمی بودن تست', '${freshnessPenalty.toStringAsFixed(1)}'),
-                metric('جریمه سرعت دانلود', '${speedPenalty.toStringAsFixed(1)}'),
-                metric('جریمه سازگاری برنامه‌ها', '${servicePenalty.toStringAsFixed(1)}'),
-                if (clickAiEnabled) ...[
-                  metric('اطمینان تصمیم هوش مصنوعی', '${_clickAiEngine.evaluate(_clickAiObservation(link)).confidence.toStringAsFixed(0)}٪'),
-                  metric('تحلیل هوش مصنوعی', _clickAiEngine.evaluate(_clickAiObservation(link)).reason),
+                if (!clickAiEnabled) ...[
+                  const Text('اجزای امتیاز رتبه‌بندی', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  metric('جریمه ناپایداری', '${reliabilityPenalty.toStringAsFixed(1)}'),
+                  metric('جریمه جیتر', '${jitterPenalty.toStringAsFixed(1)}'),
+                  metric('جریمه قدیمی بودن تست', '${freshnessPenalty.toStringAsFixed(1)}'),
+                  metric('جریمه سرعت دانلود', '${speedPenalty.toStringAsFixed(1)}'),
+                  metric('جریمه سازگاری برنامه‌ها', '${servicePenalty.toStringAsFixed(1)}'),
+                ] else ...[
+                  const Text('تحلیل Click AI', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                  const SizedBox(height: 4),
+                  metric('اطمینان تصمیم', '${_clickAiEngine.evaluate(_clickAiObservation(link)).confidence.toStringAsFixed(0)}٪'),
+                  metric('تحلیل', _clickAiEngine.evaluate(_clickAiObservation(link)).reason),
                 ],
                 metric('امتیاز نهایی رتبه‌بندی',
                   rankCost >= 1000000000 ? 'فعلاً رتبه ندارد' : rankCost.toStringAsFixed(1),
