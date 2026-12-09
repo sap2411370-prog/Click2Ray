@@ -145,6 +145,7 @@ class VpnGateCatalog {
         .timeout(const Duration(seconds: 10))
         .catchError((_) => const <String, VpnGateProtocolMetadata>{});
     final request = http.Request('GET', endpoint)
+      ..followRedirects = false
       ..headers.addAll(const {
         'User-Agent': 'Click2Ray-VPNGate/1.0',
         'Accept': 'text/plain',
@@ -155,6 +156,11 @@ class VpnGateCatalog {
     );
     if (response.statusCode != 200) {
       throw HttpException('VPN Gate HTTP ${response.statusCode}');
+    }
+    final finalUri = response.request?.url;
+    if (finalUri != null &&
+        (finalUri.scheme != 'https' || finalUri.host != 'www.vpngate.net')) {
+      throw const FormatException('VPN Gate response came from an unexpected host');
     }
     final bytes = <int>[];
     await for (final chunk in response.stream.timeout(
