@@ -210,7 +210,10 @@ class _HomePageState extends State<HomePage> {
         setState(() {
           connected = nowConnected;
           // A live tunnel remains user-disconnectable while OpenVPN retries.
-          connectionBusy = stage.isConnecting && !wasConnected;
+          // Keep the handoff busy flag until the connect method completes
+          // its traffic verification; stage callbacks must not reopen the UI.
+          connectionBusy = connectionBusy ||
+              (stage.isConnecting && !wasConnected);
           if (isRecovering) {
             _openVpnRecovering = true;
             _tunnelTrafficVerified = false;
@@ -4643,7 +4646,6 @@ class _HomePageState extends State<HomePage> {
       manualDisconnectRequested = false;
       if (mounted) setState(() {
         connected = true;
-        connectionBusy = false;
         connectionInfo = 'OpenVPN متصل شد؛ در حال بررسی عبور واقعی ترافیک…';
       });
       unawaited(_beginSessionTracking());
