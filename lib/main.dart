@@ -31,6 +31,7 @@ import 'core/media_asset_diagnostics.dart';
 import 'core/instagram_diagnostics.dart';
 import 'core/network_profiles.dart';
 import 'core/network_recovery_policy.dart';
+import 'core/internet_reachability_monitor.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
 import 'core/quick_connect_planner.dart';
@@ -89,6 +90,10 @@ class _HomePageState extends State<HomePage> {
   bool _instagramQuickProbeBusy = false;
   bool _sessionQualityProbeBusy = false;
   Timer? _qualityMonitorTimer;
+  Timer? _reachabilityMonitorTimer;
+  bool _reachabilityProbeBusy = false;
+  int _consecutiveReachabilityFailures = 0;
+  final InternetReachabilityMonitor _internetReachabilityMonitor = const InternetReachabilityMonitor();
   final ConnectionQualityMonitor _connectionQualityMonitor = ConnectionQualityMonitor();
   bool _instagramFailoverRequested = false;
   bool clickAiEnabled = true;
@@ -263,6 +268,7 @@ class _HomePageState extends State<HomePage> {
       if (isStopped) {
         _qualityMonitorTimer?.cancel();
         _qualityMonitorTimer = null;
+        _stopInternetReachabilityMonitor();
         _connectionQualityMonitor.resetSession();
         _trafficProbeToken++;
         _aetherFallbackActive = false;
@@ -308,6 +314,7 @@ class _HomePageState extends State<HomePage> {
   void dispose() {
     _networkSubscription?.cancel();
     _qualityMonitorTimer?.cancel();
+    _stopInternetReachabilityMonitor();
     _openVpn.dispose();
     super.dispose();
   }
@@ -1100,6 +1107,67 @@ class _HomePageState extends State<HomePage> {
       // A diagnostic failure must never interrupt the active VPN session.
     } finally {
       _instagramQuickProbeBusy = false;
+    }
+  }
+
+  void _startInternetReachabilityMonitor() {
+    _stopInternetReachabilityMonitor();
+    if (!mounted || !connected || !_tunnelTrafficVerified ||
+        _activeVpnEngine == 'openvpn' || _activeUsesAether ||
+        manualDisconnectRequested || !autoReconnectOnNetworkChange) return;
+    _consecutiveReachabilityFailures = 0;
+    unawaited(_runInternetReachabilityProbe());
+    _reachabilityMonitorTimer = Timer.periodic(
+      const Duration(seconds: 45),
+      (_) => unawaited(_runInternetReachabilityProbe()),
+    );
+  }
+
+  void _stopInternetReachabilityMonitor() {
+    _reachabilityMonitorTimer?.cancel();
+    _reachabilityMonitorTimer = null;
+    _reachabilityProbeBusy = false;
+    _consecutiveReachabilityFailures = 0;
+  }
+
+  Future<void> _runInternetReachabilityProbe() async {
+    if (!mounted || _reachabilityProbeBusy || !connected ||
+        !_tunnelTrafficVerified || _activeVpnEngine == 'openvpn' ||
+        _activeUsesAether || connectionBusy || manualDisconnectRequested ||
+        !autoReconnectOnNetworkChange || _networkRecoveryInProgress ||
+        _networkChangePending) return;
+
+    final configAtStart = selectedConfig;
+    final networkAtStart = _networkSignature;
+    _reachabilityProbeBusy = true;
+    try {
+      final reachable = await _internetReachabilityMonitor.probe();
+      if (!mounted || !connected || !_tunnelTrafficVerified ||
+          _activeVpnEngine == 'openvpn' || _activeUsesAether ||
+          connectionBusy || manualDisconnectRequested ||
+          selectedConfig != configAtStart || _networkSignature != networkAtStart) {
+        return;
+      }
+      if (reachable) {
+        _consecutiveReachabilityFailures = 0;
+        return;
+      }
+      _consecutiveReachabilityFailures++;
+      if (!ReachabilityRecoveryPolicy.shouldRecoverAfterFailures(
+        _consecutiveReachabilityFailures,
+      )) return;
+
+      _stopInternetReachabilityMonitor();
+      _networkUnavailableDuringVpn = true;
+      if (mounted) {
+        setState(() => connectionInfo =
+            'دو بررسی پیاپی ناموفق بود؛ مقصدهای سنجش اینترنت موقتاً در دسترس نیستند. بازیابی همان سرور آغاز می‌شود…');
+      }
+      // This is a reachability symptom, not proof that the physical network
+      // is offline. Reuse the guarded same-server recovery policy.
+      _applyStableConnectivityChange(_networkSignature);
+    } finally {
+      _reachabilityProbeBusy = false;
     }
   }
 
@@ -2826,6 +2894,7 @@ class _HomePageState extends State<HomePage> {
         unawaited(_rememberSuccessfulConfig(successfulConfig));
         unawaited(_runAutomaticInstagramProbe(successfulConfig));
         _startSessionQualityMonitor();
+        _startInternetReachabilityMonitor();
       }
     } catch (error) {
       if (token != _trafficProbeToken || !mounted || !connected) return;
@@ -2849,6 +2918,7 @@ class _HomePageState extends State<HomePage> {
     if (connectionBusy) return;
     if (connected) {
       _trafficProbeToken++;
+      _stopInternetReachabilityMonitor();
       manualDisconnectRequested = true;
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
@@ -4715,6 +4785,7 @@ class _HomePageState extends State<HomePage> {
       // Claim the VPN engine before clearing the Xray recovery guard. This
       // closes the handoff window in which a late Xray stop callback could
       // otherwise start a second tunnel.
+      _stopInternetReachabilityMonitor();
       openVpnStartAttempted = true;
       _activeVpnEngine = 'openvpn';
       _openVpnRecovering = false;
