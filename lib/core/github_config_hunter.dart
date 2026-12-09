@@ -235,17 +235,17 @@ class InternetConfigHunter {
         final streamed = await _client.send(request)
             .timeout(const Duration(seconds: 10));
         if (streamed.statusCode >= 300 && streamed.statusCode < 400) {
-          await streamed.stream.drain<void>();
+          await streamed.stream.drain<void>().timeout(const Duration(seconds: 10));
           errors.add('صفحه ${uri.host}: تغییرمسیر برای حفظ امنیت دنبال نشد');
           continue;
         }
         if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
-          await streamed.stream.drain<void>();
+          await streamed.stream.drain<void>().timeout(const Duration(seconds: 10));
           errors.add('صفحه ${uri.host}: HTTP ${streamed.statusCode}');
           continue;
         }
         if (streamed.contentLength != null && streamed.contentLength! > 2000000) {
-          await streamed.stream.drain<void>();
+          await streamed.stream.drain<void>().timeout(const Duration(seconds: 10));
           errors.add('صفحه ${uri.host}: حجم پاسخ از سقف ۲ مگابایت بیشتر بود');
           continue;
         }
