@@ -2,7 +2,7 @@ import 'package:html/parser.dart' as html_parser;
 
 /// Protocol capabilities read from VPN Gate's public HTML server table.
 ///
-/// The official CSV API supplies OpenVPN profiles. The HTML table supplements
+/// The official CSV API supplies OpenVPN profiles. The table supplements
 /// that data with SoftEther TCP, L2TP and SSTP availability.
 class VpnGateProtocolMetadata {
   const VpnGateProtocolMetadata({
@@ -32,7 +32,15 @@ class VpnGateProtocolMetadata {
 
   static Map<String, VpnGateProtocolMetadata> parse(String source) {
     final document = html_parser.parse(source);
-    final tables = document.querySelectorAll('#vg_hosts_table_id');
+
+    // VPN Gate's page can contain several tables with the same id (despite
+    // HTML's requirement that IDs be unique). Some HTML parsers optimize an
+    // ID selector and return only the first match, so enumerate tables and
+    // filter by the literal id to reliably inspect every matching table.
+    final tables = document
+        .querySelectorAll('table')
+        .where((table) => table.id == 'vg_hosts_table_id')
+        .toList(growable: false);
     if (tables.isEmpty) return const {};
 
     final result = <String, VpnGateProtocolMetadata>{};
@@ -50,8 +58,8 @@ class VpnGateProtocolMetadata {
     );
     final ipPattern = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
 
-    // The website has used the same table ID more than once. Search all
-    // matching tables and accept only rows with an OpenVPN relay link.
+    // Accept only rows with an OpenVPN relay link, independent of which
+    // repeated table-id instance contains the row.
     for (final table in tables) {
       for (final row in table.querySelectorAll('tr')) {
         final cells = row.querySelectorAll('td');
@@ -81,8 +89,8 @@ class VpnGateProtocolMetadata {
           caseSensitive: false,
         ).hasMatch(softEtherText);
 
-        // UDP is advertised without a port. SoftEther RUDP uses NAT-T;
-        // never infer its port from the separate SoftEther TCP listener.
+        // UDP is advertised without a port. Never infer a SoftEther UDP
+        // port from the separate TCP listener.
         final l2tp =
             cells[5].querySelector('a[href*="howto_l2tp.aspx"]') != null;
         final sstp =
