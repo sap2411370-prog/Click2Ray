@@ -1237,7 +1237,7 @@ class _HomePageState extends State<HomePage> {
       });
 
       final shouldFailover = _connectionQualityMonitor.observe(
-        score: score.score,
+        score: score.score.round(),
         hasKnownGoodAlternative: hasKnownGoodAlternative,
         now: DateTime.now(),
       );
@@ -3014,12 +3014,13 @@ class _HomePageState extends State<HomePage> {
           ? 'مرحله ۳/۴ · راه‌اندازی Xray روی پل Aether…'
           : (_aetherFallbackActive ? 'مرحله ۳/۴ · راه‌اندازی Xray جایگزین…' : 'مرحله ۳/۴ · راه‌اندازی هسته VPN و تونل…'));
 
-      Future<bool> startEngine(String config, String remark) {
-        return coreEngine.start(
+      Future<bool> startEngine(String config, String remark) async {
+        await coreEngine.start(
           remark: remark,
           config: config,
           blockedApps: excludedApps.toList(),
         ).timeout(const Duration(seconds: 15));
+        return true;
       }
 
       var started = false;
