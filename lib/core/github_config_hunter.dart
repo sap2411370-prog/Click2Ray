@@ -130,7 +130,7 @@ class InternetConfigHunter {
   }
 
   Future<({int pages, int configs, int searches, List<String> errors})> _discoverPublicWebPages(
-    Set<String> found, Map<String, String>? configSources, {
+    Set<String> found, Map<String, String> configSources, {
     void Function(String)? onProgress,
   }) async {
     const queries = [
@@ -151,7 +151,7 @@ class InternetConfigHunter {
         final response = await _client.get(searchUri, headers: _headers)
             .timeout(const Duration(seconds: 12));
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          errors.add('جست‌وجوی وب: HTTP ${response.statusCode}');
+          errors.add('جست‌وجوی وب: HTTP \${response.statusCode}');
           continue;
         }
         searchesSucceeded++;
@@ -160,7 +160,9 @@ class InternetConfigHunter {
           r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"\x27]+',
           caseSensitive: false,
         ).allMatches(body)) {
-          final config = match.group(0)!.replaceAll(RegExp(r'[),.;]+
+          final config = match.group(0)!.replaceAll(RegExp(r'[),.;]+$'), '');
+          found.add(config);
+          configSources.putIfAbsent(config, () => 'جست‌وجوی وب');
         }
         for (final match in RegExp(r'<link>([\s\S]*?)</link>', caseSensitive: false).allMatches(body)) {
           final raw = _htmlDecode(match.group(1) ?? '').trim();
@@ -178,12 +180,12 @@ class InternetConfigHunter {
     var pagesScanned = 0;
     for (final uri in pageUris.take(8)) {
       pagesScanned++;
-      onProgress?.call('بررسی صفحه عمومی $pagesScanned از ${pageUris.length}…');
+      onProgress?.call('بررسی صفحه عمومی $pagesScanned از \${pageUris.length}…');
       try {
         final response = await _client.get(uri, headers: _headers)
             .timeout(const Duration(seconds: 10));
         if (response.statusCode < 200 || response.statusCode >= 300) {
-          errors.add('صفحه ${uri.host}: HTTP ${response.statusCode}');
+          errors.add('صفحه \${uri.host}: HTTP \${response.statusCode}');
           continue;
         }
         final body = _htmlDecode(response.body);
@@ -191,11 +193,13 @@ class InternetConfigHunter {
           r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"\x27]+',
           caseSensitive: false,
         ).allMatches(body)) {
-          final config = match.group(0)!.replaceAll(RegExp(r'[),.;]+
+          final config = match.group(0)!.replaceAll(RegExp(r'[),.;]+$'), '');
+          found.add(config);
+          configSources.putIfAbsent(config, () => uri.host);
           if (found.length >= 5000) break;
         }
       } catch (error) {
-        errors.add(_failure('صفحه ${uri.host}', error));
+        errors.add(_failure('صفحه \${uri.host}', error));
       }
       if (found.length >= 5000) break;
     }
