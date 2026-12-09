@@ -4429,6 +4429,177 @@ class _HomePageState extends State<HomePage> {
     ],
   );
 
+
+  Future<void> _loadVpnGateCatalog() async {
+    if (_vpnGateLoading || connectionBusy) return;
+    setState(() {
+      _vpnGateLoading = true;
+      _vpnGateStatus = 'در حال دریافت فهرست رسمی VPN Gate…';
+    });
+    final catalog = VpnGateCatalog();
+    try {
+      final report = await catalog.fetch();
+      if (!mounted) return;
+      setState(() {
+        _vpnGateServers = report.servers;
+        _vpnGateFetchedAt = report.fetchedAt;
+        _vpnGateStatus = '${report.servers.length} سرور دریافت شد · مرتب‌شده بر اساس پینگ';
+      });
+      if (report.servers.isNotEmpty) _showVpnGateServers();
+    } catch (error) {
+      if (mounted) setState(() =>
+          _vpnGateStatus = 'دریافت فهرست ناموفق بود: ${error.runtimeType}');
+    } finally {
+      catalog.close();
+      if (mounted) setState(() => _vpnGateLoading = false);
+    }
+  }
+
+  void _showVpnGateServers() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('سرورهای VPN Gate · OpenVPN'),
+        content: SizedBox(
+          width: 520,
+          height: 480,
+          child: _vpnGateServers.isEmpty
+              ? const Center(child: Text('سروری دریافت نشده است'))
+              : ListView.separated(
+                  itemCount: _vpnGateServers.length > 60 ? 60 : _vpnGateServers.length,
+                  separatorBuilder: (_, __) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final server = _vpnGateServers[index];
+                    return ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.public_rounded, color: Click2RayTheme.cyanBright),
+                      title: Text(server.displayName,
+                        maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      subtitle: Text(
+                        '${server.ip} · پینگ ${server.pingMs > 0 ? '${server.pingMs} ms' : 'نامشخص'} · ${server.speedMbps.toStringAsFixed(1)} Mbps',
+                        style: const TextStyle(fontSize: 10, color: Colors.white60)),
+                      trailing: const Icon(Icons.chevron_left_rounded),
+                      onTap: server.supportsOpenVpn ? () {
+                        Navigator.pop(dialogContext);
+                        unawaited(_connectVpnGateServer(server));
+                      } : null,
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('بستن'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _vpnGateOpenVpnConfig(VpnGateServer server) {
+    // Replace the relay DDNS name with its published numeric IP. VPN Gate
+    // recommends this when DNS-based hostname resolution is filtered.
+    return server.openVpnConfig.replaceAll(
+      'remote ${server.hostName} ',
+      'remote ${server.ip} ',
+    );
+  }
+
+  Future<void> _connectVpnGateServer(VpnGateServer server) async {
+    if (connectionBusy || _vpnGateLoading || !server.supportsOpenVpn) return;
+    setState(() {
+      connectionBusy = true;
+      connectionInfo = 'در حال آماده‌سازی موتور مستقل OpenVPN…';
+    });
+    manualDisconnectRequested = false;
+    try {
+      // Android permits one active VPN tunnel per user profile. Stop Xray or
+      // Aether before handing the VPN slot to the OpenVPN service.
+      if (connected) {
+        if (_activeVpnEngine == 'openvpn') {
+          await _openVpn.disconnect().timeout(const Duration(seconds: 12));
+        } else {
+          await coreEngine.stop().timeout(const Duration(seconds: 12));
+          if (_activeUsesAether) {
+            await AetherBridge.stop().timeout(const Duration(seconds: 8));
+          }
+        }
+        if (mounted) setState(() {
+          connected = false;
+          _tunnelTrafficVerified = false;
+          _qualityMonitorTimer?.cancel();
+          _connectionQualityMonitor.resetSession();
+        });
+      }
+      await _requestNotificationPermissionIfNeeded();
+      _activeVpnEngine = 'openvpn';
+      if (mounted) setState(() =>
+          connectionInfo = 'در حال اتصال به ${server.country} · ${server.ip} با OpenVPN…');
+      final started = await _openVpn.connect(
+        _vpnGateOpenVpnConfig(server),
+        'Click2Ray · ${server.country} · VPN Gate',
+        username: 'vpn',
+        password: 'vpn',
+      ).timeout(const Duration(seconds: 25));
+      if (!started) throw StateError('مجوز VPN یا شروع موتور OpenVPN تأیید نشد');
+      var stage = _openVpn.currentStage;
+      if (!stage.isConnected && !stage.isDisconnected) {
+        stage = await _openVpn.stageStream.firstWhere(
+          (value) => value.isConnected || value.isDisconnected,
+        ).timeout(const Duration(seconds: 45));
+      }
+      if (!stage.isConnected) {
+        final reason = await _openVpn.lastError();
+        throw StateError(reason.toString().isNotEmpty
+            ? reason.toString() : 'سرور اتصال را کامل نکرد');
+      }
+      if (mounted) setState(() {
+        connected = true;
+        connectionBusy = false;
+        connectionInfo = 'OpenVPN متصل شد؛ در حال بررسی عبور واقعی ترافیک…';
+      });
+      await _verifyOpenVpnTraffic();
+    } catch (error) {
+      try { await _openVpn.disconnect().timeout(const Duration(seconds: 6)); } catch (_) {}
+      if (mounted) setState(() {
+        connected = false;
+        _tunnelTrafficVerified = false;
+        connectionInfo = 'اتصال OpenVPN ناموفق بود: ${error.runtimeType}';
+      });
+      _activeVpnEngine = 'xray';
+    } finally {
+      if (mounted) setState(() => connectionBusy = false);
+    }
+  }
+
+  Future<void> _verifyOpenVpnTraffic() async {
+    try {
+      final response = await http.get(
+        Uri.parse('https://api.ipify.org?format=json'),
+        headers: const {'Cache-Control': 'no-cache'},
+      ).timeout(const Duration(seconds: 7));
+      if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
+      final decoded = jsonDecode(response.body);
+      final ip = decoded is Map ? decoded['ip'] : null;
+      if (ip is! String || InternetAddress.tryParse(ip) == null) {
+        throw const FormatException('پاسخ IP معتبر نیست');
+      }
+      if (!mounted || !connected || _activeVpnEngine != 'openvpn') return;
+      setState(() {
+        _tunnelTrafficVerified = true;
+        connectionInfo = 'OpenVPN فعال است · درخواست HTTPS موفق · IP خروجی دریافت شد';
+      });
+    } catch (error) {
+      if (!mounted || !connected || _activeVpnEngine != 'openvpn') return;
+      setState(() {
+        _tunnelTrafficVerified = false;
+        connectionInfo = 'OpenVPN متصل گزارش شده؛ عبور واقعی ترافیک هنوز تأیید نشده است: ${error.runtimeType}';
+      });
+    }
+  }
+
   Widget _buildServersPage() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
     children: [
