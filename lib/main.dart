@@ -3067,28 +3067,58 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    extendBody: true,
     appBar: AppBar(
+      toolbarHeight: 68,
+      backgroundColor: const Color(0xEE07111D),
       title: Row(children: [
-        const Click2RayBrandMark(size: 36),
-        const SizedBox(width: 10),
+        const Click2RayBrandMark(size: 42, glow: true),
+        const SizedBox(width: 12),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-          Text('اتصال امن و مدیریت سرورها', style: TextStyle(fontSize: 10, color: Colors.white54)),
+          Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: .2)),
+          SizedBox(height: 2),
+          Text('SECURE CONNECTION', style: TextStyle(fontSize: 8, color: Color(0xFF75D9E8), letterSpacing: 1.4, fontWeight: FontWeight.w800)),
         ]),
       ]),
       actions: [
-        IconButton(tooltip: 'وارد کردن از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
+        Padding(
+          padding: const EdgeInsetsDirectional.only(end: 8),
+          child: IconButton.filledTonal(
+            tooltip: 'وارد کردن از حافظه کپی',
+            style: IconButton.styleFrom(backgroundColor: const Color(0x2221B6D7), foregroundColor: Click2RayTheme.cyanBright),
+            onPressed: importFromClipboard,
+            icon: const Icon(Icons.content_paste_rounded),
+          ),
+        ),
       ],
     ),
-    drawer: Drawer(backgroundColor: const Color(0xFF0D1B29), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(20, 26, 20, 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Click2RayBrandMark(size: 54),
-        const SizedBox(height: 12),
-        const Text('Click2Ray', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-        const Text('مدیریت اتصال و سرورها', style: TextStyle(color: Colors.white60, fontSize: 12)),
-        const SizedBox(height: 10),
-        Text('Xray $coreVersion', style: const TextStyle(color: Colors.white38, fontSize: 11)),
-      ])),
+    drawer: Drawer(
+      width: 304,
+      backgroundColor: const Color(0xFF091725),
+      child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
+      Container(
+        margin: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF16445A), Color(0xFF0D2639), Color(0xFF0A1928)]),
+          border: Border.all(color: const Color(0x5548D8F0)),
+          boxShadow: const [BoxShadow(color: Color(0x2221B6D7), blurRadius: 18, offset: Offset(0, 7))],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Click2RayBrandMark(size: 60),
+          const SizedBox(height: 14),
+          const Text('Click2Ray', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: .3)),
+          const SizedBox(height: 3),
+          const Text('SMART • PRIVATE • CONNECTED', style: TextStyle(color: Color(0xFF75D9E8), fontSize: 8, letterSpacing: 1.1, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 13),
+          Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), decoration: BoxDecoration(color: Colors.black.withOpacity(.16), borderRadius: BorderRadius.circular(12)), child: Row(children: [
+            const Icon(Icons.memory_rounded, color: Click2RayTheme.cyanBright, size: 15),
+            const SizedBox(width: 7),
+            Text('موتور Xray $coreVersion', style: const TextStyle(color: Colors.white70, fontSize: 10)),
+          ])),
+        ]),
+      ),
       const Divider(height: 1),
       ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: $activeDns · IPv6: ${ipv6Enabled ? 'روشن' : 'خاموش'}'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
@@ -3105,6 +3135,9 @@ class _HomePageState extends State<HomePage> {
       _buildSettingsPage(),
     ]))),
     bottomNavigationBar: NavigationBar(
+      backgroundColor: const Color(0xF2091725),
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
       selectedIndex: selectedTab,
       onDestinationSelected: (index) => setState(() => selectedTab = index),
       destinations: const [
@@ -3256,7 +3289,24 @@ class _HomePageState extends State<HomePage> {
   Widget _buildServersPage() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
     children: [
-      const SizedBox(height: 20),
+      Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(16, 15, 16, 15),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF12364B), Color(0xFF0C1D2B)]),
+          border: Border.all(color: const Color(0x3348D8F0)),
+        ),
+        child: Row(children: [
+          const Click2RayBrandMark(size: 42),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('مرکز مدیریت سرورها', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
+            Text('$totalNodes سرور · $healthyNodeCount سرور سالم', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+          ])),
+          const Icon(Icons.dns_rounded, color: Click2RayTheme.cyanBright, size: 22),
+        ]),
+      ),
       Row(children: [
         Expanded(child: Text(
           serverListMode == 'healthy' ? 'سرورهای سالم' : serverListMode == 'groups' ? 'گروه‌های سرور' : 'سرورها و اشتراک‌ها',
@@ -3390,9 +3440,24 @@ class _HomePageState extends State<HomePage> {
   Widget _buildSettingsPage() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
     children: [
-      const Text('تنظیمات Click2Ray', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900)),
-      const SizedBox(height: 5),
-      const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
+      Container(
+        padding: const EdgeInsets.all(17),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF143D52), Color(0xFF0B1D2C)]),
+          border: Border.all(color: const Color(0x4448D8F0)),
+        ),
+        child: Row(children: [
+          const Click2RayBrandMark(size: 46),
+          const SizedBox(width: 12),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('تنظیمات Click2Ray', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            SizedBox(height: 4),
+            Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 10, color: Colors.white60)),
+          ])),
+          const Icon(Icons.settings_suggest_rounded, color: Click2RayTheme.cyanBright, size: 25),
+        ]),
+      ),
       const SizedBox(height: 16),
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
