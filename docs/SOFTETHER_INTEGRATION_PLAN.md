@@ -2,7 +2,7 @@
 
 ## Status
 
-Research and integration design only. SoftEther is **not yet an available connection engine** in Click2Ray. VPN Gate protocol discovery may report that a relay advertises SoftEther, but the app must not offer a SoftEther connect action until the Android service, native binaries, lifecycle bridge, and traffic verification are integrated and tested.
+The first integration scaffold is committed on the feature branch: reproducible pinned source preparation, Gradle module inclusion, Android revoke cleanup, native Flutter MethodChannel/EventChannel plumbing, a Dart bridge, event-parsing tests, and packaged upstream license texts. SoftEther is **not yet a user-facing connection engine**: VPN Gate UI and the app's single-engine state machine are not wired to this bridge, and no Android Gradle build or physical-device traffic test has been run.
 
 ## Selected upstream implementation
 
@@ -47,29 +47,29 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 - The service starts its foreground notification before parsing the action, then starts the controller coroutine. This must be retained when called with `ContextCompat.startForegroundService`.
 - `ConnectionConfig` defaults to TCP enabled and UDP disabled. Its VPN Gate-oriented model includes a virtual hub, username/password, route/DNS settings, UDP port and optional excluded apps.
 - `ConnectionController.disconnect()` is synchronous and may interrupt native sockets; service cleanup is asynchronous. The Flutter bridge must therefore treat the state callback—not merely completion of `startService` / `stopService`—as the authoritative lifecycle signal.
-- The upstream service has no explicit `onRevoke()` override at this commit. Click2Ray's vendoring patch must add a revoke handler that requests service teardown and publishes a terminal state.
 - The upstream service uses static listener collections. The bridge must add/remove exactly one listener per active EventChannel subscription and must not retain an Activity.
 - The upstream `ConnectionConfig` defaults to full IPv4 and IPv6 routes. Importantly, a blank `localAddressV6` does **not** disable IPv6: the service derives a per-install ULA and still installs the IPv6 default route and DNS. A true IPv4-only first milestone therefore needs a small, explicit upstream patch (for example `enableIpv6=false`) that skips IPv6 address, DNS and route setup and installs an IPv6 sinkhole route. Merely passing an empty address or empty route list is not safe.
-- The upstream service has no `onRevoke()` override in this commit. The vendoring patch must close the TUN, cancel the controller, publish DISCONNECTED and stop the foreground service when Android revokes VPN consent.
+- Click2Ray's generated Android integration patch adds `onRevoke()` cleanup: it requests controller/TUN teardown and stops the foreground service when Android revokes VPN consent.
 - The service's own notifications and resources are packaged inside the library; its manifest merges a second `VpnService` declaration. Click2Ray must not start this service while OpenVPN, Xray or Aether still owns the Android VPN slot.
 
 ## Required Click2Ray integration
 
 ### 1. Reproducible source acquisition
 
-- Pin the upstream module to an immutable commit, not a moving branch.
-- Fetch nested Git submodules recursively and pin their exact commits.
-- Verify the source tree contains the native source, OpenSSL headers, and all required build scripts before continuing.
-- Keep the module source and license notices in the build workspace; do not download executable/native artifacts from an unpinned URL.
+- Implemented in tool/prepare_softether_android.sh.
+- Clone and checkout the exact upstream commit 7310cb8af751b0ce176615b6d9ed61d8c2d0826d.
+- Initialize only the pinned OpenSSL headers submodule required by the current CMake build; the SoftEtherVPN_Stable reference submodule is not compiled by the current CMake source list.
+- Verify native source, headers and both static OpenSSL archives for all four ABIs.
+- Copy the exact module and OpenSSL license texts into LICENSES/ before flutter pub get.
 
 ### 2. Android Gradle integration
 
-- Flutter currently creates the Android project during CI, so integration must run after `flutter create` and before Gradle compilation.
-- Include the SoftEther Android library as a Gradle subproject and add it as an app dependency.
-- Adapt its upstream Gradle file to the generated Flutter Android Gradle Plugin/Kotlin versions; the upstream script references `project.ext.compileSdkVersion`, `minSdkVersion`, and `targetSdkVersion`, which are not guaranteed to exist in the generated project.
-- Confirm the configured NDK and CMake versions match the module's `CMakeLists.txt` (CMake 3.22.1) and ABI filters.
-- Build OpenSSL for each shipped ABI as required by the module's CMake configuration. Do not rely on the module's system-OpenSSL fallback without proving that the Android NDK toolchain supplies compatible libraries.
-- Check final APK size and native ABI coverage.
+- Implemented in tool/patch_softether_android.py and added to the Android workflow after flutter create.
+- The patch includes android/softether as a Gradle subproject and adds it to the app dependencies.
+- The upstream library's SDK references are adapted to compile/target SDK 36 and min SDK 23; the Kotlin Android plugin is explicitly applied.
+- The upstream CMake configuration uses CMake 3.22.1 and the workflow's NDK 27.2.12479018.
+- Prebuilt OpenSSL archives are validated for arm64-v8a, armeabi-v7a, x86 and x86_64; no host OpenSSL fallback is accepted by the preparation script.
+- Still required: actual Gradle compilation, native ABI inspection, and final APK size review.
 
 ### 3. Manifest and Android service
 
@@ -80,14 +80,14 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 
 ### 4. Flutter platform bridge
 
-Implement a dedicated MethodChannel and EventChannel in the generated Android `MainActivity`:
-
-- `softEtherStart`: validate and translate the Dart map to `ConnectionConfig`, then start the module service using `ACTION_CONNECT` and `EXTRA_CONFIG`.
-- `softEtherStop`: send `ACTION_DISCONNECT`.
-- `softEtherStatus`: return the module's current state and assigned IP.
-- Event stream: forward CONNECTING, TLS_HANDSHAKE, PROTOCOL_HANDSHAKE, AUTHENTICATING, SESSION_SETUP, CONNECTED, DISCONNECTING, DISCONNECTED, and ERROR.
-- Remove listeners in the channel handler's lifecycle cleanup and avoid retaining an Activity reference from a static listener.
-- Never send passwords or full configuration strings to logs.
+- Implemented by tool/patch_softether_android.py in the generated Android MainActivity.
+- MethodChannel methods: start, stop and status.
+- EventChannel forwards CONNECTING, TLS_HANDSHAKE, PROTOCOL_HANDSHAKE, AUTHENTICATING, SESSION_SETUP, CONNECTED, DISCONNECTING, DISCONNECTED and ERROR, including the assigned IP.
+- Android VPN consent is requested if the app does not already hold it.
+- Dart wrapper: lib/core/softether_bridge.dart. Event parsing tests: test/softether_bridge_test.dart.
+- The initial native profile uses the validated numeric IPv4 relay address and advertised SoftEther TCP port; UDP/RUDP is intentionally disabled for the first milestone.
+- Event listeners are removed on stream cancellation and Activity destruction. Credentials are not logged.
+- Remaining: wire the bridge into the VPN Gate UI and shared engine state machine, then verify tunnel traffic and shutdown on devices.
 
 ### 5. Single-engine handoff
 
