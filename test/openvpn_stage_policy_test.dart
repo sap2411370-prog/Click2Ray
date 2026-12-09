@@ -17,6 +17,19 @@ void main() {
       }
     });
 
+    test('keeps the tunnel during a connecting sub-stage after reconnect', () {
+      expect(
+        OpenVpnStagePolicy.keepsEstablishedTunnel(
+          wasConnected: true,
+          wasRecovering: true,
+          stageIsConnecting: true,
+          stageIsConnected: false,
+          stage: 'VPNStage.connecting',
+        ),
+        isTrue,
+      );
+    });
+
     test('does not mark an initial connection as established during recovery', () {
       expect(
         OpenVpnStagePolicy.keepsEstablishedTunnel(
