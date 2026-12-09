@@ -5,11 +5,10 @@ import 'package:http/http.dart' as http;
 
 import 'vpngate_html_protocols.dart';
 
-/// A public relay entry from the official VPN Gate CSV API.
+/// A public relay entry from VPN Gate's official CSV API and server table.
 ///
-/// VPN Gate's iPhone API currently exposes OpenVPN profile data. The presence
-/// of an OpenVPN profile is not evidence that the same relay supports
-/// SoftEther, L2TP/IPsec, or MS-SSTP.
+/// The CSV supplies the OpenVPN profile; additional protocol ports and
+/// capability flags are supplemented from the official live HTML server table.
 class VpnGateServer {
   const VpnGateServer({
     required this.hostName,
