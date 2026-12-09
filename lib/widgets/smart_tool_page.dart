@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../theme/click2ray_theme.dart';
 
 /// Shared visual shell for the two independent smart-configuration tools.
 class SmartToolPage extends StatelessWidget {
