@@ -1956,7 +1956,7 @@ class _HomePageState extends State<HomePage> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(item.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                         subtitle: Text(
-                          'DNS: ${item.dns}\\nHTTPS: ${item.tlsHttp}${item.detail.isEmpty ? '' : '\\n${item.detail}'}',
+                          'DNS: ${item.dns}\nHTTPS: ${item.tlsHttp}${item.detail.isEmpty ? '' : '\n${item.detail}'}',
                           style: const TextStyle(fontSize: 10, color: Colors.white70),
                         ),
                         trailing: Text('${item.elapsed.inMilliseconds} ms', style: const TextStyle(fontSize: 10)),
@@ -1999,8 +1999,8 @@ class _HomePageState extends State<HomePage> {
                 final report = [
                   'Click2Ray DNS / HTTPS diagnostic',
                   'Time: ${DateTime.now().toIso8601String()}',
-                  'Network: ${results.map((item) => item.toReportLine()).join('\\n')}',
-                ].join('\\n\\n');
+                  'Network: ${results.map((item) => item.toReportLine()).join('\n')}',
+                ].join('\n\n');
                 Clipboard.setData(ClipboardData(text: report));
                 ScaffoldMessenger.of(this.context).showSnackBar(
                   const SnackBar(content: Text('گزارش آزمون کپی شد')),
