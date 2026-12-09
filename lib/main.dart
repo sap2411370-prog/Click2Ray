@@ -436,13 +436,13 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _probeQuickConnectCandidates(List<String> links) async {
-    final targets = links.take(8).toList();
+    final targets = links.take(5).toList();
     final results = await Future.wait(targets.map((link) async {
       try {
         final parsed = V2ray.parseFromURL(link);
         final delay = await coreEngine.getServerDelay(
           config: parsed.getFullConfiguration(),
-        ).timeout(const Duration(seconds: 5));
+        ).timeout(const Duration(milliseconds: 4000));
         return MapEntry(link, delay > 0 ? delay : -1);
       } catch (_) {
         return MapEntry(link, -1);
@@ -497,7 +497,7 @@ class _HomePageState extends State<HomePage> {
           if (mounted && _quickConnectInProgress) {
             setState(() => connectionInfo = 'پیدا کردن مسیر اولیه: $message');
           }
-        });
+        }).timeout(const Duration(seconds: 7));
         if (!mounted) return const <String>[];
         final group = personalGroups.putIfAbsent('شکار خودکار', () => <String>[]);
         for (final raw in report.configs) {
@@ -554,7 +554,7 @@ class _HomePageState extends State<HomePage> {
       }
 
       final attemptOrder = autoSwitchEnabled
-          ? candidates
+          ? candidates.take(2).toList()
           : candidates.take(1).toList();
       for (var candidateIndex = 0; candidateIndex < attemptOrder.length; candidateIndex++) {
         if (!mounted || manualDisconnectRequested || connected) break;
@@ -577,7 +577,7 @@ class _HomePageState extends State<HomePage> {
             !manualDisconnectRequested) {
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
-        final verificationDeadline = DateTime.now().add(const Duration(seconds: 15));
+        final verificationDeadline = DateTime.now().add(const Duration(seconds: 11));
         while (mounted && connected && !_activeUsesAether &&
             !_tunnelTrafficVerified && DateTime.now().isBefore(verificationDeadline) &&
             !manualDisconnectRequested) {
@@ -2524,7 +2524,7 @@ class _HomePageState extends State<HomePage> {
               'Accept': 'application/json,text/plain,*/*',
               'Cache-Control': 'no-cache',
             },
-          ).timeout(const Duration(seconds: 7));
+          ).timeout(const Duration(seconds: 5));
           if (response.statusCode != 200) {
             throw HttpException('HTTP ${response.statusCode}');
           }
