@@ -1014,7 +1014,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(downloadMbps == null
             ? 'تست سرعت انجام نشد: ${error.runtimeType}'
-            : 'دانلود ${_formatMbps(downloadMbps)} Mbps موفق بود؛ آزمون آپلود ناموفق شد: ${error.runtimeType}'),
+            : 'دانلود ${_formatMbps(downloadMbps!)} Mbps موفق بود؛ آزمون آپلود ناموفق شد: ${error.runtimeType}'),
         duration: const Duration(seconds: 5),
       ));
     } finally {
@@ -3626,7 +3626,7 @@ class _HomePageState extends State<HomePage> {
         icon: speedTestBusy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.network_check_rounded),
-        label: Text(speedTestBusy ? 'در حال اندازه‌گیری دانلود و آپلود…' : 'تست سرعت واقعی دانلود و آپلود'),
+        label: Text(speedTestBusy ? 'در حال اندازه‌گیری دانلود و آپلود…' : 'تست دانلود و آپلود از مسیر تونل'),
       ),
       if (lastDownloadMbps != null || lastUploadMbps != null) Padding(
         padding: const EdgeInsets.only(top: 6),
