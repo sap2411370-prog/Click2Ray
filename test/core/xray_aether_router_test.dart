@@ -3,12 +3,16 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:click2ray/core/xray_aether_router.dart';
 
-String config({Map<String, dynamic>? streamSettings}) => jsonEncode({
+String config({
+  Map<String, dynamic>? streamSettings,
+  bool legacyProxySettings = false,
+}) => jsonEncode({
   'outbounds': [
     {
       'tag': 'proxy',
       'protocol': 'vless',
       'settings': {'vnext': [{'address': 'server.example', 'port': 443}]},
+      if (legacyProxySettings) 'proxySettings': {'tag': 'old-hop'},
       if (streamSettings != null) 'streamSettings': streamSettings,
     },
     {'tag': 'direct', 'protocol': 'freedom'},
@@ -50,8 +54,19 @@ void main() {
     test('rejects legacy proxySettings', () {
       expect(
         () => XrayAetherRouter.attach(
-          config(streamSettings: {'proxySettings': {'tag': 'old-hop'}}),
+          config(legacyProxySettings: true),
         ),
+        throwsA(isA<FormatException>()),
+      );
+    });
+
+    test('rejects a pre-existing dialerProxy', () {
+      expect(
+        () => XrayAetherRouter.attach(config(
+          streamSettings: {
+            'sockopt': {'dialerProxy': 'another-hop'},
+          },
+        )),
         throwsA(isA<FormatException>()),
       );
     });
