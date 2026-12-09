@@ -2105,7 +2105,7 @@ class _HomePageState extends State<HomePage> {
       for (var start = 0; start < candidates.length; start += 12) {
         final batch = candidates.skip(start).take(12).toList();
         if (mounted) setState(() => githubHunterStatus =
-            'آزمون کیفیت کانفیگ‌ها: ${measured.length} از ${candidates.length}');
+            'آزمون تأخیر اولیه: ${measured.length} از ${candidates.length}');
         final results = await Future.wait(batch.map((link) async {
           try {
             final parsed = V2ray.parseFromURL(link);
@@ -2130,11 +2130,11 @@ class _HomePageState extends State<HomePage> {
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
-        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد · ${forged.generatedVariants} پروفایل ساخته‌شده · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
+        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو در آزمون تأخیر از ${candidates.length} مورد · ${forged.generatedVariants} پروفایل ساخته‌شده · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
       });
       if (measured.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('کانفیگ پیدا شد، اما هیچ‌کدام در آزمون تأخیر پاسخ ندادند.')),
+          const SnackBar(content: Text('کانفیگ پیدا شد، اما هیچ‌کدام در آزمون اولیه تأخیر پاسخ ندادند.')),
         );
         return;
       }
@@ -2151,7 +2151,7 @@ class _HomePageState extends State<HomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${measured.length} کانفیگ پاسخ‌گو؛ مرتب‌شده با امتیاز هوشمند پینگ، پایداری، جیتر و تازگی تست',
+                  Text('${measured.length} کانفیگ در آزمون تأخیر پاسخ دادند؛ این نتیجه اتصال واقعی تونل یا عبور ترافیک را تضمین نمی‌کند. پس از اتصال، تست تلگرام و اینستاگرام را اجرا کنید.',
                     style: const TextStyle(fontSize: 11, color: Colors.white60)),
                   const SizedBox(height: 8),
                   Expanded(child: ListView.builder(
