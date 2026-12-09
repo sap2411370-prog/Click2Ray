@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'core/xray_proxy_chain.dart';
@@ -23,6 +25,7 @@ import 'core/media_asset_diagnostics.dart';
 import 'core/network_profiles.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
+import 'core/update_checker.dart';
 import 'theme/click2ray_theme.dart';
 import 'widgets/brand_visuals.dart';
 import 'widgets/smart_tool_page.dart';
@@ -133,6 +136,10 @@ class _HomePageState extends State<HomePage> {
   List<Map<String, dynamic>> _sessionHistory = [];
   String githubHunterStatus = 'آماده جست‌وجو در منابع عمومی اینترنت';
   String configForgeStatus = 'آماده ساخت پروفایل از کانفیگ‌های موجود';
+  bool updateCheckBusy = false;
+  String installedVersion = 'نامشخص';
+  String updateStatus = 'برای بررسی نسخه جدید، دکمه زیر را بزنید.';
+  Click2RayRelease? latestRelease;
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
     'cloudflare_doh' => 'https://cloudflare-dns.com/dns-query',
@@ -3661,6 +3668,53 @@ class _HomePageState extends State<HomePage> {
     ],
   );
 
+
+  Future<void> _checkForUpdates() async {
+    if (updateCheckBusy) return;
+    setState(() {
+      updateCheckBusy = true;
+      updateStatus = 'در حال بررسی آخرین انتشار رسمی…';
+    });
+    try {
+      final package = await PackageInfo.fromPlatform();
+      final release = await const Click2RayUpdateChecker().checkLatest();
+      final comparison = Click2RayUpdateChecker.compareVersions(release.version, package.version);
+      if (!mounted) return;
+      setState(() {
+        installedVersion = package.version;
+        latestRelease = release;
+        updateStatus = comparison > 0
+            ? 'نسخه جدید ${release.version} آماده دریافت است.'
+            : 'برنامه به‌روز است · نسخه نصب‌شده ${package.version}';
+      });
+    } catch (error) {
+      if (mounted) setState(() => updateStatus = 'بررسی نسخه انجام نشد: ${error is StateError ? error.message : error.runtimeType}');
+    } finally {
+      if (mounted) setState(() => updateCheckBusy = false);
+    }
+  }
+
+  Future<void> _openUpdateDownload() async {
+    final release = latestRelease;
+    if (release == null ||
+        Click2RayUpdateChecker.compareVersions(release.version, installedVersion) <= 0) return;
+    try {
+      final opened = await launchUrl(
+        Uri.parse(release.downloadUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('بازکردن لینک دانلود ممکن نشد. اتصال اینترنت را بررسی کنید.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('بازکردن لینک دانلود ناموفق بود: ${error.runtimeType}')),
+      );
+    }
+  }
+
   Widget _buildSettingsPage() => ListView(
     padding: const EdgeInsets.fromLTRB(16, 12, 16, 22),
     children: [
@@ -3682,7 +3736,53 @@ class _HomePageState extends State<HomePage> {
           const Icon(Icons.settings_suggest_rounded, color: Click2RayTheme.cyanBright, size: 25),
         ]),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: 14),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.system_update_alt_rounded, color: Click2RayTheme.cyanBright, size: 22),
+              const SizedBox(width: 9),
+              const Expanded(child: Text('بررسی نسخه جدید', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900))),
+              if (updateCheckBusy) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+            ]),
+            const SizedBox(height: 8),
+            Text(updateStatus, style: const TextStyle(fontSize: 11, color: Colors.white70, height: 1.5)),
+            if (latestRelease != null) ...[
+              const SizedBox(height: 5),
+              Text('نسخه نصب‌شده: $installedVersion · آخرین نسخه: ${latestRelease!.version}',
+                style: const TextStyle(fontSize: 10, color: Colors.white54)),
+              if (latestRelease!.notes.isNotEmpty) ...[
+                const SizedBox(height: 7),
+                Text(latestRelease!.notes, maxLines: 5, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, color: Colors.white60, height: 1.45)),
+              ],
+            ],
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: OutlinedButton.icon(
+                onPressed: updateCheckBusy ? null : _checkForUpdates,
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('بررسی دوباره'),
+              )),
+              if (latestRelease != null &&
+                  Click2RayUpdateChecker.compareVersions(latestRelease!.version, installedVersion) > 0) ...[
+                const SizedBox(width: 8),
+                Expanded(child: FilledButton.icon(
+                  onPressed: _openUpdateDownload,
+                  icon: const Icon(Icons.download_rounded, size: 17),
+                  label: const Text('دانلود نسخه جدید'),
+                )),
+              ],
+            ]),
+            const SizedBox(height: 5),
+            const Text('بررسی فقط با درخواست شما انجام می‌شود؛ فایل APK از انتشار رسمی GitHub باز می‌شود.',
+              style: TextStyle(fontSize: 9, color: Colors.white38)),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 12),
       Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
         crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('پروفایل اپراتور برای رتبه‌بندی سرورها', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
