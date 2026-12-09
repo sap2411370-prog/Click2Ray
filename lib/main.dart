@@ -169,6 +169,7 @@ class _HomePageState extends State<HomePage> {
   StreamSubscription<List<ConnectivityResult>>? _networkSubscription;
   String _networkSignature = '';
   int _networkChangeToken = 0;
+  int _connectivityDebounceToken = 0;
   bool _networkRecoveryInProgress = false;
   DateTime? _sessionStartedAt;
   Map<String, int>? _sessionTrafficStart;
@@ -348,15 +349,45 @@ class _HomePageState extends State<HomePage> {
   String _compatibilityKey(String link) => '$link::${_activeNetworkProfile.storageKey}';
 
   void _onConnectivityChanged(List<ConnectivityResult> results) {
-    final next = _usableNetworkSignature(results);
+    final observed = _usableNetworkSignature(results);
+    final token = ++_connectivityDebounceToken;
+    // Android may briefly report no network while Wi-Fi hands over to mobile
+    // data. Confirm the stable state before restarting any VPN engine.
+    Future<void>.delayed(const Duration(milliseconds: 1400), () async {
+      if (!mounted || token != _connectivityDebounceToken) return;
+      List<ConnectivityResult> current;
+      try {
+        current = await Connectivity().checkConnectivity()
+            .timeout(const Duration(seconds: 4));
+      } catch (_) {
+        return; // Do not restart a tunnel when the network state is unknown.
+      }
+      if (!mounted || token != _connectivityDebounceToken) return;
+      final stable = _usableNetworkSignature(current);
+      if (stable.isEmpty) {
+        if (_activeVpnEngine == 'openvpn' && connected) {
+          setState(() => connectionInfo =
+              'اینترنت موقتاً قطع شده؛ OpenVPN منتظر بازگشت شبکه است…');
+        } else if (connected && mounted) {
+          setState(() => connectionInfo =
+              'اینترنت موقتاً قطع شده؛ پس از بازگشت شبکه اتصال بررسی می‌شود.');
+        }
+        return;
+      }
+      _applyStableConnectivityChange(stable);
+    });
+  }
+
+  void _applyStableConnectivityChange(String next) {
     if (next.isEmpty || next == _networkSignature) return;
     final previous = _networkSignature;
     _networkSignature = next;
     if (_activeVpnEngine == 'openvpn') {
       if (mounted && connected) {
         setState(() => connectionInfo =
-            'شبکه تغییر کرد؛ OpenVPN در حال بازیابی خودکار است…');
+            'شبکه تغییر کرد؛ منتظر بازیابی خودکار OpenVPN هستیم…');
       }
+      // OpenVPN owns its reconnect lifecycle. Never start Xray/Aether here.
       return;
     }
     if (previous.isEmpty || !connected || manualDisconnectRequested ||
