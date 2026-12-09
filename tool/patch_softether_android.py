@@ -55,11 +55,11 @@ if not agp_match:
 if 'id("com.android.library")' not in settings:
     app_plugin = agp_match.group(0)
     library_plugin = f'id("com.android.library") version "{agp_match.group(1)}" apply false'
-    settings = settings.replace(app_plugin, app_plugin + "\\n    " + library_plugin, 1)
+    settings = settings.replace(app_plugin, app_plugin + "\n    " + library_plugin, 1)
 if 'id("org.jetbrains.kotlin.android")' not in settings:
     raise SystemExit("Generated Flutter settings do not declare the Kotlin Android plugin.")
 if 'include(":softether")' not in settings:
-    settings += '\\ninclude(":softether")\\nproject(":softether").projectDir = file("softether")\\n'
+    settings += '\ninclude(":softether")\nproject(":softether").projectDir = file("softether")\n'
 SETTINGS.write_text(settings, encoding="utf-8")
 
 app_gradle = APP_GRADLE.read_text(encoding="utf-8")
