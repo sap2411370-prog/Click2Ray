@@ -74,6 +74,42 @@ if 'implementation(project(":softether"))' not in app_gradle:
         app_gradle = app_gradle.rstrip() + '\n\ndependencies {\n    implementation(project(":softether"))\n}\n'
 APP_GRADLE.write_text(app_gradle, encoding="utf-8")
 
+# AndroidX Core 1.19.x currently requires compileSdk 37, while this
+# pinned SoftEther library is intentionally built with compileSdk 36.
+# Apply the compatibility constraint to EVERY Android subproject, not
+# only :app; otherwise :softether fails checkReleaseAarMetadata.
+root_gradle = ANDROID / "build.gradle.kts"
+root_kotlin = root_gradle.is_file()
+if not root_kotlin:
+    root_gradle = ANDROID / "build.gradle"
+if not root_gradle.is_file():
+    raise SystemExit("Generated Android root Gradle build file is missing.")
+root_text = root_gradle.read_text(encoding="utf-8")
+marker = "CLICK2RAY_ANDROIDX_CORE_PIN"
+if marker not in root_text:
+    if root_kotlin:
+        pin_block = """
+// CLICK2RAY_ANDROIDX_CORE_PIN
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.force(
+            "androidx.core:core:1.17.0",
+            "androidx.core:core-ktx:1.17.0"
+        )
+    }
+}
+"""
+    else:
+        pin_block = """
+// CLICK2RAY_ANDROIDX_CORE_PIN
+subprojects {
+    configurations.configureEach {
+        resolutionStrategy.force 'androidx.core:core:1.17.0', 'androidx.core:core-ktx:1.17.0'
+    }
+}
+"""
+    root_gradle.write_text(root_text.rstrip() + "\\n" + pin_block, encoding="utf-8")
+
 # The upstream service does not override onRevoke() at the pinned commit.
 # Add deterministic TUN/controller teardown when Android revokes VPN consent.
 service = SERVICE.read_text(encoding="utf-8")
