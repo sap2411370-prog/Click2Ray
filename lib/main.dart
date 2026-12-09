@@ -109,7 +109,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, int>? _sessionTrafficStart;
   String? _sessionServerLabel;
   List<Map<String, dynamic>> _sessionHistory = [];
-  String githubHunterStatus = 'آماده جست‌وجو در مخازن عمومی GitHub';
+  String githubHunterStatus = 'آماده جست‌وجو در منابع عمومی اینترنت';
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
     'cloudflare_doh' => 'https://cloudflare-dns.com/dns-query',
@@ -1901,7 +1901,7 @@ class _HomePageState extends State<HomePage> {
         ),
       );
       if (chosen == null || chosen.isEmpty || !mounted) return;
-      const groupName = 'کانفیگ‌های برتر GitHub';
+      const groupName = 'کانفیگ‌های برتر اینترنت';
       setState(() {
         personalGroups.putIfAbsent(groupName, () => []);
         for (final link in chosen) {
@@ -1910,7 +1910,7 @@ class _HomePageState extends State<HomePage> {
           }
         }
         if (selectedConfig == null) selectedConfig = chosen.first;
-        info = '${chosen.length} کانفیگ از شکارچی GitHub به گروه اختصاصی اضافه شد';
+        info = '${chosen.length} کانفیگ از شکارچی اینترنت به گروه اختصاصی اضافه شد';
         githubHunterStatus = info;
       });
       await _savePersonalConfigs();
@@ -1922,7 +1922,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) {
         setState(() => githubHunterStatus = 'جست‌وجو ناموفق بود: $e');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('شکارچی GitHub ناموفق بود: $e')),
+          SnackBar(content: Text('شکارچی چندمنبعی ناموفق بود: $e')),
         );
       }
     } finally {
@@ -2700,7 +2700,7 @@ class _HomePageState extends State<HomePage> {
             icon: githubHunterBusy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.travel_explore_rounded, size: 18),
-            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ از GitHub',
+            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند چندمنبعی اینترنت',
               maxLines: 1, overflow: TextOverflow.ellipsis),
           )),
           OutlinedButton.icon(
