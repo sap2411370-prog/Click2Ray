@@ -46,8 +46,20 @@ if "compileSdk 36" not in gradle or "minSdkVersion 23" not in gradle:
 
 # Include the local Android library without changing Flutter's plugin loader.
 settings = SETTINGS.read_text(encoding="utf-8")
+agp_match = re.search(
+    r'id\(["\']com\.android\.application["\']\)\s+version\s+["\']([^"\']+)["\']\s+apply\s+false',
+    settings,
+)
+if not agp_match:
+    raise SystemExit("Could not read the generated Flutter Android Gradle Plugin version.")
+if 'id("com.android.library")' not in settings:
+    app_plugin = agp_match.group(0)
+    library_plugin = f'id("com.android.library") version "{agp_match.group(1)}" apply false'
+    settings = settings.replace(app_plugin, app_plugin + "\\n    " + library_plugin, 1)
+if 'id("org.jetbrains.kotlin.android")' not in settings:
+    raise SystemExit("Generated Flutter settings do not declare the Kotlin Android plugin.")
 if 'include(":softether")' not in settings:
-    settings += '\ninclude(":softether")\nproject(":softether").projectDir = file("softether")\n'
+    settings += '\\ninclude(":softether")\\nproject(":softether").projectDir = file("softether")\\n'
 SETTINGS.write_text(settings, encoding="utf-8")
 
 app_gradle = APP_GRADLE.read_text(encoding="utf-8")
