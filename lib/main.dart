@@ -380,6 +380,12 @@ class _HomePageState extends State<HomePage> {
     return (successRate - jitterPenalty).clamp(0.0, 100.0).toDouble();
   }
 
+  double _serverRankCost(String link) {
+    final delay = delays[link] ?? 999999;
+    // Unknown history gets a modest penalty, not an automatic disqualification.
+    return delay + (100 - _stabilityScore(link)) * 3;
+  }
+
   String _stabilityLabel(String link) {
     final samples = latencyHistory[link] ?? const <int>[];
     if (samples.length < 3) return 'داده پایداری ناکافی';
@@ -1212,11 +1218,7 @@ class _HomePageState extends State<HomePage> {
   List<String> _healthyServersBySpeed() {
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
     final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
-    healthy.sort((a, b) {
-      final stability = _stabilityScore(b).compareTo(_stabilityScore(a));
-      if (stability != 0) return stability;
-      return delays[a]!.compareTo(delays[b]!);
-    });
+    healthy.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
     return healthy;
   }
 
@@ -1257,7 +1259,7 @@ class _HomePageState extends State<HomePage> {
     if (old != null && old != best) previousConfig = old;
     setState(() {
       selectedConfig = best;
-      connectionInfo = 'بهترین سرور آزمایش‌شده انتخاب شد · ${delays[best]} ms';
+      connectionInfo = 'بهترین ترکیب سرعت و پایداری انتخاب شد · ${delays[best]} ms · ${_stabilityLabel(best)}';
     });
     await _saveAllConfigs();
     await toggleConnection();
@@ -1913,11 +1915,7 @@ class _HomePageState extends State<HomePage> {
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a, b) {
-      final stability = _stabilityScore(b).compareTo(_stabilityScore(a));
-      if (stability != 0) return stability;
-      return (delays[a] ?? 999999).compareTo(delays[b] ?? 999999);
-    });
+    result.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
     return result;
   }
 
