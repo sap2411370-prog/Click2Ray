@@ -27,6 +27,7 @@ import 'core/media_asset_diagnostics.dart';
 import 'core/network_profiles.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
+import 'core/quick_connect_planner.dart';
 import 'core/update_checker.dart';
 import 'core/update_installer.dart';
 import 'theme/click2ray_theme.dart';
@@ -59,6 +60,11 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final ClickAiEngine _clickAiEngine = const ClickAiEngine();
+  final QuickConnectPlanner _quickConnectPlanner = const QuickConnectPlanner();
+  Future<void> _quickConnectDataReady = Future<void>.value();
+  String? _lastSuccessfulConfig;
+  int? _lastSuccessfulAtMs;
+  bool _quickConnectInProgress = false;
   bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
   static const feeds = <Map<String, String>>[
@@ -179,6 +185,8 @@ class _HomePageState extends State<HomePage> {
         connectionInfo = status.state.toString();
       });
       if (!wasConnected && nowConnected) {
+        final successfulConfig = selectedConfig;
+        if (successfulConfig != null) unawaited(_rememberSuccessfulConfig(successfulConfig));
         unawaited(_beginSessionTracking());
         unawaited(_verifyTunnelTraffic());
       } else if (wasConnected && isStopped) {
@@ -191,16 +199,10 @@ class _HomePageState extends State<HomePage> {
     });
     coreEngine = XrayPluginEngine(v2ray);
     _initializeEngine();
-    _loadPersonalConfigs();
-    _loadSavedFeeds();
+    _quickConnectDataReady = _loadQuickConnectData();
     _loadExcludedApps();
-    _loadNetworkSettings();
     _loadSessionHistory();
-    _loadLatencyHistory();
-    _loadServiceCompatibility();
-    _loadServerLifecycle();
     _loadHunterSourceQuality();
-    _loadServerSpeeds();
     _startNetworkMonitoring();
   }
 
@@ -296,7 +298,7 @@ class _HomePageState extends State<HomePage> {
       setState(() => connected = false);
       selectedConfig = keepConfig;
       manualDisconnectRequested = false;
-      await toggleConnection();
+      await _toggleConnectionSingleAttempt();
       final deadline = DateTime.now().add(const Duration(seconds: 18));
       while (mounted && DateTime.now().isBefore(deadline) && !connected) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
@@ -320,7 +322,141 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-    Future<void> _loadPersonalConfigs() async {
+    Future<void> _loadQuickConnectData() async {
+    // Load local history and saved profiles before the first one-tap decision.
+    await Future.wait<void>([
+      _loadPersonalConfigs(),
+      _loadSavedFeeds(),
+      _loadNetworkSettings(),
+      _loadLatencyHistory(),
+      _loadServiceCompatibility(),
+      _loadServerLifecycle(),
+      _loadServerSpeeds(),
+    ]);
+    await _loadLastSuccessfulConfig();
+  }
+
+  Future<void> _loadLastSuccessfulConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    _lastSuccessfulConfig = prefs.getString('click2ray_last_successful_config');
+    _lastSuccessfulAtMs = prefs.getInt('click2ray_last_successful_at');
+  }
+
+  Future<void> _rememberSuccessfulConfig(String config) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _lastSuccessfulConfig = config;
+    _lastSuccessfulAtMs = now;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('click2ray_last_successful_config', config);
+      await prefs.setInt('click2ray_last_successful_at', now);
+    } catch (_) {
+      // The active VPN session must not depend on persistence availability.
+    }
+  }
+
+  List<String> _planQuickConnectCandidates() {
+    final configs = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+      if (_lastSuccessfulConfig != null) _lastSuccessfulConfig!,
+      if (selectedConfig != null) selectedConfig!,
+    };
+    final now = DateTime.now();
+    final candidates = configs.map((link) {
+      final preflight = const ConfigPreflightValidator().validate(link);
+      final testedAtMs = lastTestAtMs[link];
+      final lastConnectedAt = link == _lastSuccessfulConfig && _lastSuccessfulAtMs != null
+          ? DateTime.fromMillisecondsSinceEpoch(_lastSuccessfulAtMs!)
+          : null;
+      return QuickConnectCandidate(
+        id: link,
+        structurallyValid: preflight.valid,
+        score: _serverRankCost(link),
+        pingMs: _medianLatency(link) ?? delays[link],
+        lastTestAt: testedAtMs == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(testedAtMs),
+        lastConnectedAt: lastConnectedAt,
+      );
+    }).toList();
+    // A changed manual selection takes precedence over the remembered tunnel.
+    final preferredLastSuccess =
+        selectedConfig == null || selectedConfig == _lastSuccessfulConfig
+            ? _lastSuccessfulConfig
+            : null;
+    return _quickConnectPlanner.rank(
+      candidates,
+      now: now,
+      lastSuccessfulId: preferredLastSuccess,
+      fallbackId: selectedConfig,
+      limit: 3,
+    );
+  }
+
+  Future<void> _quickConnectAndConnect() async {
+    if (!mounted || connectionBusy || connected || _quickConnectInProgress) return;
+    _quickConnectInProgress = true;
+    try {
+      await _quickConnectDataReady;
+      if (!mounted || connected) return;
+
+      // Proxy chains are user-configured sequences; preserve them exactly.
+      final candidates = proxyChainConfigs.isNotEmpty
+          ? <String>[selectedConfig ?? proxyChainConfigs.first]
+          : _planQuickConnectCandidates();
+      if (candidates.isEmpty) {
+        if (mounted) {
+          setState(() => connectionInfo = 'هنوز سرور معتبری آماده نیست؛ فهرست سرورها را به‌روزرسانی کنید.');
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('سرور آماده‌ای پیدا نشد. ابتدا سرورها را دریافت کنید.'),
+          ));
+        }
+        return;
+      }
+
+      for (var candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+        if (!mounted || manualDisconnectRequested || connected) break;
+        final candidate = candidates[candidateIndex];
+        selectedConfig = candidate;
+        await _saveAllConfigs();
+        if (mounted) {
+          setState(() => connectionInfo = candidateIndex == 0
+              ? 'در حال اتصال به بهترین مسیر آماده…'
+              : 'مسیر قبلی پاسخ نداد؛ در حال امتحان گزینه ${candidateIndex + 1} از ${candidates.length}…');
+        }
+
+        await _toggleConnectionSingleAttempt();
+        final deadline = DateTime.now().add(const Duration(seconds: 9));
+        while (mounted && !connected && DateTime.now().isBefore(deadline) &&
+            !manualDisconnectRequested) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        if (connected) {
+          if (mounted) setState(() => connectionInfo = 'اتصال برقرار شد؛ Click2Ray کیفیت مسیر را زیر نظر دارد.');
+          return;
+        }
+
+        // Clear any partial service state before trying the next cached profile.
+        try { await coreEngine.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
+        if (useAetherEngine) {
+          try { await AetherBridge.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
+        }
+      }
+
+      if (mounted && !connected && !manualDisconnectRequested) {
+        setState(() =>
+            connectionInfo = 'اتصال برقرار نشد؛ مسیرهای آماده پاسخ ندادند. بعداً دوباره تلاش کنید.');
+      }
+    } catch (error) {
+      if (mounted) setState(() =>
+          connectionInfo = 'آماده‌سازی اتصال سریع ناموفق بود: ${error.runtimeType}');
+    } finally {
+      _quickConnectInProgress = false;
+    }
+  }
+
+  Future<void> _loadPersonalConfigs() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('click2ray_personal_groups');
     if (raw == null) return;
@@ -1920,7 +2056,7 @@ class _HomePageState extends State<HomePage> {
       connectionInfo = 'بهترین سرور هوشمند · ${delays[best]} ms · Jitter ${_jitterMs(best).toStringAsFixed(0)} ms · ${_stabilityLabel(best)}';
     });
     await _saveAllConfigs();
-    await toggleConnection();
+    await _toggleConnectionSingleAttempt();
   }
 
   Future<void> restorePreviousServer() async {
@@ -1985,7 +2121,7 @@ class _HomePageState extends State<HomePage> {
           try { await AetherBridge.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
         }
         if (!mounted || manualDisconnectRequested || !autoSwitchEnabled) break;
-        await toggleConnection();
+        await _toggleConnectionSingleAttempt();
         final deadline = DateTime.now().add(const Duration(seconds: 12));
         while (mounted && DateTime.now().isBefore(deadline) &&
             !connected && !manualDisconnectRequested) {
@@ -2112,6 +2248,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> toggleConnection() async {
+    if (connectionBusy || _quickConnectInProgress) return;
+    if (connected) {
+      await _toggleConnectionSingleAttempt();
+      return;
+    }
+    await _quickConnectAndConnect();
+  }
+
+  Future<void> _toggleConnectionSingleAttempt() async {
     if (connectionBusy) return;
     if (connected) {
       _trafficProbeToken++;
@@ -2179,7 +2324,7 @@ class _HomePageState extends State<HomePage> {
         try {
           effectiveConfig = XrayAetherRouter.attach(xrayConfig);
           if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی پل Native Aether…');
-          await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
+          await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 18));
           aetherStarted = true;
         } catch (aetherError) {
           try { await AetherBridge.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
@@ -2198,7 +2343,7 @@ class _HomePageState extends State<HomePage> {
           remark: remark,
           config: config,
           blockedApps: excludedApps.toList(),
-        ).timeout(const Duration(seconds: 25));
+        ).timeout(const Duration(seconds: 15));
       }
 
       var started = false;
