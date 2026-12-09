@@ -687,9 +687,12 @@ class _HomePageState extends State<HomePage> {
     final sample = serviceCompatibility[link];
     double? serviceScore;
     if (sample != null) {
+      final testedAt = sample['testedAt'] ?? 0;
+      final age = DateTime.now().millisecondsSinceEpoch - testedAt;
+      final isFresh = age >= 0 && age <= const Duration(hours: 72).inMilliseconds;
       final igTotal = sample['instagramTotal'] ?? 0;
       final tgTotal = sample['telegramTotal'] ?? 0;
-      if (igTotal > 0 && tgTotal > 0) {
+      if (isFresh && igTotal > 0 && tgTotal > 0) {
         final ig = ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0);
         final tg = ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0);
         serviceScore = (ig * 75 + tg * 25).toDouble();
@@ -1705,7 +1708,10 @@ class _HomePageState extends State<HomePage> {
 
   List<String> _healthyServersBySpeed() {
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
-    final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
+    final healthy = all.where((link) =>
+        (delays[link] ?? -1) > 0 &&
+        (!clickAiEnabled || _clickAiEngine.evaluate(_clickAiObservation(link)).eligible)
+    ).toList();
     healthy.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
     return healthy;
   }
