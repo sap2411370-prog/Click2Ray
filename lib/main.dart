@@ -2418,6 +2418,36 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() { githubHunterStatus = 'آزمون کانفیگ‌ها به درخواست کاربر متوقف شد.'; info = githubHunterStatus; });
         return;
       }
+
+      // Recheck the strongest initial responders twice more; one ping is not a stability result.
+      measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
+      final stabilityCandidates = measured.take(12).toList();
+      for (var round = 2; round <= 3 && stabilityCandidates.isNotEmpty; round++) {
+        if (hunterStopRequested) break;
+        if (mounted) setState(() => githubHunterStatus =
+            'بازآزمایی پایداری دور ${round} از ۳ · ${stabilityCandidates.length} سرور برتر');
+        final results = await Future.wait(stabilityCandidates.map((link) async {
+          try {
+            final parsed = V2ray.parseFromURL(link);
+            final delay = await coreEngine.getServerDelay(
+              config: parsed.getFullConfiguration(),
+            ).timeout(const Duration(seconds: 7));
+            return MapEntry(link, delay > 0 ? delay : -1);
+          } catch (_) {
+            return MapEntry(link, -1);
+          }
+        }));
+        for (final result in results) {
+          delays[result.key] = result.value;
+          _recordLatencySample(result.key, result.value);
+          final source = candidateSources[result.key] ?? '';
+          _recordHunterSourceOutcome(source, result.value > 0);
+        }
+      }
+      if (hunterStopRequested) {
+        if (mounted) setState(() { githubHunterStatus = 'بازآزمایی پایداری به درخواست کاربر متوقف شد.'; info = githubHunterStatus; });
+        return;
+      }
       await _saveLatencyHistory();
       await _saveHunterSourceQuality();
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
@@ -2446,7 +2476,7 @@ class _HomePageState extends State<HomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${measured.length} کانفیگ در آزمون تأخیر پاسخ دادند؛ این نتیجه اتصال واقعی تونل یا عبور ترافیک را تضمین نمی‌کند. پس از اتصال، تست تلگرام و اینستاگرام را اجرا کنید.',
+                  Text('${measured.length} کانفیگ در آزمون اولیه پاسخ دادند؛ ۱۲ مورد برتر در مجموع تا سه دور بازآزمایی شدند. این نتیجه اتصال واقعی تونل یا عبور ترافیک را تضمین نمی‌کند. پس از اتصال، تست تلگرام و اینستاگرام را اجرا کنید.',
                     style: const TextStyle(fontSize: 11, color: Colors.white60)),
                   const SizedBox(height: 8),
                   Expanded(child: ListView.builder(
