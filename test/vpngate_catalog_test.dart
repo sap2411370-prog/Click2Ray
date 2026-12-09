@@ -36,6 +36,46 @@ void main() {
       expect(server.speedMbps, closeTo(16, 0.001));
     });
 
+    test('enriches CSV servers with official multi-protocol table metadata', () async {
+      const config = 'client\\nremote relay.example 1194 udp\\n';
+      final encoded = base64Encode(utf8.encode(config));
+      final csv = [
+        '#vpn_servers',
+        'HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64',
+        'relay-one,8.8.8.8,100,35,2000000,Japan,JP,2,900,20,5000,2weeks,Operator,Message,$encoded',
+      ].join('\\n');
+      const html = '''
+        <table id="vg_hosts_table_id"><tr><td>layout</td></tr></table>
+        <table id="vg_hosts_table_id"><tr><td>layout</td></tr></table>
+        <table id="vg_hosts_table_id">
+          <tr>
+            <td>Japan</td><td>relay.opengw.net 8.8.8.8</td><td>2</td><td>Ping: 35 ms</td>
+            <td>TCP: 1768<br>UDP: Supported</td>
+            <td><a href="howto_l2tp.aspx">L2TP</a></td>
+            <td><a href="do_openvpn.aspx?fqdn=relay.opengw.net&ip=8.8.8.8&tcp=1768&udp=1344">OpenVPN</a></td>
+            <td><a href="howto_sstp.aspx">SSTP</a><br>SSTP Hostname: relay.opengw.net:1768</td>
+            <td>Operator</td><td>100</td>
+          </tr>
+        </table>
+      ''';
+      final catalog = VpnGateCatalog(client: MockClient((request) async {
+        if (request.url.path == '/en/') return http.Response(html, 200);
+        return http.Response(csv, 200);
+      }));
+
+      final report = await catalog.fetch();
+      catalog.close();
+
+      final server = report.servers.single;
+      expect(server.supportsOpenVpn, isTrue);
+      expect(server.supportsSoftEther, isTrue);
+      expect(server.softEtherTcpPort, 1768);
+      expect(server.softEtherUdpPort, 1768);
+      expect(server.supportsSstp, isTrue);
+      expect(server.sstpPort, 1768);
+      expect(server.supportsL2tp, isTrue);
+    });
+
     test('filters non-public relay addresses', () async {
       final body = [
         '#vpn_servers',
