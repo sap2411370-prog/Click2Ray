@@ -3359,7 +3359,7 @@ class _HomePageState extends State<HomePage> {
       SmartToolPage(
         title: 'سازنده هوشمند کانفیگ',
         subtitle: 'CONFIG FORGE · PROFILE GENERATION',
-        description: 'از کانفیگ‌های موجود در اشتراک‌ها و گروه‌های شخصی، پروفایل‌های جایگزین TLS Fingerprint می‌سازد و پس از اعتبارسنجی، امکان انتخاب و ذخیره آن‌ها را می‌دهد.',
+        description: 'از کانفیگ‌های VLESS دارای TLS یا Reality در اشتراک‌ها و گروه‌های شخصی، پروفایل‌های جایگزین TLS Fingerprint می‌سازد و پس از اعتبارسنجی، امکان انتخاب و ذخیره آن‌ها را می‌دهد.',
         icon: Icons.auto_fix_high_rounded,
         accent: const Color(0xFF54E0B0),
         busy: configForgeBusy,
@@ -3368,11 +3368,11 @@ class _HomePageState extends State<HomePage> {
         onRun: loading || testing || githubHunterBusy || !engineReady ? null : runConfigForge,
         capabilities: const [
           'استفاده از کانفیگ‌های واقعی ذخیره‌شده',
-          'ساخت پروفایل‌های TLS با fingerprintهای Chrome، Firefox و Safari',
+          'ساخت پروفایل‌های TLS با fingerprintهای Chrome، Firefox و Safari برای VLESS TLS/Reality',
           'حفظ آدرس سرور، پورت و اطلاعات احراز هویت',
           'اعتبارسنجی، انتخاب دستی و ذخیره در گروه مستقل',
         ],
-        notice: 'سازنده سرور، UUID، کلید Reality یا اطلاعات ورود جعلی تولید نمی‌کند. تغییر fingerprint به‌تنهایی به معنی بهترشدن اتصال نیست.',
+        notice: 'در این نسخه فقط VLESS دارای TLS یا Reality پشتیبانی می‌شود. سازنده سرور، UUID، کلید Reality یا اطلاعات ورود جعلی تولید نمی‌کند؛ تغییر fingerprint نیز تضمین بهبود اتصال نیست.',
       ),
       _buildSettingsPage(),
     ]))),
