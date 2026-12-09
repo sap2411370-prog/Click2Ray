@@ -30,6 +30,33 @@ void main() {
     expect(ranked.first.id, 'stable');
   });
 
+  test('uses measured upload throughput when comparing otherwise equal servers', () {
+    final ranked = engine.rank([
+      ClickAiObservation(
+        id: 'slow-upload',
+        pingMs: 40,
+        stabilityScore: 95,
+        jitterMs: 2,
+        sampleCount: 5,
+        lastTestAt: now,
+        downloadMbps: 30,
+        uploadMbps: 1,
+      ),
+      ClickAiObservation(
+        id: 'fast-upload',
+        pingMs: 40,
+        stabilityScore: 95,
+        jitterMs: 2,
+        sampleCount: 5,
+        lastTestAt: now,
+        downloadMbps: 30,
+        uploadMbps: 40,
+      ),
+    ], now: now);
+
+    expect(ranked.first.id, 'fast-upload');
+  });
+
   test('excludes failed and stale servers from automatic failover', () {
     final candidates = engine.failoverCandidates([
       ClickAiObservation(
