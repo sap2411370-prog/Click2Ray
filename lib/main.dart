@@ -232,10 +232,11 @@ class _HomePageState extends State<HomePage> {
         } else if (recovered && nowConnected) {
           unawaited(_verifyOpenVpnTraffic());
         }
-        if (wasConnected && ended) {
+        if (ended) {
           _activeVpnServerLabel = null;
           _activeVpnEngine = 'xray';
-          unawaited(_finishSessionTracking());
+          _openVpnRecovering = false;
+          if (wasConnected) unawaited(_finishSessionTracking());
         }
       },
     );
@@ -4644,7 +4645,8 @@ class _HomePageState extends State<HomePage> {
       var stage = _openVpn.currentStage;
       if (!stage.isConnected && !stage.isDisconnected) {
         stage = await _openVpn.stageStream.firstWhere(
-          (value) => value.isConnected || value.isDisconnected,
+          (value) => value.isConnected || value.isDisconnected ||
+              OpenVpnStagePolicy.isTerminal(value),
         ).timeout(const Duration(seconds: 45));
       }
       if (!stage.isConnected) {
