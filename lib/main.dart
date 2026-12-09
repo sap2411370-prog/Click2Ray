@@ -3067,7 +3067,6 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    extendBody: true,
     appBar: AppBar(
       toolbarHeight: 68,
       backgroundColor: const Color(0xEE07111D),
