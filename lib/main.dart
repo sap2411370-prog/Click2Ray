@@ -1710,10 +1710,12 @@ class _HomePageState extends State<HomePage> {
         }));
         for (final result in results) {
           delays[result.key] = result.value;
+          _recordLatencySample(result.key, result.value);
           if (result.value > 0) measured.add(result.key);
         }
       }
-      measured.sort((a, b) => delays[a]!.compareTo(delays[b]!));
+      await _saveLatencyHistory();
+      measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
         githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد';
