@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 
 class Click2RayRelease {
@@ -43,7 +44,9 @@ class Click2RayUpdateChecker {
     }
 
     final decoded = jsonDecode(response.body);
-    if (decoded is! Map) throw const FormatException('پاسخ انتشار معتبر نیست.');
+    if (decoded is! Map) {
+      throw const FormatException('پاسخ انتشار معتبر نیست.');
+    }
     final tag = decoded['tag_name']?.toString().trim() ?? '';
     final version = _extractVersion(tag);
     final page = decoded['html_url']?.toString() ?? '';
@@ -63,50 +66,7 @@ class Click2RayUpdateChecker {
       if (name.endsWith('.apk') && parsed != null && parsed.scheme == 'https') {
         apkUrl = url;
         final digest = item['digest']?.toString() ?? '';
-        if (digest.startsWith('sha256:') && RegExp(r'^sha256:[a-fA-F0-9]{64}
-      }
-    }
-    if (apkUrl == null) {
-      throw StateError('نسخه $version منتشر شده، اما فایل APK در انتشار آن پیدا نشد.');
-    }
-
-    return Click2RayRelease(
-      version: version,
-      downloadUrl: apkUrl,
-      releasePageUrl: page,
-      notes: decoded['body']?.toString().trim() ?? '',
-      sha256: apkSha256,
-      sizeBytes: apkSize,
-    );
-  }
-
-  static String _extractVersion(String value) {
-    final match = RegExp(r'(?:^|[^0-9])[vV]?(\d+(?:\.\d+){1,3})(?:$|[^0-9])')
-        .firstMatch(value);
-    return match?.group(1) ?? '';
-  }
-
-  /// Compares numeric release components; returns -1, 0, or 1.
-  static int compareVersions(String left, String right) {
-    List<int> parts(String value) => _extractVersion(value)
-        .split('.')
-        .where((part) => part.isNotEmpty)
-        .map((part) => int.tryParse(part) ?? 0)
-        .toList();
-
-    final a = parts(left);
-    final b = parts(right);
-    if (a.isEmpty || b.isEmpty) return 0;
-    for (var i = 0; i < 3; i++) {
-      final av = i < a.length ? a[i] : 0;
-      final bv = i < b.length ? b[i] : 0;
-      if (av < bv) return -1;
-      if (av > bv) return 1;
-    }
-    return 0;
-  }
-}
-).hasMatch(digest)) {
+        if (RegExp(r'^sha256:[a-fA-F0-9]{64}$').hasMatch(digest)) {
           apkSha256 = digest.substring(7).toLowerCase();
         }
         apkSize = int.tryParse(item['size']?.toString() ?? '');
@@ -122,6 +82,8 @@ class Click2RayUpdateChecker {
       downloadUrl: apkUrl,
       releasePageUrl: page,
       notes: decoded['body']?.toString().trim() ?? '',
+      sha256: apkSha256,
+      sizeBytes: apkSize,
     );
   }
 
