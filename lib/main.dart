@@ -2399,11 +2399,11 @@ class _HomePageState extends State<HomePage> {
                     'General summary: ${NetworkDiagnosticSummary.from(results).title}',
                     NetworkDiagnosticSummary.from(results).detail,
                     'General endpoints:',
-                    results.map((item) => item.toReportLine()).join('\\n'),
+                    results.map((item) => item.toReportLine()).join('\n'),
                   ],
                   if (serviceResults.isNotEmpty) ...[
                     'Service route checks (DNS/HTTPS only; not app UI tests):',
-                    serviceResults.map((item) => item.toReportLine()).join('\\n'),
+                    serviceResults.map((item) => item.toReportLine()).join('\n'),
                   ],
                 ].join('\n\n');
                 Clipboard.setData(ClipboardData(text: report));
