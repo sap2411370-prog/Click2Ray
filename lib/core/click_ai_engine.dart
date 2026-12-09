@@ -44,7 +44,8 @@ class ClickAiDecision {
 
 /// Lightweight on-device adaptive ranking with freshness and confidence
 /// penalties. Lower cost is better. Unknown measurements are treated as
-/// uncertainty, not as proof that a server is good.
+/// uncertainty, not as proof that a server is good. This engine ranks only
+/// cached observations and does not probe through an active VPN tunnel.
 class ClickAiEngine {
   const ClickAiEngine();
 
