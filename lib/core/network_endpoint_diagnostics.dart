@@ -25,14 +25,14 @@ class EndpointProbeResult {
 /// Tests DNS resolution and HTTPS/TLS reachability separately without bypassing
 /// certificate validation or changing the device network configuration.
 class NetworkEndpointDiagnostics {
-  static const endpoints = <({String name, Uri uri})>[
-    (name: 'GitHub API', uri: 'https://api.github.com/rate_limit'),
-    (name: 'GitHub Raw', uri: 'https://raw.githubusercontent.com/'),
-    (name: 'GitHub Web', uri: 'https://github.com/'),
-    (name: 'VlessForu feed', uri: 'https://sub.vlessfo.ru/vlessforu/working_configs.txt'),
-    (name: 'Radikal feed', uri: 'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'),
-    (name: 'Matin feed', uri: 'https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt'),
-  ].map((item) => (name: item.name, uri: Uri.parse(item.uri))).toList(growable: false);
+  static const endpoints = <({String name, String url})>[
+    (name: 'GitHub API', url: 'https://api.github.com/rate_limit'),
+    (name: 'GitHub Raw', url: 'https://raw.githubusercontent.com/'),
+    (name: 'GitHub Web', url: 'https://github.com/'),
+    (name: 'VlessForu feed', url: 'https://sub.vlessfo.ru/vlessforu/working_configs.txt'),
+    (name: 'Radikal feed', url: 'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'),
+    (name: 'Matin feed', url: 'https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt'),
+  ];
 
   static Future<List<EndpointProbeResult>> run({
     void Function(String message)? onProgress,
@@ -45,7 +45,7 @@ class NetworkEndpointDiagnostics {
       var tlsHttp = 'آزمایش‌نشده';
       var detail = '';
       try {
-        final addresses = await InternetAddress.lookup(endpoint.uri.host)
+        final addresses = await InternetAddress.lookup(Uri.parse(endpoint.url).host)
             .timeout(const Duration(seconds: 8));
         if (addresses.isEmpty) {
           dns = 'ناموفق: بدون IP';
@@ -63,7 +63,7 @@ class NetworkEndpointDiagnostics {
 
       final client = HttpClient()..connectionTimeout = const Duration(seconds: 9);
       try {
-        final request = await client.getUrl(endpoint.uri)
+        final request = await client.getUrl(Uri.parse(endpoint.url))
             .timeout(const Duration(seconds: 10));
         request.headers.set(HttpHeaders.userAgentHeader, 'Click2Ray-Network-Diagnostic/1.0');
         request.headers.set(HttpHeaders.acceptHeader, '*/*');
@@ -89,7 +89,7 @@ class NetworkEndpointDiagnostics {
       watch.stop();
       results.add(EndpointProbeResult(
         name: endpoint.name,
-        url: endpoint.uri.host,
+        url: Uri.parse(endpoint.url).host,
         dns: dns,
         tlsHttp: tlsHttp,
         detail: detail,
