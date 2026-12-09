@@ -11,6 +11,7 @@ class ClickAiObservation {
     required this.sampleCount,
     required this.lastTestAt,
     this.downloadMbps,
+    this.uploadMbps,
     this.serviceCompatibilityScore,
     this.sourceQualityPenalty = 0,
   });
@@ -22,6 +23,7 @@ class ClickAiObservation {
   final int sampleCount;
   final DateTime? lastTestAt;
   final double? downloadMbps;
+  final double? uploadMbps;
   final double? serviceCompatibilityScore;
   final double sourceQualityPenalty;
 }
@@ -76,6 +78,11 @@ class ClickAiEngine {
         : (18.0 / math.max(0.1, item.downloadMbps!))
             .clamp(0.0, 45.0)
             .toDouble();
+    final uploadPenalty = item.uploadMbps == null
+        ? 10.0
+        : (12.0 / math.max(0.1, item.uploadMbps!))
+            .clamp(0.0, 30.0)
+            .toDouble();
     final compatibilityPenalty = item.serviceCompatibilityScore == null
         ? 18.0
         : (100 -
@@ -101,6 +108,7 @@ class ClickAiEngine {
             jitterPenalty +
             freshnessPenalty +
             speedPenalty +
+            uploadPenalty +
             compatibilityPenalty +
             math.max(0.0, item.sourceQualityPenalty)
         : double.infinity).toDouble();
