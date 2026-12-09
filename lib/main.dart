@@ -490,13 +490,13 @@ class _HomePageState extends State<HomePage> {
     final igTotal = sample['instagramTotal'] ?? 0;
     final tgTotal = sample['telegramTotal'] ?? 0;
     if (igTotal <= 0 || tgTotal <= 0) return 0;
-    final igFailure = 1 - ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0);
-    final tgFailure = 1 - ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0);
+    final igFailure = (1 - ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0)).toDouble();
+    final tgFailure = (1 - ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0)).toDouble();
     final freshness = age <= const Duration(hours: 6).inMilliseconds
         ? 1.0
         : age <= const Duration(hours: 24).inMilliseconds ? 0.75 : 0.4;
     // Instagram receives higher weight because the reported failure is there.
-    return ((igFailure * 90) + (tgFailure * 25)) * freshness;
+    return (((igFailure * 90) + (tgFailure * 25)) * freshness).toDouble();
   }
 
   Future<void> _loadHunterSourceQuality() async {
@@ -777,7 +777,7 @@ class _HomePageState extends State<HomePage> {
                   color: const Color(0xFF48D8F0)),
                 const SizedBox(height: 8),
                 const Text(
-                  'عدد نهایی یک هزینه رتبه‌بندی داخلی است و هرچه کمتر باشد، سرور بالاتر قرار می‌گیرد. سرور تست‌نشده یا ناموفق عمداً پایین‌تر از سرور پاسخ‌گو قرار می‌گیرد. سرعت دانلود فقط در صورت اندازه‌گیری معتبر وارد امتیاز می‌شود.',
+                  'عدد نهایی یک هزینه رتبه‌بندی داخلی است و هرچه کمتر باشد، سرور بالاتر قرار می‌گیرد. نتیجه سازگاری از آزمون DNS و HTTPS همین برنامه هنگام اتصال ثبت می‌شود و جای تست واقعی رابط کاربری اینستاگرام و تلگرام را نمی‌گیرد. داده قدیمی پس از ۷۲ ساعت از جریمه رتبه‌بندی کنار گذاشته می‌شود.',
                   style: TextStyle(fontSize: 10, color: Colors.white60, height: 1.5),
                 ),
               ],
@@ -2337,7 +2337,7 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 10),
                 if (busy || serviceBusy) const LinearProgressIndicator(minHeight: 3),
                 const Text(
-                  'آزمون اختصاصی تلگرام و اینستاگرام فقط هنگام اتصال با موتور Xray و عبور خود برنامه از تونل قابل استفاده است. در حالت Aether، مسیر خود برنامه خارج از تونل است.',
+                  'آزمون در زمان اتصال Xray اجرا می‌شود و مسیر شبکه همین برنامه را می‌سنجد؛ نتیجه تضمین‌کننده بارگذاری واقعی داخل تلگرام یا اینستاگرام نیست. در حالت Aether این آزمون غیرفعال است.',
                   style: TextStyle(fontSize: 10, color: Colors.white60, height: 1.4),
                 ),
                 const SizedBox(height: 8),
@@ -2418,7 +2418,7 @@ class _HomePageState extends State<HomePage> {
           ),
           actions: [
             TextButton(
-              onPressed: busy || serviceBusy || !connected || useAetherEngine ? null : () async {
+              onPressed: busy || serviceBusy || !connected || useAetherEngine || selectedConfig == null ? null : () async {
                 updateDialog(() {
                   serviceBusy = true;
                   serviceResults = [];
