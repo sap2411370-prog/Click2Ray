@@ -2705,7 +2705,7 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 10),
                 if (busy || serviceBusy) const LinearProgressIndicator(minHeight: 3),
                 const Text(
-                  'آزمون در زمان اتصال Xray اجرا می‌شود و مسیر شبکه همین برنامه را می‌سنجد؛ نتیجه تضمین‌کننده بارگذاری واقعی داخل تلگرام یا اینستاگرام نیست. در حالت Aether این آزمون غیرفعال است.',
+                  'اگر Xray متصل باشد، آزمون مسیر VPN همین برنامه را می‌سنجد؛ در حالت قطع اتصال، مسیر اینترنت عادی بررسی می‌شود. هنگام اتصال Aether، آزمون‌های قابل‌انتساب به تونل غیرفعال‌اند. نتیجه نیز تضمین‌کننده بارگذاری واقعی داخل تلگرام یا اینستاگرام نیست.',
                   style: TextStyle(fontSize: 10, color: Colors.white60, height: 1.4),
                 ),
                 const SizedBox(height: 8),
