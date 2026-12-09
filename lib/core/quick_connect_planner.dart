@@ -61,7 +61,8 @@ class QuickConnectPlanner {
       final age = now.difference(successAt);
       final probeAt = lastSuccess?.lastTestAt;
       final failedAfterSuccess = lastSuccess != null &&
-          lastSuccess.lastProbeSucceeded == false &&
+          (lastSuccess.lastProbeSucceeded == false ||
+              (lastSuccess.pingMs ?? 0) <= 0) &&
           probeAt != null &&
           probeAt.isAfter(successAt);
       if (!failedAfterSuccess && !age.isNegative && age <= preferredSuccessAge) {
