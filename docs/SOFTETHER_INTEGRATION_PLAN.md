@@ -8,11 +8,12 @@ Research and integration design only. SoftEther is **not yet an available connec
 
 - Repository: https://github.com/hoang-rio/SoftEther-Android-Module
 - Upstream branch inspected: `main`
-- Upstream tree commit inspected: `7310cb8af751b0ce176615b6d9ed61d8c2d0826d`
+- Exact upstream commit pinned for integration: `7310cb8af751b0ce176615b6d9ed61d8c2d0826d` (2026-11-06).
 - License declared by upstream: Apache-2.0 for original module code.
-- Reference SoftEther implementation: `SoftEtherVPN_Stable`, declared Apache-2.0 by upstream.
-- OpenSSL is a nested Git submodule and retains its own license; its license must be carried into the app's notices.
-- The module's `.gitmodules` also references `SoftEtherVPN_Stable` as a submodule. Both nested dependencies must be pinned and fetched recursively; copying only the top-level source tree is incomplete.
+- OpenSSL is a nested Git submodule at `src/main/cpp/openssl`; its license must be carried into app notices.
+- `.gitmodules` also references `SoftEtherVPN_Stable`, but the current Android CMake source list builds the module's own `softether-core` sources and does not compile that reference checkout. The build-preparation step should initialize the pinned OpenSSL submodule only; the reference checkout is not a required build input.
+- The upstream repository commits static `libssl.a` and `libcrypto.a` archives for `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`. CMake links these archives while compiling the JNI shared library. Their presence must be checked before invoking Gradle; do not silently fall back to host/system OpenSSL.
+- The module uses CMake 3.22.1, NDK ABI filters for all four ABIs, AndroidX Core KTX, BouncyCastle, and Kotlin coroutines. Its Gradle file currently refers to `project.ext.compileSdkVersion`, `minSdkVersion`, and `targetSdkVersion`, so it must be adapted to Flutter's generated Gradle project and Kotlin plugin setup.
 
 ## What the module contains
 
@@ -36,6 +37,20 @@ The upstream module's RUDP implementation notes report that UDP-only VPN Gate re
 - Treat RUDP support in the Android module as a protocol capability, not proof of interoperability with every VPN Gate relay.
 
 Upstream reference: https://github.com/hoang-rio/SoftEther-Android-Module/blob/main/RUDP_IMPLEMENTATION_PLAN.md
+
+## Latest source audit (2026-12-09)
+
+The upstream module was re-inspected at the exact pinned commit rather than relying on the earlier repository snapshot.
+
+- `SoftEtherVpnService` exposes companion-object `addStateListener` / `removeStateListener`, current state and assigned IP; it accepts `ACTION_CONNECT` with Parcelable `ConnectionConfig` and `ACTION_DISCONNECT`.
+- State callbacks include CONNECTING, TLS_HANDSHAKE, PROTOCOL_HANDSHAKE, AUTHENTICATING, SESSION_SETUP, CONNECTED, DISCONNECTING, DISCONNECTED, and ERROR.
+- The service starts its foreground notification before parsing the action, then starts the controller coroutine. This must be retained when called with `ContextCompat.startForegroundService`.
+- `ConnectionConfig` defaults to TCP enabled and UDP disabled. Its VPN Gate-oriented model includes a virtual hub, username/password, route/DNS settings, UDP port and optional excluded apps.
+- `ConnectionController.disconnect()` is synchronous and may interrupt native sockets; service cleanup is asynchronous. The Flutter bridge must therefore treat the state callback—not merely completion of `startService` / `stopService`—as the authoritative lifecycle signal.
+- The upstream service has no explicit `onRevoke()` override at this commit. Click2Ray's vendoring patch must add a revoke handler that requests service teardown and publishes a terminal state.
+- The upstream service uses static listener collections. The bridge must add/remove exactly one listener per active EventChannel subscription and must not retain an Activity.
+- The upstream `ConnectionConfig` defaults to full IPv4 and IPv6 routes, but IPv6 local-address provisioning is optional. For the first milestone, Click2Ray should explicitly configure a conservative IPv4-only route/DNS profile and block IPv6 leaks until dual-stack behavior is separately verified.
+- The service's own notifications and resources are packaged inside the library; its manifest merges a second `VpnService` declaration. Click2Ray must not start this service while OpenVPN, Xray or Aether still owns the Android VPN slot.
 
 ## Required Click2Ray integration
 
