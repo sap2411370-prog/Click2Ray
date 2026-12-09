@@ -59,7 +59,8 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 - Implemented in tool/prepare_softether_android.sh.
 - Clone and checkout the exact upstream commit 7310cb8af751b0ce176615b6d9ed61d8c2d0826d.
 - Initialize only the pinned OpenSSL headers submodule required by the current CMake build; the SoftEtherVPN_Stable reference submodule is not compiled by the current CMake source list.
-- Verify native source, headers and both static OpenSSL archives for all four ABIs.
+- Run the upstream header-generation mode to materialize OpenSSL public headers from its .in templates before CMake configuration.
+- Verify native source, generated headers and both static OpenSSL archives for all four ABIs.
 - Copy the exact module and OpenSSL license texts into LICENSES/ before flutter pub get.
 
 ### 2. Android Gradle integration
