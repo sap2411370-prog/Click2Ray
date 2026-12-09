@@ -4608,9 +4608,11 @@ class _HomePageState extends State<HomePage> {
           _connectionQualityMonitor.resetSession();
         });
       }
-      manualDisconnectRequested = false;
       await _requestNotificationPermissionIfNeeded();
       await _openVpnReady.timeout(const Duration(seconds: 15));
+      // Claim the VPN engine before clearing the Xray recovery guard. This
+      // closes the handoff window in which a late Xray stop callback could
+      // otherwise start a second tunnel.
       _activeVpnEngine = 'openvpn';
       _openVpnRecovering = false;
       _activeVpnServerLabel = 'VPN Gate · ${server.displayName}';
@@ -4634,6 +4636,7 @@ class _HomePageState extends State<HomePage> {
         throw StateError(reason.toString().isNotEmpty
             ? reason.toString() : 'سرور اتصال را کامل نکرد');
       }
+      manualDisconnectRequested = false;
       if (mounted) setState(() {
         connected = true;
         connectionBusy = false;
