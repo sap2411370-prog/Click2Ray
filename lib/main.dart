@@ -68,6 +68,7 @@ class _HomePageState extends State<HomePage> {
   late final OpenVPN _openVpn;
   late final Future<void> _openVpnReady;
   bool _openVpnTrafficProbeBusy = false;
+  bool _openVpnRecovering = false;
   String _activeVpnEngine = 'xray';
   String? _activeVpnServerLabel;
   bool _vpnGateLoading = false;
@@ -193,18 +194,35 @@ class _HomePageState extends State<HomePage> {
       onVpnStageChanged: (stage, raw) {
         if (!mounted || _activeVpnEngine != 'openvpn') return;
         final wasConnected = connected;
-        final nowConnected = stage.isConnected;
+        final stageName = stage.toString().split('.').last.toLowerCase();
+        final isRecovering = const {'reconnect', 'no_network', 'paused'}.contains(stageName);
+        final nowConnected = stage.isConnected || (wasConnected && isRecovering);
+        final ended = stage.isDisconnected;
+        final recovered = stage.isConnected && _openVpnRecovering;
         setState(() {
           connected = nowConnected;
-          connectionBusy = stage.isConnecting;
-          _tunnelTrafficVerified = false;
-          connectionInfo = 'OpenVPN · $stage';
+          // A live tunnel remains user-disconnectable while OpenVPN retries.
+          connectionBusy = stage.isConnecting && !wasConnected;
+          if (isRecovering) {
+            _openVpnRecovering = true;
+            _tunnelTrafficVerified = false;
+            connectionInfo = 'OpenVPN · بازیابی اتصال پس از تغییر شبکه…';
+          } else {
+            if (stage.isConnected) _openVpnRecovering = false;
+            if (ended) _openVpnRecovering = false;
+            if (!nowConnected) _tunnelTrafficVerified = false;
+            connectionInfo = 'OpenVPN · $stage';
+          }
         });
         if (!wasConnected && nowConnected) {
           unawaited(_beginSessionTracking());
+          if (stage.isConnected) unawaited(_verifyOpenVpnTraffic());
+        } else if (recovered && nowConnected) {
           unawaited(_verifyOpenVpnTraffic());
-        } else if (wasConnected && stage.isDisconnected) {
+        }
+        if (wasConnected && ended) {
           _activeVpnServerLabel = null;
+          _activeVpnEngine = 'xray';
           unawaited(_finishSessionTracking());
         }
       },
@@ -313,6 +331,13 @@ class _HomePageState extends State<HomePage> {
     if (next.isEmpty || next == _networkSignature) return;
     final previous = _networkSignature;
     _networkSignature = next;
+    if (_activeVpnEngine == 'openvpn') {
+      if (mounted && connected) {
+        setState(() => connectionInfo =
+            'شبکه تغییر کرد؛ OpenVPN در حال بازیابی خودکار است…');
+      }
+      return;
+    }
     if (previous.isEmpty || !connected || manualDisconnectRequested ||
         !autoReconnectOnNetworkChange || _networkRecoveryInProgress) return;
     _networkChangePending = true;
@@ -324,6 +349,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _recoverAfterNetworkChange({int retry = 0}) async {
+    if (_activeVpnEngine == 'openvpn') {
+      _networkChangePending = false;
+      if (mounted && connected) {
+        setState(() => connectionInfo =
+            'OpenVPN پس از تغییر شبکه خودش تلاش می‌کند؛ موتور دیگری هم‌زمان اجرا نمی‌شود.');
+      }
+      return;
+    }
     if (!mounted || !autoReconnectOnNetworkChange || manualDisconnectRequested ||
         _networkRecoveryInProgress) {
       _networkChangePending = false;
@@ -2755,6 +2788,7 @@ class _HomePageState extends State<HomePage> {
             _aetherFallbackActive = false;
             _activeVpnEngine = 'xray';
             _activeVpnServerLabel = null;
+            _openVpnRecovering = false;
           }
           connectionBusy = false;
           if (stopped) connectionInfo = 'اتصال قطع شد';
@@ -3917,6 +3951,12 @@ class _HomePageState extends State<HomePage> {
   }.length;
 
   Future<void> testAllConfigs() async {
+    if (_activeVpnEngine == 'openvpn') {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('تست تأخیر سرورهای Xray هنگام فعال بودن OpenVPN اجرا نمی‌شود.'),
+      ));
+      return;
+    }
     if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
     if (testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || connectionBusy || !engineReady) return;
     final all = <String>{
@@ -3975,6 +4015,12 @@ class _HomePageState extends State<HomePage> {
     }
   }
   Future<void> testStabilityAllConfigs() async {
+    if (_activeVpnEngine == 'openvpn') {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('آزمون پایداری Xray هنگام فعال بودن OpenVPN اجرا نمی‌شود.'),
+      ));
+      return;
+    }
     if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
     if (stabilityTestBusy || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || connectionBusy || !engineReady || _uniqueNodeCount == 0) return;
     setState(() => stabilityTestBusy = true);
@@ -4525,10 +4571,14 @@ class _HomePageState extends State<HomePage> {
     try {
       // Android permits one active VPN tunnel per user profile. Stop Xray or
       // Aether before handing the VPN slot to the OpenVPN service.
-      if (connected) {
+      if (connected || _activeVpnEngine == 'openvpn') {
         if (_activeVpnEngine == 'openvpn') {
           await _openVpn.disconnect().timeout(const Duration(seconds: 12));
-        } else {
+          _activeVpnEngine = 'xray';
+          _activeVpnServerLabel = null;
+          _openVpnRecovering = false;
+          await _finishSessionTracking();
+        } else if (connected) {
           final wasAether = _activeUsesAether;
           await coreEngine.stop().timeout(const Duration(seconds: 12));
           if (wasAether) {
@@ -4546,6 +4596,7 @@ class _HomePageState extends State<HomePage> {
       await _requestNotificationPermissionIfNeeded();
       await _openVpnReady.timeout(const Duration(seconds: 15));
       _activeVpnEngine = 'openvpn';
+      _openVpnRecovering = false;
       _activeVpnServerLabel = 'VPN Gate · ${server.displayName}';
       if (mounted) setState(() =>
           connectionInfo = 'در حال اتصال به ${server.country} · ${server.ip} با OpenVPN…');
@@ -4583,6 +4634,7 @@ class _HomePageState extends State<HomePage> {
       });
       _activeVpnEngine = 'xray';
       _activeVpnServerLabel = null;
+      _openVpnRecovering = false;
       manualDisconnectRequested = false;
     } finally {
       if (mounted) setState(() => connectionBusy = false);
