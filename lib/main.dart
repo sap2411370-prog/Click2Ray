@@ -55,6 +55,8 @@ class _HomePageState extends State<HomePage> {
   final Map<String, int> delays = {};
   final Map<String, List<int>> latencyHistory = {};
   final Map<String, int> lastTestAtMs = {};
+  // Local observation timestamps; they do not claim the server's real creation date.
+  final Map<String, Map<String, int>> serverLifecycle = {};
   final Map<String, double> serverDownloadMbps = {};
   final Map<String, String> configSourceByLink = {};
   final Map<String, List<int>> sourceQualityHistory = {};
@@ -152,6 +154,7 @@ class _HomePageState extends State<HomePage> {
     _loadNetworkSettings();
     _loadSessionHistory();
     _loadLatencyHistory();
+    _loadServerLifecycle();
     _loadHunterSourceQuality();
     _loadServerSpeeds();
     _startNetworkMonitoring();
@@ -470,16 +473,86 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _recordLatencySample(String link, int delay) {
+    final now = DateTime.now().millisecondsSinceEpoch;
     final samples = latencyHistory.putIfAbsent(link, () => <int>[]);
     samples.add(delay);
     if (samples.length > 5) samples.removeAt(0);
-    lastTestAtMs[link] = DateTime.now().millisecondsSinceEpoch;
+    lastTestAtMs[link] = now;
+    final lifecycle = serverLifecycle.putIfAbsent(link, () => <String, int>{});
+    lifecycle.putIfAbsent('firstSeenAt', () => now);
+    if (delay > 0) {
+      lifecycle['lastSuccessAt'] = now;
+    } else {
+      lifecycle['lastFailureAt'] = now;
+    }
+  }
+
+  Future<void> _loadServerLifecycle() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_server_lifecycle');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map || !mounted) return;
+      setState(() {
+        for (final entry in decoded.entries) {
+          if (entry.value is! Map) continue;
+          final values = <String, int>{};
+          for (final field in (entry.value as Map).entries) {
+            if (field.value is num) values[field.key.toString()] = (field.value as num).toInt();
+          }
+          if (values.isNotEmpty) serverLifecycle[entry.key.toString()] = values;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveServerLifecycle() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_server_lifecycle', jsonEncode(serverLifecycle));
+  }
+
+  String _serverObservedAgeLabel(String link) {
+    final firstSeen = serverLifecycle[link]?['firstSeenAt'];
+    if (firstSeen == null) return 'هنوز سابقه مشاهده ندارد';
+    final age = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(firstSeen));
+    if (age.isNegative) return 'زمان مشاهده نامعتبر';
+    if (age.inMinutes < 1) return 'کمتر از یک دقیقه';
+    if (age.inHours < 1) return '${age.inMinutes} دقیقه';
+    if (age.inDays < 1) return '${age.inHours} ساعت';
+    return '${age.inDays} روز';
+  }
+
+  double _serverHealthScore(String link) {
+    final samples = latencyHistory[link] ?? const <int>[];
+    if (samples.isEmpty) return 0;
+    final successes = samples.where((value) => value > 0).length;
+    final successRate = successes / samples.length;
+    final lastSuccess = serverLifecycle[link]?['lastSuccessAt'];
+    final freshness = lastSuccess == null
+        ? 0.0
+        : (1 - (DateTime.now().millisecondsSinceEpoch - lastSuccess) /
+            const Duration(hours: 24).inMilliseconds).clamp(0.0, 1.0);
+    // Health reflects recent local observations, not the server's claimed uptime.
+    return (successRate * 75 + freshness * 25).clamp(0.0, 100.0).toDouble();
+  }
+
+  String _serverHealthLabel(String link) {
+    final samples = latencyHistory[link] ?? const <int>[];
+    if (samples.isEmpty) return 'سلامت نامشخص';
+    if (samples.length < 3) return 'داده سلامت ناکافی';
+    final score = _serverHealthScore(link);
+    if (score >= 85) return 'سالم';
+    if (score >= 65) return 'قابل‌قبول';
+    if (score >= 40) return 'ناپایدار';
+    return 'ناسالم';
   }
 
   Future<void> _saveLatencyHistory() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_latency_history', jsonEncode(latencyHistory));
     await prefs.setString('click2ray_last_test_at', jsonEncode(lastTestAtMs));
+    await _saveServerLifecycle();
   }
 
   double _jitterMs(String link) {
@@ -603,6 +676,9 @@ class _HomePageState extends State<HomePage> {
                     ? 'داده کافی نیست' : '${jitter.toStringAsFixed(1)} ms'),
                 metric('موفقیت نمونه‌ها', samples.isEmpty
                     ? 'بدون نمونه' : '${successful} از ${samples.length} · ${successRate.toStringAsFixed(0)}٪'),
+                metric('سن مشاهده در برنامه', _serverObservedAgeLabel(link)),
+                metric('وضعیت سلامت سرور', _serverHealthLabel(link)),
+                metric('امتیاز سلامت بر پایه تست‌های محلی', '${_serverHealthScore(link).toStringAsFixed(0)} از ۱۰۰'),
                 metric('آخرین آزمایش', _lastTestAgeLabel(link)),
                 metric('سرعت دانلود ثبت‌شده', measuredSpeed == null
                     ? 'اندازه‌گیری نشده' : '${_formatMbps(measuredSpeed)} Mbps'),
@@ -3137,7 +3213,7 @@ class _HomePageState extends State<HomePage> {
                                       ),
                                 title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                                 subtitle: Text(
-                                  '${delays[visible[i]] == null ? 'در انتظار تست' : delays[visible[i]]! > 0 ? '${delays[visible[i]]} ms' : 'بدون پاسخ'} · ${_stabilityLabel(visible[i])}',
+                                  '${delays[visible[i]] == null ? 'در انتظار تست' : delays[visible[i]]! > 0 ? '${delays[visible[i]]} ms' : 'بدون پاسخ'} · ${_stabilityLabel(visible[i])} · ${_serverHealthLabel(visible[i])}',
                                   style: const TextStyle(fontSize: 9, color: Colors.white54),
                                 ),
                                 trailing: Row(
