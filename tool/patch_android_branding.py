@@ -43,6 +43,9 @@ mark = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
 
 manifest = root / "AndroidManifest.xml"
 source = manifest.read_text(encoding="utf-8")
+notification_permission = '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>'
+if "android.permission.POST_NOTIFICATIONS" not in source:
+    source = source.replace("<application", notification_permission + "\\n    <application", 1)
 source = re.sub(r'android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher"', source)
 service = """        <service
             android:name=".Click2RayQuickSettingsTile"
