@@ -77,7 +77,9 @@ gradle_file = next((path for path in gradle_candidates if path.exists()), None)
 if gradle_file is None:
     raise SystemExit("Could not locate android/app Gradle build file.")
 gradle_source = gradle_file.read_text(encoding="utf-8")
-if "useLegacyPackaging" not in gradle_source:
+if re.search(r"useLegacyPackaging\\s*=\\s*false", gradle_source):
+    gradle_source = re.sub(r"useLegacyPackaging\\s*=\\s*false", "useLegacyPackaging = true", gradle_source, count=1)
+elif "useLegacyPackaging" not in gradle_source:
     gradle_source, count = re.subn(
         r"(android\s*\{)",
         lambda match: match.group(1) + """
