@@ -341,6 +341,10 @@ class _HomePageState extends State<HomePage> {
       _loadServerLifecycle(),
       _loadServerSpeeds(),
     ]);
+    try {
+      _networkSignature = _usableNetworkSignature(
+          await Connectivity().checkConnectivity());
+    } catch (_) {}
     await _loadLastSuccessfulConfig();
   }
 
@@ -2649,6 +2653,7 @@ class _HomePageState extends State<HomePage> {
       if (newCandidates.isEmpty) return;
 
       group.addAll(newCandidates);
+      await _savePersonalConfigs();
       if (mounted) setState(() => githubHunterStatus =
           'شکار پس‌زمینه: ${newCandidates.length} کانفیگ تازه پیدا شد؛ در حال بررسی اولیه…');
 
