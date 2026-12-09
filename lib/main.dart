@@ -4601,6 +4601,7 @@ class _HomePageState extends State<HomePage> {
       connectionInfo = 'در حال آماده‌سازی موتور مستقل OpenVPN…';
     });
     manualDisconnectRequested = true;
+    var openVpnStartAttempted = false;
     try {
       // Android permits one active VPN tunnel per user profile. Stop Xray or
       // Aether before handing the VPN slot to the OpenVPN service.
@@ -4630,6 +4631,7 @@ class _HomePageState extends State<HomePage> {
       // Claim the VPN engine before clearing the Xray recovery guard. This
       // closes the handoff window in which a late Xray stop callback could
       // otherwise start a second tunnel.
+      openVpnStartAttempted = true;
       _activeVpnEngine = 'openvpn';
       _openVpnRecovering = false;
       _activeVpnServerLabel = 'VPN Gate · ${server.displayName}';
@@ -4662,6 +4664,15 @@ class _HomePageState extends State<HomePage> {
       unawaited(_beginSessionTracking());
       await _verifyOpenVpnTraffic();
     } catch (error) {
+      // If the previous engine could not be stopped, OpenVPN was never started.
+      // Preserve the previous engine's state instead of claiming the VPN slot.
+      if (!openVpnStartAttempted) {
+        if (mounted) setState(() {
+          connectionInfo = 'آماده‌سازی OpenVPN ناموفق بود؛ موتور قبلی بدون تغییر باقی ماند: ${error.runtimeType}';
+        });
+        manualDisconnectRequested = false;
+        return;
+      }
       // Do not hand the Android VPN slot back to Xray unless OpenVPN confirms
       // that its service has stopped. A timed-out disconnect is an uncertain
       // ownership state, so keep OpenVPN as the active engine and let the user
