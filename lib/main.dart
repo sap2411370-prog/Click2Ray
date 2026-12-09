@@ -406,11 +406,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   double _serverRankCost(String link) {
-    final delay = delays[link] ?? 999999;
-    // Unknown history gets a modest penalty, not an automatic disqualification.
+    final delay = delays[link] ?? -1;
+    // A failed or untested server must never outrank a server with a real ping.
+    if (delay <= 0) return 1000000000;
     final reliabilityPenalty = (100 - _stabilityScore(link)) * 3;
     final measuredSpeed = serverDownloadMbps[link];
-    // Prefer measured fast links, while keeping unmeasured servers eligible.
     final speedPenalty = measuredSpeed == null
         ? 30.0
         : (20.0 / measuredSpeed).clamp(0.0, 60.0).toDouble();
@@ -1022,22 +1022,40 @@ class _HomePageState extends State<HomePage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای ساخت زنجیره، دست‌کم دو سرور وارد کنید')));
       return false;
     }
-    var draft = List<String>.from(proxyChainConfigs);
+    final testedHealthy = available.where((link) => (delays[link] ?? -1) > 0).toList()
+      ..sort((a, b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
+    if (testedHealthy.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('برای انتخاب زنجیره، ابتدا «تست سریع همه» را اجرا کنید تا حداقل دو سرور سالم مشخص شوند.'),
+        duration: Duration(seconds: 4),
+      ));
+      return false;
+    }
+    final failedOrUntested = available.where((link) => (delays[link] ?? -1) <= 0).toList();
+    final ordered = <String>[...testedHealthy, ...failedOrUntested];
+    var draft = proxyChainConfigs.where((link) => testedHealthy.contains(link)).toList();
     final saved = await showDialog<bool>(context: context, builder: (ctx) =>
       StatefulBuilder(builder: (ctx, refresh) => AlertDialog(
         title: const Text('پروکسی زنجیره‌ای'),
-        content: SizedBox(width: 460, height: 420, child: Column(children: [
-          const Text('ترتیب انتخاب مهم است: سرور اول ورودی ترافیک و آخرین سرور خروجی نهایی است. حداکثر ۴ مرحله.', style: TextStyle(fontSize: 12, color: Colors.white70)),
+        content: SizedBox(width: 460, height: 460, child: Column(children: [
+          const Text('فقط سرورهای تست‌شده و پاسخ‌گو قابل انتخاب‌اند. ترتیب انتخاب مهم است: اولی ورودی و آخری خروجی نهایی است؛ حداکثر ۴ مرحله.', style: TextStyle(fontSize: 12, color: Colors.white70)),
           const SizedBox(height: 8),
-          Expanded(child: ListView.builder(itemCount: available.length, itemBuilder: (context, index) {
-            final link = available[index];
+          Expanded(child: ListView.builder(itemCount: ordered.length, itemBuilder: (context, index) {
+            final link = ordered[index];
+            final ping = delays[link] ?? -1;
+            final healthy = ping > 0;
             final selected = draft.contains(link);
             return CheckboxListTile(
               dense: true, value: selected,
               title: Text(label(link, index), maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(Uri.tryParse(link)?.host ?? 'Server', maxLines: 1),
-              onChanged: (value) => refresh(() {
-                if (value == true && draft.length < 4) {
+              subtitle: Text(
+                healthy ? '${Uri.tryParse(link)?.host ?? 'Server'} · ${ping} ms · سالم'
+                    : '${Uri.tryParse(link)?.host ?? 'Server'} · ${ping < 0 ? 'بدون پاسخ / تست‌نشده' : 'ناموفق'}',
+                maxLines: 1, style: TextStyle(fontSize: 10,
+                  color: healthy ? const Color(0xFF70DDB8) : Colors.orangeAccent),
+              ),
+              onChanged: !healthy ? null : (value) => refresh(() {
+                if (value == true && draft.length < 4 && !draft.contains(link)) {
                   draft.add(link);
                 } else if (value == false) {
                   draft.remove(link);
@@ -1045,7 +1063,7 @@ class _HomePageState extends State<HomePage> {
               }),
             );
           })),
-          if (draft.isNotEmpty) Align(alignment: Alignment.centerRight, child: Text('ترتیب: ' + draft.map((link) => label(link, available.indexOf(link))).join(' ← '), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF67D8EE)))),
+          if (draft.isNotEmpty) Align(alignment: Alignment.centerRight, child: Text('ترتیب: ' + draft.map((link) => label(link, ordered.indexOf(link))).join(' ← '), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Color(0xFF67D8EE)))),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
@@ -1453,8 +1471,19 @@ class _HomePageState extends State<HomePage> {
         connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
       });
     } catch (e) {
-      if (useAetherEngine) { try { await AetherBridge.stop(); } catch (_) {} }
-      if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $e'; });
+      var detail = e.toString();
+      if (useAetherEngine) {
+        try {
+          final running = await AetherBridge.isRunning().timeout(const Duration(seconds: 3));
+          final log = await AetherBridge.lastLog().timeout(const Duration(seconds: 3));
+          detail += '\\nAether running: $running';
+          if (log.trim().isNotEmpty) detail += '\\nAether log: $log';
+        } catch (diagnosticError) {
+          detail += '\\nAether diagnostics unavailable: $diagnosticError';
+        }
+        try { await AetherBridge.stop(); } catch (_) {}
+      }
+      if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $detail'; });
     } finally {
       if (mounted) setState(() => connectionBusy = false);
     }
@@ -1973,8 +2002,19 @@ class _HomePageState extends State<HomePage> {
 
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
-    final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
+    final result = list.where((e) => !hiddenNodes.contains(e) &&
+        (q.isEmpty || label(e, 0).toLowerCase().contains(q) ||
+         e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
+    result.sort((a, b) {
+      final aPing = delays[a] ?? -1;
+      final bPing = delays[b] ?? -1;
+      final aHealthy = aPing > 0;
+      final bHealthy = bPing > 0;
+      if (aHealthy != bHealthy) return aHealthy ? -1 : 1;
+      if (aHealthy && bHealthy) return aPing.compareTo(bPing);
+      // Untested/failed entries remain visible, but are consistently placed last.
+      return a.compareTo(b);
+    });
     return result;
   }
 
