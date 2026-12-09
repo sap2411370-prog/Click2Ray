@@ -90,6 +90,26 @@ if "override fun onRevoke()" not in service:
 """ + marker,
         1,
     )
+# The upstream service installs an IPv6 default route even when
+# localAddressV6 is blank (it derives a ULA). The pinned engine's packet
+# forwarding and IPv6 transport have not been verified inside Click2Ray.
+# Fail closed for this first integration milestone: do not advertise IPv6 DNS
+# or an IPv6 tunnel address, and route all IPv6 traffic into the TUN sinkhole
+# so it cannot silently escape over the physical network.
+ipv6_start = "        // IPv6 tunnel: unique per-install ULA address, full default route, public DNS"
+ipv6_end = "        // Exclude apps from VPN tunnel (they will use normal network instead)"
+if "CLICK2RAY_IPV6_SINKHOLE" not in service:
+    start = service.find(ipv6_start)
+    end = service.find(ipv6_end, start + 1) if start >= 0 else -1
+    if start < 0 or end < 0:
+        raise SystemExit("Could not locate upstream IPv6 builder block for fail-closed patch.")
+    service = service[:start] + """        // CLICK2RAY_IPV6_SINKHOLE
+        // SoftEther IPv6 forwarding is not yet verified in Click2Ray.
+        // Route IPv6 into the VPN TUN and do not assign an IPv6 DNS server;
+        // packets are dropped by the current IPv4-only forwarding engine.
+        builder.addRoute("::", 0)
+
+""" + service[end:]
 SERVICE.write_text(service, encoding="utf-8")
 
 # Flutter creates this activity from --org com.click2ray --project-name click2ray.
