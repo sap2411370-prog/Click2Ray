@@ -433,6 +433,15 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _runDownloadSpeedTest() async {
     if (!connected || speedTestBusy) return;
+    // Aether mode excludes the app UID from Android's VPN to prevent a
+    // native SOCKS routing loop. An HTTP speed probe from this process would
+    // therefore use the underlying network, not the selected VPN server.
+    if (useAetherEngine) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('در حالت Aether، تست سرعت داخل برنامه از تونل عبور نمی‌کند؛ نتیجه قابل انتساب به سرور نیست.'),
+      ));
+      return;
+    }
     final testedServer = selectedConfig;
     if (testedServer == null) return;
     setState(() {
