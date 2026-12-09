@@ -46,7 +46,7 @@ void main() {
     final result = planner.rank([
       candidate('measured', score: 5, tested: now, ping: 45),
       candidate('selected', ping: null, tested: null),
-      candidate('old-success', ping: 60, tested: now,
+      candidate('old-success', ping: 60, tested: now.subtract(const Duration(days: 4)),
           connected: now.subtract(const Duration(days: 2))),
     ], now: now, fallbackId: 'selected');
 
