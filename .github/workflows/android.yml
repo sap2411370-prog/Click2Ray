@@ -44,6 +44,8 @@ jobs:
         run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
       - name: Add native Android Kill Switch status bridge
         run: python3 tool/patch_android_killswitch.py
+      - name: Install Click2Ray Android brand assets and Quick Settings tile
+        run: python3 tool/patch_android_branding.py
       - name: Add Internet permission for release builds
         run: |
           python3 - <<'PY'
