@@ -403,6 +403,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _quickConnectAndConnect() async {
     if (!mounted || connectionBusy || connected || _quickConnectInProgress) return;
     _quickConnectInProgress = true;
+    manualDisconnectRequested = false;
     if (mounted) setState(() => connectionInfo = 'در حال انتخاب سریع بهترین مسیر…');
     try {
       await _quickConnectDataReady;
@@ -2486,7 +2487,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _runBackgroundHunterDiscovery() async {
     if (!mounted || !connected || _activeUsesAether || connectionBusy ||
-        githubHunterBusy || _backgroundHunterRunning || testing || loading) {
+        _quickConnectInProgress || autoSwitchInProgress || githubHunterBusy ||
+        _backgroundHunterRunning || testing || loading) {
       return;
     }
     _backgroundHunterRunning = true;
