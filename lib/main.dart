@@ -3198,12 +3198,51 @@ class _HomePageState extends State<HomePage> {
             if (selectedConfig != null && (delays[selectedConfig!] ?? -1) > 0) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
           ])),
           const SizedBox(height: 13),
-          SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
-            onPressed: engineReady && !connectionBusy ? toggleConnection : null,
-            icon: connectionBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(connected ? Icons.stop_circle_rounded : Icons.power_settings_new_rounded),
-            label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال به VPN', style: const TextStyle(fontWeight: FontWeight.w800)),
-            style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB63D50) : const Color(0xFF087FAE), disabledBackgroundColor: Colors.white12, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
-          )),
+          const SizedBox(height: 4),
+          Center(child: Column(children: [
+            Container(
+              width: 94,
+              height: 94,
+              padding: const EdgeInsets.all(5),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: connected
+                    ? [const Color(0xFF54E0B0), const Color(0xFF147B75)]
+                    : [const Color(0xFF48D8F0), const Color(0xFF087FAE)],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: (connected ? const Color(0xFF54E0B0) : const Color(0xFF21B6D7)).withOpacity(.25),
+                    blurRadius: 28,
+                    spreadRadius: 2,
+                  ),
+                ],
+              ),
+              child: Container(
+                decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A1B2A)),
+                child: IconButton(
+                  tooltip: connected ? 'قطع اتصال VPN' : 'اتصال به VPN',
+                  onPressed: engineReady && !connectionBusy ? toggleConnection : null,
+                  icon: connectionBusy
+                    ? const SizedBox(width: 29, height: 29, child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF62DDF0)))
+                    : Icon(connected ? Icons.power_settings_new_rounded : Icons.power_settings_new_rounded, size: 39,
+                        color: connected ? const Color(0xFF54E0B0) : const Color(0xFF62DDF0)),
+                  style: IconButton.styleFrom(
+                    disabledForegroundColor: Colors.white24,
+                    shape: const CircleBorder(),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              connectionBusy ? 'در حال برقراری اتصال…' : connected ? 'برای قطع اتصال لمس کنید' : 'برای اتصال لمس کنید',
+              style: const TextStyle(fontSize: 11, color: Colors.white60, fontWeight: FontWeight.w700),
+            ),
+          ])),
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
