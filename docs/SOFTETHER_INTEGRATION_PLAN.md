@@ -89,6 +89,7 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 - Dart wrapper: lib/core/softether_bridge.dart. Event parsing tests: test/softether_bridge_test.dart.
 - `connectAndWait()` subscribes before service start, waits for a terminal native state, and requests teardown on handshake timeout. The method is a bridge primitive only; the VPN Gate UI and single-engine coordinator still do not call it.
 - The initial native profile uses the validated numeric IPv4 relay address and advertised SoftEther TCP port; UDP/RUDP is intentionally disabled for the first milestone.
+- `lib/core/vpngate_softether_policy.dart` now allows only a public IPv4 relay with an explicit SoftEther TCP port in range; a generic UDP flag is never converted into an RUDP port. Unit tests cover valid TCP, UDP-only rejection, private/special IPv4 ranges and invalid ports.
 - The build-time patch forces IPv6 traffic into a sinkhole route while SoftEther is IPv4-only, preventing fallback to the physical network if the TUN route is accepted by Android. Physical-device leak testing remains mandatory.
 - Event listeners are removed on stream cancellation and Activity destruction. Credentials are not logged.
 - Remaining: wire the bridge into the VPN Gate UI and shared engine state machine, then verify tunnel traffic and shutdown on devices.
