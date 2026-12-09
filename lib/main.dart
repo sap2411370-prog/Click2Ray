@@ -1916,7 +1916,7 @@ class _HomePageState extends State<HomePage> {
       await _savePersonalConfigs();
       await _saveAllConfigs();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${chosen.length} کانفیگ به گروه «کانفیگ‌های برتر GitHub» اضافه شد.')),
+        SnackBar(content: Text('${chosen.length} کانفیگ به گروه «کانفیگ‌های برتر اینترنت» اضافه شد.')),
       );
     } catch (e) {
       if (mounted) {
