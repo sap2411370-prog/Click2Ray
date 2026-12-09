@@ -68,6 +68,32 @@ if "Click2RayQuickSettingsTile" not in source:
     source = source.replace("</application>", service + "    </application>", 1)
 manifest.write_text(source, encoding="utf-8")
 
+# Aether is an executable packaged under jniLibs, so force legacy extraction.
+gradle_candidates = [
+    Path("android/app/build.gradle.kts"),
+    Path("android/app/build.gradle"),
+]
+gradle_file = next((path for path in gradle_candidates if path.exists()), None)
+if gradle_file is None:
+    raise SystemExit("Could not locate android/app Gradle build file.")
+gradle_source = gradle_file.read_text(encoding="utf-8")
+if "useLegacyPackaging" not in gradle_source:
+    gradle_source, count = re.subn(
+        r"(android\\s*\\{)",
+        lambda match: match.group(1) + """
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+""",
+        gradle_source,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Could not configure native library extraction for Aether.")
+    gradle_file.write_text(gradle_source, encoding="utf-8")
+
 matches = list(Path("android/app/src/main/kotlin").rglob("MainActivity.kt"))
 if len(matches) != 1:
     raise SystemExit(f"Expected one MainActivity.kt, found {len(matches)}")
