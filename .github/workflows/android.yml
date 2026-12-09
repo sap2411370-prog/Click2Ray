@@ -84,24 +84,12 @@ jobs:
           unresolved = []
           for gradle in candidates:
               text = gradle.read_text(encoding="utf-8")
-              updated = re.sub(
-                  r"(compileSdkVersion\\s+)(34)\\b",
-                  r"\\g<1>36",
-                  text,
-              )
-              updated = re.sub(
-                  r"(compileSdk\\s*=\\s*)(34)\\b",
-                  r"\\g<1>36",
-                  updated,
-              )
+              updated = re.sub(r"(compileSdkVersion\s+)(34)\b", r"\g<1>36", text)
+              updated = re.sub(r"(compileSdk\s*=\s*)(34)\b", r"\g<1>36", updated)
               if updated != text:
                   gradle.write_text(updated, encoding="utf-8")
                   changed.append(str(gradle))
-              remaining = re.search(
-                  r"(?:compileSdkVersion\\s+|compileSdk\\s*=\\s*)34\\b",
-                  updated,
-              )
-              if remaining:
+              if re.search(r"(?:compileSdkVersion\s+|compileSdk\s*=\s*)34\b", updated):
                   unresolved.append(str(gradle))
           connectivity = [p for p in changed if "connectivity_plus-" in p]
           if unresolved:
@@ -109,7 +97,7 @@ jobs:
           if not connectivity:
               raise SystemExit("connectivity_plus compile SDK 34 was not patched; refusing unverified build")
           print("Updated plugin compile SDK to 36:")
-          print("\\n".join(changed))
+          print("\n".join(changed))
           print(f"Patched connectivity_plus: {len(connectivity)}")
           PY
       - name: Build pinned Aether Android binaries
