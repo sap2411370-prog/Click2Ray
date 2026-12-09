@@ -228,10 +228,25 @@ class InternetConfigHunter {
           errors.add('صفحه ${uri.host}: مقصد به نشانی عمومی resolve نشد');
           continue;
         }
-        final response = await _client.get(uri, headers: _headers)
+        final request = http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers.addAll(_headers);
+        final streamed = await _client.send(request)
             .timeout(const Duration(seconds: 10));
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          errors.add('صفحه ${uri.host}: HTTP ${response.statusCode}');
+        if (streamed.statusCode >= 300 && streamed.statusCode < 400) {
+          await streamed.stream.drain<void>();
+          errors.add('صفحه ${uri.host}: تغییرمسیر برای حفظ امنیت دنبال نشد');
+          continue;
+        }
+        if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+          await streamed.stream.drain<void>();
+          errors.add('صفحه ${uri.host}: HTTP ${streamed.statusCode}');
+          continue;
+        }
+        final response = await http.Response.fromStream(streamed)
+            .timeout(const Duration(seconds: 10));
+        if (response.bodyBytes.length > 2000000) {
+          errors.add('صفحه ${uri.host}: حجم پاسخ از سقف ۲ مگابایت بیشتر بود');
           continue;
         }
         final body = _htmlDecode(response.body);
