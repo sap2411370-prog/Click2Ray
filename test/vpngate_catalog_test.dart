@@ -71,7 +71,7 @@ void main() {
       expect(server.supportsOpenVpn, isTrue);
       expect(server.supportsSoftEther, isTrue);
       expect(server.softEtherTcpPort, 1768);
-      expect(server.softEtherUdpPort, 1768);
+      expect(server.softEtherUdpAdvertised, isTrue);
       expect(server.supportsSstp, isTrue);
       expect(server.sstpPort, 1768);
       expect(server.supportsL2tp, isTrue);
