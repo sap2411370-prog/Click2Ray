@@ -4621,6 +4621,34 @@ class _HomePageState extends State<HomePage> {
           const Icon(Icons.dns_rounded, color: Click2RayTheme.cyanBright, size: 22),
         ]),
       ),
+      Card(
+        color: const Color(0xFF102536),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Row(children: [
+              const Icon(Icons.public_rounded, color: Click2RayTheme.cyanBright),
+              const SizedBox(width: 8),
+              const Expanded(child: Text('سرورهای عمومی VPN Gate', style: TextStyle(fontWeight: FontWeight.w900))),
+              TextButton.icon(
+                onPressed: _vpnGateLoading || connectionBusy ? null : _loadVpnGateCatalog,
+                icon: _vpnGateLoading ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.download_rounded, size: 17),
+                label: Text(_vpnGateLoading ? 'دریافت…' : 'دریافت سرورها'),
+              ),
+            ]),
+            Text(_vpnGateStatus, style: const TextStyle(fontSize: 10, color: Colors.white60)),
+            const SizedBox(height: 4),
+            const Text('اتصال VPN Gate در این مرحله از طریق OpenVPN فعال است. موتورهای SoftEther، SSTP و L2TP/IPsec جداگانه اضافه می‌شوند.',
+              style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
+            if (_vpnGateServers.isNotEmpty)
+              Align(alignment: Alignment.centerLeft, child: TextButton(
+                onPressed: _showVpnGateServers,
+                child: Text('نمایش ' + _vpnGateServers.length.toString() + ' سرور دریافت‌شده'),
+              )),
+          ]),
+        ),
+      ),
+      const SizedBox(height: 8),
       Row(children: [
         Expanded(child: Text(
           serverListMode == 'healthy' ? 'سرورهای سالم' : serverListMode == 'groups' ? 'گروه‌های سرور' : 'سرورها و اشتراک‌ها',
