@@ -4741,7 +4741,7 @@ class _HomePageState extends State<HomePage> {
             ]),
             Text(_vpnGateStatus, style: const TextStyle(fontSize: 10, color: Colors.white60)),
             const SizedBox(height: 4),
-            const Text('اتصال VPN Gate در این مرحله از طریق OpenVPN فعال است. موتورهای SoftEther، SSTP و L2TP/IPsec جداگانه اضافه می‌شوند.',
+            const Text('اطلاعات پشتیبانی SoftEther، SSTP و L2TP/IPsec نیز از جدول رسمی سرورها خوانده می‌شود؛ اتصال فعلاً فقط با OpenVPN فعال است و موتورهای دیگر در حال توسعه‌اند.',
               style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
             if (_vpnGateServers.isNotEmpty)
               Align(alignment: Alignment.centerLeft, child: TextButton(
