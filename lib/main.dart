@@ -2483,7 +2483,7 @@ class _HomePageState extends State<HomePage> {
                     itemCount: measured.length,
                     itemBuilder: (ctx, index) {
                       final link = measured[index];
-                      final delay = delays[link] ?? -1;
+                      final delay = _medianLatency(link) ?? delays[link] ?? -1;
                       return CheckboxListTile(
                         dense: true,
                         value: selected.contains(link),
