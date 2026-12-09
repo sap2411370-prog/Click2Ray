@@ -13,6 +13,7 @@ class ClickAiObservation {
     this.downloadMbps,
     this.uploadMbps,
     this.serviceCompatibilityScore,
+    this.instagramCompatibilityScore,
     this.sourceQualityPenalty = 0,
   });
 
@@ -25,6 +26,7 @@ class ClickAiObservation {
   final double? downloadMbps;
   final double? uploadMbps;
   final double? serviceCompatibilityScore;
+  final double? instagramCompatibilityScore;
   final double sourceQualityPenalty;
 }
 
@@ -88,6 +90,9 @@ class ClickAiEngine {
         : (100 -
                 item.serviceCompatibilityScore!.clamp(0.0, 100.0)) *
             0.7;
+    final instagramPenalty = item.instagramCompatibilityScore == null
+        ? 8.0
+        : (100 - item.instagramCompatibilityScore!.clamp(0.0, 100.0)) * 0.45;
     final confidence = ((item.sampleCount.clamp(0, 5) / 5.0) * 55.0 +
             (testedAt == null
                 ? 0.0
@@ -98,7 +103,8 @@ class ClickAiEngine {
                         : ageHours <= 72
                             ? 12.0
                             : 0.0) +
-            (item.serviceCompatibilityScore == null ? 0.0 : 10.0))
+            (item.serviceCompatibilityScore == null ? 0.0 : 10.0) +
+            (item.instagramCompatibilityScore == null ? 0.0 : 10.0))
         .clamp(0.0, 100.0)
         .toDouble();
     final eligible = hasPing && ageHours <= 72 && !age.isNegative;
@@ -110,6 +116,7 @@ class ClickAiEngine {
             speedPenalty +
             uploadPenalty +
             compatibilityPenalty +
+            instagramPenalty +
             math.max(0.0, item.sourceQualityPenalty)
         : double.infinity).toDouble();
 
@@ -117,6 +124,9 @@ class ClickAiEngine {
         ? 'پینگ موفق ثبت نشده'
         : ageHours > 72
             ? 'آزمایش قدیمی است؛ برای تصمیم مطمئن دوباره تست شود'
+            : item.instagramCompatibilityScore != null &&
+                    item.instagramCompatibilityScore! < 45
+                ? 'دسترسی آزمایشی اینستاگرام ضعیف است؛ مسیر جایگزین اولویت دارد'
             : confidence < 35
                 ? 'داده کم است؛ رتبه موقت و با اطمینان پایین'
                 : item.serviceCompatibilityScore != null &&
