@@ -1845,7 +1845,7 @@ class _HomePageState extends State<HomePage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${measured.length} کانفیگ پاسخ‌گو؛ مرتب‌شده بر اساس تأخیر تست‌شده',
+                  Text('${measured.length} کانفیگ پاسخ‌گو؛ مرتب‌شده با امتیاز هوشمند پینگ، پایداری، جیتر و تازگی تست',
                     style: const TextStyle(fontSize: 11, color: Colors.white60)),
                   const SizedBox(height: 8),
                   Expanded(child: ListView.builder(
