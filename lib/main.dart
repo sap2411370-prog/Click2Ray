@@ -195,11 +195,15 @@ class _HomePageState extends State<HomePage> {
       onVpnStageChanged: (stage, raw) {
         if (!mounted || _activeVpnEngine != 'openvpn') return;
         final wasConnected = connected;
-        final isRecovering = OpenVpnStagePolicy.isRecovering(stage);
+        final wasRecovering = _openVpnRecovering;
+        final isRecovering = OpenVpnStagePolicy.isRecovering(stage) ||
+            (wasRecovering && stage.isConnecting);
         final nowConnected = OpenVpnStagePolicy.keepsEstablishedTunnel(
           wasConnected: wasConnected,
           stageIsConnected: stage.isConnected,
           stage: stage,
+          wasRecovering: wasRecovering,
+          stageIsConnecting: stage.isConnecting,
         );
         final ended = stage.isDisconnected;
         final recovered = stage.isConnected && _openVpnRecovering;
