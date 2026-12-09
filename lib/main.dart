@@ -24,6 +24,7 @@ import 'core/config_validation.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
 import 'core/media_asset_diagnostics.dart';
+import 'core/instagram_diagnostics.dart';
 import 'core/network_profiles.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
@@ -67,6 +68,7 @@ class _HomePageState extends State<HomePage> {
   String? _lastSuccessfulNetworkProfileKey;
   bool _quickConnectInProgress = false;
   bool _backgroundHunterRunning = false;
+  bool _instagramQuickProbeBusy = false;
   bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
   static const feeds = <Map<String, String>>[
@@ -861,6 +863,53 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _runAutomaticInstagramProbe(String link) async {
+    if (!mounted || !connected || !_tunnelTrafficVerified || _activeUsesAether ||
+        _instagramQuickProbeBusy || selectedConfig != link) return;
+    final networkKey = _activeNetworkProfile.storageKey;
+    final compatibilityKey = _compatibilityKey(link);
+    final existing = serviceCompatibility[compatibilityKey];
+    final previousAt = existing?['instagramAutoTestedAt'] as int? ?? 0;
+    final age = DateTime.now().millisecondsSinceEpoch - previousAt;
+    if (existing != null &&
+        (existing['networkProfile'] ?? '') == networkKey &&
+        age >= 0 && age < const Duration(hours: 6).inMilliseconds) return;
+
+    _instagramQuickProbeBusy = true;
+    try {
+      final results = await InstagramDiagnostics.run();
+      if (!mounted || !connected || !_tunnelTrafficVerified ||
+          _activeUsesAether || selectedConfig != link ||
+          _activeNetworkProfile.storageKey != networkKey) return;
+      final score = InstagramCompatibilityScore.from(results);
+      final sample = Map<String, dynamic>.from(
+        serviceCompatibility[compatibilityKey] ?? <String, dynamic>{},
+      );
+      sample
+        ..['instagramAutoScore'] = score.score
+        ..['instagramAutoPassed'] = score.passed
+        ..['instagramAutoTotal'] = score.total
+        ..['instagramAutoMedianMs'] = score.medianLatencyMs ?? -1
+        ..['instagramAutoTestedAt'] = DateTime.now().millisecondsSinceEpoch
+        ..['networkProfile'] = networkKey;
+      serviceCompatibility[compatibilityKey] = sample;
+      if (mounted) setState(() {});
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'click2ray_service_compatibility',
+          jsonEncode(serviceCompatibility),
+        );
+      } catch (_) {
+        // Keep the live ranking update even if persistence is unavailable.
+      }
+    } catch (_) {
+      // A diagnostic failure must never interrupt the active VPN session.
+    } finally {
+      _instagramQuickProbeBusy = false;
+    }
+  }
+
   String _serviceCompatibilityLabel(String link) {
     final sample = serviceCompatibility[_compatibilityKey(link)];
     if (sample == null) return 'سازگاری سرویس تست نشده';
@@ -872,6 +921,12 @@ class _HomePageState extends State<HomePage> {
     if (age > const Duration(hours: 72).inMilliseconds) return 'نتیجه سازگاری قدیمی';
     final igTotal = sample['instagramTotal'] ?? 0;
     final tgTotal = sample['telegramTotal'] ?? 0;
+    final autoScore = sample['instagramAutoScore'] as num?;
+    final autoAt = sample['instagramAutoTestedAt'] as int? ?? 0;
+    final autoAge = DateTime.now().millisecondsSinceEpoch - autoAt;
+    if (autoScore != null && autoAge >= 0 && autoAge <= const Duration(hours: 72).inMilliseconds) {
+      return 'سازگاری آزمایشی اینستاگرام: ${autoScore.round()} از ۱۰۰';
+    }
     if (igTotal == 0 || tgTotal == 0) return 'داده سازگاری ناقص';
     final ig = (sample['instagramPassed'] ?? 0) / igTotal;
     final tg = (sample['telegramPassed'] ?? 0) / tgTotal;
@@ -892,12 +947,19 @@ class _HomePageState extends State<HomePage> {
     // The small uncertainty penalty is equal for all untested profiles.
     if (sample == null) return 25.0;
     if ((sample['networkProfile'] ?? '') != _activeNetworkProfile.storageKey) return 25.0;
+    final autoScore = sample['instagramAutoScore'] as num?;
+    final autoAt = sample['instagramAutoTestedAt'] as int? ?? 0;
+    final autoAge = DateTime.now().millisecondsSinceEpoch - autoAt;
+    final autoPenalty = autoScore != null && autoAge >= 0 &&
+            autoAge <= const Duration(hours: 72).inMilliseconds
+        ? (100 - autoScore.clamp(0, 100)) * 0.45
+        : 0.0;
     final testedAt = sample['testedAt'] ?? 0;
     final age = DateTime.now().millisecondsSinceEpoch - testedAt;
-    if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 20.0;
+    if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 20.0 + autoPenalty;
     final igTotal = sample['instagramTotal'] ?? 0;
     final tgTotal = sample['telegramTotal'] ?? 0;
-    if (igTotal <= 0 || tgTotal <= 0) return 25.0;
+    if (igTotal <= 0 || tgTotal <= 0) return 25.0 + autoPenalty;
     final igFailure = (1 - ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0)).toDouble();
     final tgFailure = (1 - ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0)).toDouble();
     final igMediaTotal = sample['instagramMediaTotal'] as int? ?? 0;
@@ -910,8 +972,9 @@ class _HomePageState extends State<HomePage> {
         ? 1.0
         : age <= const Duration(hours: 24).inMilliseconds ? 0.75 : 0.4;
     // Real image retrieval is weighted more heavily than a generic HTTPS response.
-    return (((igFailure * 55) + (tgFailure * 15) +
-        (igMediaFailure * 110) + (tgMediaFailure * 35)) * freshness).toDouble();
+    return ((((igFailure * 55) + (tgFailure * 15) +
+        (igMediaFailure * 110) + (tgMediaFailure * 35)) * freshness) +
+        autoPenalty).toDouble();
   }
 
   Future<void> _loadHunterSourceQuality() async {
@@ -1103,6 +1166,15 @@ class _HomePageState extends State<HomePage> {
           (((ig * 75 + tg * 25) * 0.5) + (mediaScore * 0.5)).toDouble();
       }
     }
+    double? instagramScore;
+    final autoScore = sample?['instagramAutoScore'] as num?;
+    final autoAt = sample?['instagramAutoTestedAt'] as int? ?? 0;
+    final autoAge = DateTime.now().millisecondsSinceEpoch - autoAt;
+    if (autoScore != null &&
+        (sample?['networkProfile'] ?? '') == _activeNetworkProfile.storageKey &&
+        autoAge >= 0 && autoAge <= const Duration(hours: 72).inMilliseconds) {
+      instagramScore = autoScore.toDouble();
+    }
     final testedAt = lastTestAtMs[link];
     return ClickAiObservation(
       id: link,
@@ -1116,6 +1188,7 @@ class _HomePageState extends State<HomePage> {
       downloadMbps: _freshServerSpeed(serverDownloadMbps, link),
       uploadMbps: _freshServerSpeed(serverUploadMbps, link),
       serviceCompatibilityScore: serviceScore,
+      instagramCompatibilityScore: instagramScore,
       sourceQualityPenalty: _sourceQualityPenalty(link),
     );
   }
@@ -2441,6 +2514,7 @@ class _HomePageState extends State<HomePage> {
       final successfulConfig = selectedConfig;
       if (successfulConfig != null) {
         unawaited(_rememberSuccessfulConfig(successfulConfig));
+        unawaited(_runAutomaticInstagramProbe(successfulConfig));
       }
     } catch (error) {
       if (token != _trafficProbeToken || !mounted || !connected) return;
