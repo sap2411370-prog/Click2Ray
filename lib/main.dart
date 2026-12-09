@@ -17,6 +17,7 @@ import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
+import 'core/click_ai_engine.dart';
 import 'theme/click2ray_theme.dart';
 
 void main() async {
@@ -44,6 +45,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  final ClickAiEngine _clickAiEngine = const ClickAiEngine();
+  bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
   static const feeds = <Map<String, String>>[
     {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
@@ -680,20 +683,50 @@ class _HomePageState extends State<HomePage> {
         .clamp(0.0, 100.0).toDouble();
   }
 
+  ClickAiObservation _clickAiObservation(String link) {
+    final sample = serviceCompatibility[link];
+    double? serviceScore;
+    if (sample != null) {
+      final igTotal = sample['instagramTotal'] ?? 0;
+      final tgTotal = sample['telegramTotal'] ?? 0;
+      if (igTotal > 0 && tgTotal > 0) {
+        final ig = ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0);
+        final tg = ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0);
+        serviceScore = (ig * 75 + tg * 25).toDouble();
+      }
+    }
+    final testedAt = lastTestAtMs[link];
+    return ClickAiObservation(
+      id: link,
+      pingMs: delays[link] ?? -1,
+      stabilityScore: _stabilityScore(link),
+      jitterMs: _jitterMs(link),
+      sampleCount: (latencyHistory[link] ?? const <int>[]).length,
+      lastTestAt: testedAt == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(testedAt),
+      downloadMbps: serverDownloadMbps[link],
+      serviceCompatibilityScore: serviceScore,
+      sourceQualityPenalty: _sourceQualityPenalty(link),
+    );
+  }
+
   double _serverRankCost(String link) {
-    final delay = delays[link] ?? -1;
-    // A failed or untested server must never outrank a server with a real ping.
-    if (delay <= 0) return 1000000000;
-    final reliabilityPenalty = (100 - _stabilityScore(link)) * 2.5;
-    final jitterPenalty = _jitterMs(link) * 0.35;
-    final freshnessPenalty = _lastTestAgePenalty(link);
-    final measuredSpeed = serverDownloadMbps[link];
-    final speedPenalty = measuredSpeed == null
-        ? 20.0
-        : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
-    return delay + reliabilityPenalty + jitterPenalty +
-        freshnessPenalty + speedPenalty + _sourceQualityPenalty(link) +
-        _serviceCompatibilityPenalty(link);
+    if (!clickAiEnabled) {
+      final delay = delays[link] ?? -1;
+      if (delay <= 0) return 1000000000;
+      final reliabilityPenalty = (100 - _stabilityScore(link)) * 2.5;
+      final jitterPenalty = _jitterMs(link) * 0.35;
+      final freshnessPenalty = _lastTestAgePenalty(link);
+      final measuredSpeed = serverDownloadMbps[link];
+      final speedPenalty = measuredSpeed == null
+          ? 20.0
+          : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
+      return delay + reliabilityPenalty + jitterPenalty +
+          freshnessPenalty + speedPenalty + _sourceQualityPenalty(link) +
+          _serviceCompatibilityPenalty(link);
+    }
+    return _clickAiEngine.evaluate(_clickAiObservation(link)).cost;
   }
 
   String _stabilityLabel(String link) {
@@ -782,6 +815,10 @@ class _HomePageState extends State<HomePage> {
                 metric('جریمه قدیمی بودن تست', '${freshnessPenalty.toStringAsFixed(1)}'),
                 metric('جریمه سرعت دانلود', '${speedPenalty.toStringAsFixed(1)}'),
                 metric('جریمه سازگاری برنامه‌ها', '${servicePenalty.toStringAsFixed(1)}'),
+                if (clickAiEnabled) ...[
+                  metric('اطمینان تصمیم هوش مصنوعی', '${_clickAiEngine.evaluate(_clickAiObservation(link)).confidence.toStringAsFixed(0)}٪'),
+                  metric('تحلیل هوش مصنوعی', _clickAiEngine.evaluate(_clickAiObservation(link)).reason),
+                ],
                 metric('امتیاز نهایی رتبه‌بندی',
                   rankCost >= 1000000000 ? 'فعلاً رتبه ندارد' : rankCost.toStringAsFixed(1),
                   color: const Color(0xFF48D8F0)),
@@ -1185,6 +1222,7 @@ class _HomePageState extends State<HomePage> {
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       useAetherEngine = prefs.getBool('click2ray_use_aether') ?? false;
       autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;
+      clickAiEnabled = prefs.getBool('click2ray_ai_enabled') ?? true;
       autoReconnectOnNetworkChange = prefs.getBool('click2ray_auto_reconnect_network') ?? true;
       dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
       customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
@@ -1201,6 +1239,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setBool('click2ray_use_aether', useAetherEngine);
     await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);
+    await prefs.setBool('click2ray_ai_enabled', clickAiEnabled);
     await prefs.setBool('click2ray_auto_reconnect_network', autoReconnectOnNetworkChange);
     await prefs.setString('click2ray_dns_mode', dnsMode);
     await prefs.setString('click2ray_custom_dns', customDns);
@@ -1738,10 +1777,20 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final failed = selectedConfig;
-    final ranked = _healthyServersBySpeed()
-        .where((link) => link != failed)
-        .take(3)
-        .toList();
+    final allCandidates = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+    };
+    final ranked = clickAiEnabled
+        ? _clickAiEngine.failoverCandidates(
+            allCandidates.map(_clickAiObservation),
+            failedId: failed,
+            limit: 3,
+          ).map((decision) => decision.id).toList()
+        : _healthyServersBySpeed()
+            .where((link) => link != failed)
+            .take(3)
+            .toList();
     if (ranked.isEmpty) {
       if (mounted) setState(() => connectionInfo = 'اتصال قطع شد؛ سرور جایگزین تست‌شده‌ای موجود نیست');
       return;
@@ -3048,6 +3097,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 10),
           Wrap(spacing: 7, runSpacing: 7, children: [
             _featurePill('IPv6 دوگانه', ipv6Enabled, Icons.public_rounded),
+            _featurePill('Click AI', clickAiEnabled, Icons.psychology_rounded),
             _featurePill('مسیریابی هوشمند', smartRoutingEnabled, Icons.route_rounded),
             _featurePill('محافظت نشت IPv6', true, Icons.shield_rounded),
             _featurePill('زنجیره ' + proxyChainConfigs.length.toString() + ' مرحله‌ای', proxyChainConfigs.length > 1, Icons.account_tree_rounded),
@@ -3214,6 +3264,16 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 16),
       _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
       _settingsAction(Icons.shield_rounded, 'محافظت هنگام قطع VPN (Kill Switch)', 'راهنمای فعال‌سازی قفل سراسری اندروید', _showKillSwitchGuide),
+      Card(child: SwitchListTile(
+        value: clickAiEnabled,
+        onChanged: (value) async {
+          setState(() => clickAiEnabled = value);
+          await _saveNetworkSettings();
+        },
+        secondary: const Icon(Icons.psychology_rounded, color: Click2RayTheme.cyanBright),
+        title: const Text('مغز هوشمند Click AI', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        subtitle: const Text('رتبه‌بندی محلی با پینگ، پایداری، جیتر، تازگی تست، سرعت و سازگاری تلگرام/اینستاگرام؛ بدون ارسال داده به سرور خارجی.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+      )),
       Card(child: SwitchListTile(
         value: autoSwitchEnabled,
         onChanged: (value) async {
