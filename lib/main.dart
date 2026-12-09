@@ -3741,6 +3741,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _checkForUpdates() async {
     if (updateCheckBusy) return;
+    if (connected && useAetherEngine) {
+      setState(() => updateStatus =
+          'در حالت Aether، بررسی API از مسیر مستقیم برنامه انجام می‌شود؛ برای دریافت نسخه، صفحه انتشارها را در مرورگر باز کنید.');
+      return;
+    }
     setState(() {
       updateCheckBusy = true;
       latestRelease = null;
@@ -3764,6 +3769,24 @@ class _HomePageState extends State<HomePage> {
       if (mounted) setState(() => updateStatus = 'بررسی نسخه انجام نشد: ${error is StateError ? error.message : error}');
     } finally {
       if (mounted) setState(() => updateCheckBusy = false);
+    }
+  }
+
+  Future<void> _openLatestReleasePage() async {
+    final url = latestRelease?.releasePageUrl.isNotEmpty == true
+        ? latestRelease!.releasePageUrl
+        : 'https://github.com/sap2411370-prog/Click2Ray/releases/latest';
+    try {
+      final opened = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('بازکردن صفحه انتشارها ممکن نشد.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('بازکردن صفحه انتشارها ناموفق بود: ${error.runtimeType}')),
+      );
     }
   }
 
@@ -3835,7 +3858,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: OutlinedButton.icon(
-                onPressed: updateCheckBusy ? null : _checkForUpdates,
+                onPressed: updateCheckBusy || (connected && useAetherEngine) ? null : _checkForUpdates,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: const Text('بررسی نسخه جدید'),
               )),
@@ -3849,6 +3872,14 @@ class _HomePageState extends State<HomePage> {
                 )),
               ],
             ]),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _openLatestReleasePage,
+                icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                label: const Text('مشاهده صفحه انتشارها'),
+              ),
+            ),
             const SizedBox(height: 5),
             const Text('بررسی فقط با درخواست شما انجام می‌شود؛ فایل APK از انتشار رسمی GitHub باز می‌شود.',
               style: TextStyle(fontSize: 9, color: Colors.white38)),
