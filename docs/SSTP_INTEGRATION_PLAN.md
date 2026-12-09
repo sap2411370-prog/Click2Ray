@@ -38,6 +38,20 @@ The candidate is not a self-contained Android VPN library:
 
 Simply adding the repository as a Gradle dependency is not sufficient and may introduce duplicate resources, manifest conflicts, or a service that cannot be controlled by Click2Ray.
 
+## Preferred decoupling design
+
+Avoid writing VPN Gate credentials into the app's persistent default SharedPreferences. The cleanest adaptation is to introduce an in-memory SharedPreferences implementation for the SSTP service session:
+
+- Build one immutable SstpSessionConfig from the validated VPN Gate row: hostname (for TLS identity/SNI), numeric relay IP (for the TCP socket), published SSTP port, username/password, server display name and IPv4/IPv6 policy.
+- Populate an in-memory SharedPreferences adapter with the exact OscPrefKey values consumed by SstpVpnService, SharedBridge, SSLTerminal, IP terminal and Controller.
+- Change SstpVpnService.onCreate and SharedBridge to use the same in-memory preferences instance rather than PreferenceManager.getDefaultSharedPreferences.
+- Add a dedicated HOME_IP key so SSLTerminal can open the TCP socket to the validated numeric IP while SSLEngine and hostname verification continue using the published hostname. Do not replace TLS identity with the numeric IP.
+- Keep automatic reconnect disabled for the first Click2Ray milestone; the existing upstream reconnect loop relies on preference counters and should not outlive the session config.
+- On disconnect, revoke, service death or failed start, clear the in-memory session config and all listeners. Never persist the password or server credentials to disk.
+- Add a lifecycle/status callback and an explicit onRevoke() teardown path before exposing the service to Flutter.
+
+This isolates only the service/protocol core and avoids importing the upstream UI, profile manager, certificate-folder picker, app theme or Quick Settings tile.
+
 ## Required adaptation
 
 1. Pin an immutable upstream commit and retain its MIT license.
