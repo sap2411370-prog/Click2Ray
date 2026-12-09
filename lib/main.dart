@@ -4544,7 +4544,7 @@ class _HomePageState extends State<HomePage> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('سرورهای VPN Gate · OpenVPN'),
+        title: const Text('سرورهای عمومی VPN Gate'),
         content: SizedBox(
           width: 520,
           height: 480,
