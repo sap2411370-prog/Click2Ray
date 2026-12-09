@@ -54,6 +54,7 @@ class _HomePageState extends State<HomePage> {
   final Map<String, String> feedStatus = {};
   final Map<String, int> delays = {};
   final Map<String, List<int>> latencyHistory = {};
+  final Map<String, int> lastTestAtMs = {};
   final Map<String, double> serverDownloadMbps = {};
   double? lastDownloadMbps;
   String? lastSpeedTestServer;
@@ -374,11 +375,18 @@ class _HomePageState extends State<HomePage> {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map && mounted) {
+        final savedTimes = prefs.getString('click2ray_last_test_at');
+        final decodedTimes = savedTimes == null ? null : jsonDecode(savedTimes);
         setState(() {
           for (final entry in decoded.entries) {
             if (entry.value is List) {
               latencyHistory[entry.key.toString()] =
                   (entry.value as List).whereType<num>().map((v) => v.toInt()).toList();
+            }
+          }
+          if (decodedTimes is Map) {
+            for (final entry in decodedTimes.entries) {
+              if (entry.value is num) lastTestAtMs[entry.key.toString()] = (entry.value as num).toInt();
             }
           }
         });
@@ -390,38 +398,66 @@ class _HomePageState extends State<HomePage> {
     final samples = latencyHistory.putIfAbsent(link, () => <int>[]);
     samples.add(delay);
     if (samples.length > 5) samples.removeAt(0);
+    lastTestAtMs[link] = DateTime.now().millisecondsSinceEpoch;
   }
 
   Future<void> _saveLatencyHistory() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_latency_history', jsonEncode(latencyHistory));
+    await prefs.setString('click2ray_last_test_at', jsonEncode(lastTestAtMs));
   }
 
-  double _stabilityScore(String link) {
-    final samples = latencyHistory[link] ?? const <int>[];
-    if (samples.length < 3) return 50;
-    final successful = samples.where((value) => value > 0).toList();
-    final successRate = successful.length / samples.length * 100;
-    if (successful.length < 2) return successRate;
+  double _jitterMs(String link) {
+    final successful = (latencyHistory[link] ?? const <int>[])
+        .where((value) => value > 0).toList();
+    if (successful.length < 2) return 0;
     final mean = successful.reduce((a, b) => a + b) / successful.length;
     final variance = successful
         .map((value) => (value - mean) * (value - mean))
         .reduce((a, b) => a + b) / successful.length;
-    final jitterRatio = mean <= 0 ? 1.0 : (math.sqrt(variance) / mean);
-    final jitterPenalty = (jitterRatio * 35).clamp(0.0, 35.0);
-    return (successRate - jitterPenalty).clamp(0.0, 100.0).toDouble();
+    return math.sqrt(variance);
+  }
+
+  double _lastTestAgePenalty(String link) {
+    final testedAt = lastTestAtMs[link];
+    if (testedAt == null) return 90;
+    final age = DateTime.now().millisecondsSinceEpoch - testedAt;
+    if (age <= const Duration(minutes: 15).inMilliseconds) return 0;
+    if (age <= const Duration(hours: 1).inMilliseconds) return 15;
+    if (age <= const Duration(hours: 6).inMilliseconds) return 40;
+    if (age <= const Duration(hours: 24).inMilliseconds) return 85;
+    return 150;
+  }
+
+  double _stabilityScore(String link) {
+    final samples = latencyHistory[link] ?? const <int>[];
+    if (samples.isEmpty) return 35;
+    final successful = samples.where((value) => value > 0).toList();
+    final successRate = successful.length / samples.length * 100;
+    final jitterPenalty = successful.length < 2
+        ? 0.0
+        : ((_jitterMs(link) / (successful.reduce((a, b) => a + b) / successful.length)) * 35)
+            .clamp(0.0, 35.0).toDouble();
+    // With only one or two observations, use the measured success rate but
+    // do not pretend the server has proven long-term stability.
+    final confidencePenalty = samples.length < 3 ? (3 - samples.length) * 8.0 : 0.0;
+    return (successRate - jitterPenalty - confidencePenalty)
+        .clamp(0.0, 100.0).toDouble();
   }
 
   double _serverRankCost(String link) {
     final delay = delays[link] ?? -1;
     // A failed or untested server must never outrank a server with a real ping.
     if (delay <= 0) return 1000000000;
-    final reliabilityPenalty = (100 - _stabilityScore(link)) * 3;
+    final reliabilityPenalty = (100 - _stabilityScore(link)) * 2.5;
+    final jitterPenalty = _jitterMs(link) * 0.35;
+    final freshnessPenalty = _lastTestAgePenalty(link);
     final measuredSpeed = serverDownloadMbps[link];
     final speedPenalty = measuredSpeed == null
-        ? 30.0
-        : (20.0 / measuredSpeed).clamp(0.0, 60.0).toDouble();
-    return delay + reliabilityPenalty + speedPenalty;
+        ? 20.0
+        : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
+    return delay + reliabilityPenalty + jitterPenalty +
+        freshnessPenalty + speedPenalty;
   }
 
   String _stabilityLabel(String link) {
@@ -1332,7 +1368,7 @@ class _HomePageState extends State<HomePage> {
     if (old != null && old != best) previousConfig = old;
     setState(() {
       selectedConfig = best;
-      connectionInfo = 'بهترین ترکیب سرعت و پایداری انتخاب شد · ${delays[best]} ms · ${_stabilityLabel(best)}';
+      connectionInfo = 'بهترین سرور هوشمند · ${delays[best]} ms · Jitter ${_jitterMs(best).toStringAsFixed(0)} ms · ${_stabilityLabel(best)}';
     });
     await _saveAllConfigs();
     await toggleConnection();
@@ -2374,12 +2410,10 @@ class _HomePageState extends State<HomePage> {
         (q.isEmpty || label(e, 0).toLowerCase().contains(q) ||
          e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
     result.sort((a, b) {
-      final aPing = delays[a] ?? -1;
-      final bPing = delays[b] ?? -1;
-      final aHealthy = aPing > 0;
-      final bHealthy = bPing > 0;
+      final aHealthy = (delays[a] ?? -1) > 0;
+      final bHealthy = (delays[b] ?? -1) > 0;
       if (aHealthy != bHealthy) return aHealthy ? -1 : 1;
-      if (aHealthy && bHealthy) return aPing.compareTo(bPing);
+      if (aHealthy && bHealthy) return _serverRankCost(a).compareTo(_serverRankCost(b));
       // Untested/failed entries remain visible, but are consistently placed last.
       return a.compareTo(b);
     });
