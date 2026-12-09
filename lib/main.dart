@@ -116,6 +116,8 @@ class _HomePageState extends State<HomePage> {
   bool ipv6Enabled = true;
   bool smartRoutingEnabled = true;
   bool useAetherEngine = false;
+  bool _aetherFallbackActive = false;
+  bool get _activeUsesAether => connected && useAetherEngine && !_aetherFallbackActive;
   String dnsMode = 'cloudflare';
   String customDns = '1.1.1.1';
   String dnsQueryStrategy = 'UseIP';
@@ -162,7 +164,10 @@ class _HomePageState extends State<HomePage> {
       final nowConnected = (state.contains('connected') || state.contains('running')) &&
           !state.contains('disconnected');
       final isStopped = state.contains('disconnected') || state.contains('stopped');
-      if (isStopped) _trafficProbeToken++;
+      if (isStopped) {
+        _trafficProbeToken++;
+        _aetherFallbackActive = false;
+      }
       setState(() {
         connected = nowConnected;
         if (isStopped) connected = false;
@@ -2118,7 +2123,10 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() => connectionInfo = 'خطا در قطع اتصال: $e');
       } finally {
         if (mounted) setState(() {
-          if (stopped) connected = false;
+          if (stopped) {
+            connected = false;
+            _aetherFallbackActive = false;
+          }
           connectionBusy = false;
           if (stopped) connectionInfo = 'اتصال قطع شد';
         });
@@ -2148,9 +2156,14 @@ class _HomePageState extends State<HomePage> {
         }
       }
       final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
-      var effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
-      if (useAetherEngine) effectiveConfig = XrayAetherRouter.attach(effectiveConfig);
+      final xrayConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
+      var effectiveConfig = xrayConfig;
+      var aetherStarted = false;
+      _aetherFallbackActive = false;
       final parser = V2ray.parseFromURL(link);
+      final xrayRemark = chainLinks.length > 1
+          ? 'Click2Ray · زنجیره ${chainLinks.length} مرحله‌ای'
+          : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark);
       final permission = await coreEngine.requestPermission().timeout(const Duration(seconds: 20));
       if (!permission) {
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
@@ -2158,16 +2171,62 @@ class _HomePageState extends State<HomePage> {
       }
       await _requestNotificationPermissionIfNeeded();
       if (useAetherEngine) {
-        if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی پل Native Aether…');
-        await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
+        try {
+          effectiveConfig = XrayAetherRouter.attach(xrayConfig);
+          if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی پل Native Aether…');
+          await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
+          aetherStarted = true;
+        } catch (aetherError) {
+          try { await AetherBridge.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
+          _aetherFallbackActive = true;
+          effectiveConfig = xrayConfig;
+          if (mounted) setState(() => connectionInfo =
+              'Aether آماده نشد؛ ادامه اتصال با موتور Xray: ${aetherError.runtimeType}');
+        }
       }
-      if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی هسته VPN و تونل…');
-      await coreEngine.start(
-        remark: (useAetherEngine ? 'Click2Ray · Aether + Xray' : (chainLinks.length > 1 ? 'Click2Ray · زنجیره ' + chainLinks.length.toString() + ' مرحله‌ای' : (parser.remark.isEmpty ? 'Click2Ray' : parser.remark))),
-        config: effectiveConfig,
-        blockedApps: excludedApps.toList(),
-      ).timeout(const Duration(seconds: 25));
-      if (mounted) setState(() => connectionInfo = 'هسته راه‌اندازی شد؛ در انتظار تأیید وضعیت تونل…');
+      if (mounted) setState(() => connectionInfo = aetherStarted
+          ? 'مرحله ۳/۴ · راه‌اندازی Xray روی پل Aether…'
+          : (_aetherFallbackActive ? 'مرحله ۳/۴ · راه‌اندازی Xray جایگزین…' : 'مرحله ۳/۴ · راه‌اندازی هسته VPN و تونل…'));
+
+      Future<bool> startEngine(Map<String, dynamic> config, String remark) {
+        return coreEngine.start(
+          remark: remark,
+          config: config,
+          blockedApps: excludedApps.toList(),
+        ).timeout(const Duration(seconds: 25));
+      }
+
+      var started = false;
+      try {
+        started = await startEngine(
+          effectiveConfig,
+          aetherStarted ? 'Click2Ray · Aether + Xray' : xrayRemark,
+        );
+      } catch (engineError) {
+        if (!aetherStarted) rethrow;
+        try { await coreEngine.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
+        try { await AetherBridge.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
+        aetherStarted = false;
+        _aetherFallbackActive = true;
+        effectiveConfig = xrayConfig;
+        if (mounted) setState(() => connectionInfo =
+            'راه‌اندازی Xray روی Aether ناموفق بود؛ تلاش با Xray مستقل…');
+        started = await startEngine(xrayConfig, xrayRemark);
+      }
+      if (!started && aetherStarted) {
+        try { await coreEngine.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
+        try { await AetherBridge.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
+        aetherStarted = false;
+        _aetherFallbackActive = true;
+        effectiveConfig = xrayConfig;
+        if (mounted) setState(() => connectionInfo =
+            'Aether نتوانست تونل Xray را راه‌اندازی کند؛ تلاش با Xray مستقل…');
+        started = await startEngine(xrayConfig, xrayRemark);
+      }
+      if (!started) throw StateError('موتور Xray نتوانست تونل VPN را راه‌اندازی کند.');
+      if (mounted) setState(() => connectionInfo = _aetherFallbackActive
+          ? 'Aether در دسترس نبود؛ اتصال با Xray برقرار شد.'
+          : 'هسته راه‌اندازی شد؛ در انتظار تأیید وضعیت تونل…');
     } on TimeoutException catch (error) {
       var timeoutDetail = error.toString();
       if (useAetherEngine) {
@@ -2187,6 +2246,7 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {}
       if (mounted) setState(() {
         connected = false;
+        _aetherFallbackActive = false;
         connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد: $timeoutDetail';
       });
     } catch (e) {
@@ -2202,7 +2262,7 @@ class _HomePageState extends State<HomePage> {
         }
         try { await AetherBridge.stop(); } catch (_) {}
       }
-      if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $detail'; });
+      if (mounted) setState(() { connected = false; _aetherFallbackActive = false; connectionInfo = 'خطا در اتصال: $detail'; });
     } finally {
       if (mounted) setState(() => connectionBusy = false);
     }
