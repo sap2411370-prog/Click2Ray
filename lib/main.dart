@@ -3296,7 +3296,18 @@ class _HomePageState extends State<HomePage> {
         ]),
       ),
       const Divider(height: 1),
-      ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
+      ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () {
+        Navigator.pop(context);
+        setState(() => selectedTab = 0);
+      }),
+      ListTile(leading: const Icon(Icons.radar_rounded), title: const Text('شکارچی هوشمند کانفیگ'), onTap: () {
+        Navigator.pop(context);
+        setState(() => selectedTab = 2);
+      }),
+      ListTile(leading: const Icon(Icons.auto_fix_high_rounded), title: const Text('سازنده هوشمند کانفیگ'), onTap: () {
+        Navigator.pop(context);
+        setState(() => selectedTab = 3);
+      }),
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: $activeDns · IPv6: ${ipv6Enabled ? 'روشن' : 'خاموش'}'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.account_tree_rounded), title: const Text('پروکسی زنجیره‌ای'), subtitle: Text(proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'اتصال چندمرحله‌ای'), onTap: () { Navigator.pop(context); _showProxyChainSettings(); }),
