@@ -547,15 +547,18 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
-      for (var candidateIndex = 0; candidateIndex < candidates.length; candidateIndex++) {
+      final attemptOrder = autoSwitchEnabled
+          ? candidates
+          : candidates.take(1).toList();
+      for (var candidateIndex = 0; candidateIndex < attemptOrder.length; candidateIndex++) {
         if (!mounted || manualDisconnectRequested || connected) break;
-        final candidate = candidates[candidateIndex];
+        final candidate = attemptOrder[candidateIndex];
         selectedConfig = candidate;
         await _saveAllConfigs();
         if (mounted) {
           setState(() => connectionInfo = candidateIndex == 0
               ? 'در حال اتصال به بهترین مسیر آماده…'
-              : 'مسیر قبلی پاسخ نداد؛ در حال امتحان گزینه ${candidateIndex + 1} از ${candidates.length}…');
+              : 'مسیر قبلی پاسخ نداد؛ در حال امتحان گزینه ${candidateIndex + 1} از ${attemptOrder.length}…');
         }
 
         await _toggleConnectionSingleAttempt();
