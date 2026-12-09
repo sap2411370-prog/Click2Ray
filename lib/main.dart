@@ -64,6 +64,10 @@ class _HomePageState extends State<HomePage> {
   final Map<String, List<String>> personalGroups = {};
   int selectedTab = 0;
   bool testing = false;
+  bool stopTestingRequested = false;
+  final Set<String> testingGroups = {};
+  final Set<String> testingSingleConfigs = {};
+  String serverListMode = 'all';
   int testedCount = 0;
   bool loading = false;
   late final V2ray v2ray;
@@ -2182,12 +2186,12 @@ class _HomePageState extends State<HomePage> {
       ...personalGroups.values.expand((items) => items),
     }.toList();
     if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
+    setState(() { testing = true; stopTestingRequested = false; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
     Object? persistenceError;
     try {
       // حالت حداکثر سرعت: ۱۲ تست موازی؛ نتایج هر بسته بلافاصله در هر دو صفحه نمایش داده می‌شود.
       const batchSize = 12;
-      for (var start = 0; start < all.length; start += batchSize) {
+      for (var start = 0; start < all.length && !stopTestingRequested; start += batchSize) {
         final batch = all.skip(start).take(batchSize).toList();
         final results = await Future.wait(batch.map((link) async {
           try {
@@ -2220,10 +2224,14 @@ class _HomePageState extends State<HomePage> {
     } finally {
       if (mounted) setState(() {
         testing = false;
+        final wasStopped = stopTestingRequested;
         final healthy = all.where((link) => (delays[link] ?? -1) > 0).length;
         final failed = all.length - healthy;
-        info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
+        info = wasStopped
+            ? 'تست متوقف شد · $testedCount از ${all.length} سرور بررسی شد · $healthy سالم'
+            : '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
         if (persistenceError != null) info += ' · ذخیره نتایج با خطا مواجه شد';
+        stopTestingRequested = false;
       });
     }
   }
@@ -2233,7 +2241,7 @@ class _HomePageState extends State<HomePage> {
     try {
       // Three quick rounds provide enough samples for a first reliability score.
       for (var round = 0; round < 3; round++) {
-        if (!mounted) return;
+        if (!mounted || stopTestingRequested) break;
         await testAllConfigs();
       }
       if (mounted) {
@@ -2243,6 +2251,107 @@ class _HomePageState extends State<HomePage> {
       }
     } finally {
       if (mounted) setState(() => stabilityTestBusy = false);
+    }
+  }
+
+  void _openServerSection(String mode) {
+    setState(() {
+      serverListMode = mode;
+      selectedTab = 1;
+    });
+  }
+
+  Future<void> _selectAndTestConfig(String link) async {
+    setState(() => selectedConfig = link);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_selected_config', link);
+    if (!mounted || !engineReady || testing || testingGroups.isNotEmpty ||
+        testingSingleConfigs.contains(link)) return;
+
+    setState(() => testingSingleConfigs.add(link));
+    try {
+      final parser = V2ray.parseFromURL(link);
+      final delay = await coreEngine.getServerDelay(
+        config: parser.getFullConfiguration(),
+      ).timeout(const Duration(seconds: 8));
+      if (!mounted) return;
+      setState(() {
+        delays[link] = delay > 0 ? delay : -1;
+        _recordLatencySample(link, delay > 0 ? delay : -1);
+        if (delay > 0) {
+          hiddenNodes.remove(link);
+        } else {
+          hiddenNodes.add(link);
+        }
+      });
+      await _saveLatencyHistory();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(delay > 0 ? 'تست سرور موفق بود · $delay ms' : 'این سرور پاسخ‌گو نبود'),
+          duration: const Duration(seconds: 1),
+        ));
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          delays[link] = -1;
+          hiddenNodes.add(link);
+          _recordLatencySample(link, -1);
+        });
+        await _saveLatencyHistory();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تست این سرور ناموفق بود'), duration: Duration(seconds: 1)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => testingSingleConfigs.remove(link));
+    }
+  }
+
+  Future<void> testGroupConfigs(String title, List<String> nodes) async {
+    if (!engineReady || testing || testingGroups.contains(title) || nodes.isEmpty) return;
+    setState(() => testingGroups.add(title));
+    var tested = 0;
+    try {
+      const batchSize = 8;
+      for (var start = 0; start < nodes.length; start += batchSize) {
+        final batch = nodes.skip(start).take(batchSize).toList();
+        final results = await Future.wait(batch.map((link) async {
+          try {
+            final parser = V2ray.parseFromURL(link);
+            final delay = await coreEngine.getServerDelay(
+              config: parser.getFullConfiguration(),
+            ).timeout(const Duration(seconds: 7));
+            return MapEntry(link, delay > 0 ? delay : -1);
+          } catch (_) {
+            return MapEntry(link, -1);
+          }
+        }));
+        if (!mounted) return;
+        setState(() {
+          for (final result in results) {
+            delays[result.key] = result.value;
+            _recordLatencySample(result.key, result.value);
+            if (result.value > 0) {
+              hiddenNodes.remove(result.key);
+            } else {
+              hiddenNodes.add(result.key);
+            }
+          }
+          tested += batch.length;
+          info = 'تست گروه $title · $tested از ${nodes.length}';
+        });
+      }
+      await _saveLatencyHistory();
+      if (mounted) {
+        final healthy = nodes.where((link) => (delays[link] ?? -1) > 0).length;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('تست گروه $title تمام شد · $healthy سرور سالم از ${nodes.length} · مرتب‌سازی بر اساس پینگ'),
+          duration: const Duration(seconds: 2),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => testingGroups.remove(title));
     }
   }
 
@@ -2418,11 +2527,13 @@ class _HomePageState extends State<HomePage> {
             )),
             const SizedBox(width: 9),
             Expanded(child: FilledButton.icon(
-              onPressed: testing || !engineReady ? null : testAllConfigs,
+              onPressed: !engineReady ? null : testing
+                  ? () => setState(() => stopTestingRequested = true)
+                  : testAllConfigs,
               icon: testing
-                  ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                  ? const Icon(Icons.stop_circle_outlined, size: 18)
                   : const Icon(Icons.speed_rounded, size: 17),
-              label: const Text('تست سرعت'),
+              label: Text(testing ? 'توقف تست' : 'تست سرعت'),
             )),
           ]),
           const SizedBox(height: 10),
@@ -2450,11 +2561,11 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 14),
       Row(children: [
-        Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded)),
+        Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded, onTap: () => _openServerSection('all'))),
         const SizedBox(width: 9),
-        Expanded(child: _summaryTile('سرورهای سالم', '${delays.values.where((value) => value > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
+        Expanded(child: _summaryTile('سرورهای سالم', '${delays.values.where((value) => value > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597), onTap: () => _openServerSection('healthy'))),
         const SizedBox(width: 9),
-        Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967))),
+        Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967), onTap: () => _openServerSection('groups'))),
       ]),
     ],
   );
@@ -2464,8 +2575,17 @@ class _HomePageState extends State<HomePage> {
     children: [
       const SizedBox(height: 20),
       Row(children: [
-        const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing || stabilityTestBusy ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست سریع همه')),
+        Expanded(child: Text(
+          serverListMode == 'healthy' ? 'سرورهای سالم' : serverListMode == 'groups' ? 'گروه‌های سرور' : 'سرورها و اشتراک‌ها',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
+        )),
+        TextButton.icon(
+          onPressed: !engineReady ? null : testing
+              ? () => setState(() => stopTestingRequested = true)
+              : testAllConfigs,
+          icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18),
+          label: Text(testing ? 'توقف تست' : 'تست سریع همه'),
+        ),
       ]),
       const SizedBox(height: 4),
       OutlinedButton.icon(
@@ -2546,8 +2666,37 @@ class _HomePageState extends State<HomePage> {
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
       if (loading) const LinearProgressIndicator(minHeight: 2),
-      for (final feed in feeds) _sourceCard(title: feed['name']!, icon: Icons.cloud_download_rounded, nodes: nodesByFeed[feed['name']!] ?? const <String>[], color: const Color(0xFF45BCEB)),
-      for (final entry in personalGroups.entries) _sourceCard(title: entry.key, icon: Icons.folder_special_rounded, nodes: entry.value, color: const Color(0xFF48D597), personal: true),
+      if (serverListMode == 'groups') const Text('برای بررسی هر گروه، دکمه تست همان کارت را بزنید؛ پس از تست، سرورها بر اساس کمترین پینگ مرتب می‌شوند.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+      SizedBox(
+        height: 430,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.only(bottom: 6),
+          children: [
+            for (final feed in feeds)
+              if (serverListMode != 'healthy' || (nodesByFeed[feed['name']!] ?? const <String>[]).any((node) => (delays[node] ?? -1) > 0))
+                _sourceCard(
+                  title: feed['name']!,
+                  icon: Icons.cloud_download_rounded,
+                  nodes: serverListMode == 'healthy'
+                      ? (nodesByFeed[feed['name']!] ?? const <String>[]).where((node) => (delays[node] ?? -1) > 0).toList()
+                      : nodesByFeed[feed['name']!] ?? const <String>[],
+                  color: const Color(0xFF45BCEB),
+                ),
+            for (final entry in personalGroups.entries)
+              if (serverListMode != 'healthy' || entry.value.any((node) => (delays[node] ?? -1) > 0))
+                _sourceCard(
+                  title: entry.key,
+                  icon: Icons.folder_special_rounded,
+                  nodes: serverListMode == 'healthy'
+                      ? entry.value.where((node) => (delays[node] ?? -1) > 0).toList()
+                      : entry.value,
+                  color: const Color(0xFF48D597),
+                  personal: true,
+                ),
+          ],
+        ),
+      ),
       const SizedBox(height: 10),
       OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_rounded), label: const Text('افزودن سرور یا گروه شخصی'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
       const SizedBox(height: 18),
@@ -2647,38 +2796,131 @@ class _HomePageState extends State<HomePage> {
     ]),
   );
 
-  Widget _summaryTile(String title, String value, IconData icon, {Color tint = const Color(0xFF55C8F1)}) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-    decoration: BoxDecoration(color: const Color(0xFF102536), borderRadius: BorderRadius.circular(17), border: Border.all(color: Colors.white10)),
-    child: Column(children: [Icon(icon, color: tint, size: 19), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), const SizedBox(height: 2), Text(title, style: const TextStyle(fontSize: 10, color: Colors.white60))]),
+  Widget _summaryTile(String title, String value, IconData icon, {Color tint = const Color(0xFF55C8F1), VoidCallback? onTap}) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(17),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
+        decoration: BoxDecoration(color: const Color(0xFF102536), borderRadius: BorderRadius.circular(17), border: Border.all(color: Colors.white10)),
+        child: Column(children: [Icon(icon, color: tint, size: 19), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), const SizedBox(height: 2), Text(title, style: const TextStyle(fontSize: 10, color: Colors.white60))]),
+      ),
+    ),
   );
 
   Widget _sourceCard({required String title, required IconData icon, required List<String> nodes, required Color color, bool personal = false}) {
     final visible = sortedVisible(nodes);
-    final failed = nodes.where((e) => hiddenNodes.contains(e)).toList();
-    return Card(margin: const EdgeInsets.only(bottom: 10), color: const Color(0xFF102536), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.white10)),
-      child: ExpansionTile(key: PageStorageKey('group-$title'), tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5), childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-        leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: color)),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-        subtitle: Text('${visible.length} سرور فعال  ·  ${failed.length} سرور مخفی', style: const TextStyle(fontSize: 11, color: Colors.white54)),
-        children: [
-          if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
-          for (var i = 0; i < visible.length; i++) Container(margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B), borderRadius: BorderRadius.circular(13), border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10)),
-            child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
-              leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
-              title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              subtitle: Text(
-                '${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}  ·  ${_stabilityLabel(visible[i])}${serverDownloadMbps[visible[i]] == null ? '' : '  ·  ${_formatMbps(serverDownloadMbps[visible[i]]!)} Mbps'}',
-                style: const TextStyle(fontSize: 10, color: Colors.white54),
+    final failed = nodes.where((link) => hiddenNodes.contains(link)).toList();
+    final groupBusy = testingGroups.contains(title);
+    return SizedBox(
+      width: 310,
+      height: 420,
+      child: Card(
+        margin: const EdgeInsets.only(left: 5, right: 5, bottom: 8, top: 2),
+        color: const Color(0xFF102536),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: Colors.white10),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(12)),
+                  child: Icon(icon, color: color),
+                ),
+                const SizedBox(width: 9),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
+                    Text('${visible.length} سرور قابل نمایش · ${failed.length} ناموفق', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                  ],
+                )),
+              ]),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: !engineReady || testing || groupBusy || nodes.isEmpty
+                    ? null
+                    : () => testGroupConfigs(title, nodes),
+                icon: groupBusy
+                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.speed_rounded, size: 16),
+                label: Text(groupBusy ? 'در حال تست گروه…' : 'تست همین گروه'),
+                style: OutlinedButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(vertical: 7),
+                ),
               ),
-              trailing: IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
-            )),
-          if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
-            children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
-              try { final p = V2ray.parseFromURL(link); final d = await coreEngine.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 8)); if (!mounted) return; setState(() { if (d > 0) { delays[link] = d; hiddenNodes.remove(link); } }); } catch (_) {}
-            }, child: const Text('دوباره تست')))],
+              const Divider(height: 14, color: Colors.white12),
+              Expanded(
+                child: visible.isEmpty && failed.isEmpty
+                    ? const Center(child: Text('در این گروه سروری وجود ندارد.', style: TextStyle(color: Colors.white54, fontSize: 11)))
+                    : ListView(
+                        padding: EdgeInsets.zero,
+                        children: [
+                          for (var i = 0; i < visible.length; i++)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 5),
+                              decoration: BoxDecoration(
+                                color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B),
+                                borderRadius: BorderRadius.circular(11),
+                                border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10),
+                              ),
+                              child: ListTile(
+                                dense: true,
+                                visualDensity: VisualDensity.compact,
+                                onTap: () => _selectAndTestConfig(visible[i]),
+                                leading: testingSingleConfigs.contains(visible[i])
+                                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : Icon(
+                                        selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                                        color: selectedConfig == visible[i] ? color : Colors.white38,
+                                        size: 18,
+                                      ),
+                                title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                subtitle: Text(
+                                  '${delays[visible[i]] == null ? 'در انتظار تست' : delays[visible[i]]! > 0 ? '${delays[visible[i]]} ms' : 'بدون پاسخ'} · ${_stabilityLabel(visible[i])}',
+                                  style: const TextStyle(fontSize: 9, color: Colors.white54),
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'کپی',
+                                  icon: const Icon(Icons.copy_rounded, size: 15, color: Colors.white54),
+                                  onPressed: () {
+                                    Clipboard.setData(ClipboardData(text: visible[i]));
+                                    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1)));
+                                  },
+                                ),
+                              ),
+                            ),
+                          if (failed.isNotEmpty)
+                            ExpansionTile(
+                              tilePadding: EdgeInsets.zero,
+                              title: Text('سرورهای ناموفق (${failed.length})', style: const TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+                              children: [
+                                for (final link in failed)
+                                  ListTile(
+                                    dense: true,
+                                    title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    trailing: TextButton(
+                                      onPressed: testing || groupBusy ? null : () => _selectAndTestConfig(link),
+                                      child: const Text('تست'),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
