@@ -26,6 +26,10 @@ class VpnGateSoftEtherPolicy {
     if (a == 169 && b == 254) return false;
     if (a == 172 && b >= 16 && b <= 31) return false;
     if (a == 192 && b == 168) return false;
+    if (a == 192 && b == 0 && (octets[2] == 0 || octets[2] == 2)) return false;
+    if (a == 192 && b == 88 && octets[2] == 99) return false;
+    if (a == 198 && (b == 18 || b == 19 || b == 51)) return false;
+    if (a == 203 && b == 0 && octets[2] == 113) return false;
     return true;
   }
 
