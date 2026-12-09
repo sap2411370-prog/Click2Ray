@@ -432,10 +432,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<List<String>> _prepareQuickConnectCandidates() async {
-    var candidates = _planQuickConnectCandidates();
-    if (proxyChainConfigs.isNotEmpty || _hasFreshQuickProbe(candidates)) {
-      return candidates;
+    if (proxyChainConfigs.isNotEmpty) {
+      return <String>[selectedConfig ?? proxyChainConfigs.first];
     }
+    var candidates = _planQuickConnectCandidates();
+    if (_hasFreshQuickProbe(candidates)) return candidates;
 
     var allConfigs = <String>{
       ...nodesByFeed.values.expand((items) => items),
@@ -443,6 +444,8 @@ class _HomePageState extends State<HomePage> {
       if (_lastSuccessfulConfig != null) _lastSuccessfulConfig!,
       if (selectedConfig != null) selectedConfig!,
     };
+    allConfigs.removeWhere((link) =>
+        !const ConfigPreflightValidator().validate(link).valid);
 
     if (allConfigs.isEmpty) {
       if (mounted) setState(() => connectionInfo = 'سرور آماده‌ای ذخیره نشده؛ در حال پیدا کردن مسیرهای اولیه…');
