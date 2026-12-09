@@ -86,6 +86,7 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 - EventChannel forwards CONNECTING, TLS_HANDSHAKE, PROTOCOL_HANDSHAKE, AUTHENTICATING, SESSION_SETUP, CONNECTED, DISCONNECTING, DISCONNECTED and ERROR, including the assigned IP.
 - Android VPN consent is requested if the app does not already hold it.
 - Dart wrapper: lib/core/softether_bridge.dart. Event parsing tests: test/softether_bridge_test.dart.
+- `connectAndWait()` subscribes before service start, waits for a terminal native state, and requests teardown on handshake timeout. The method is a bridge primitive only; the VPN Gate UI and single-engine coordinator still do not call it.
 - The initial native profile uses the validated numeric IPv4 relay address and advertised SoftEther TCP port; UDP/RUDP is intentionally disabled for the first milestone.
 - Event listeners are removed on stream cancellation and Activity destruction. Credentials are not logged.
 - Remaining: wire the bridge into the VPN Gate UI and shared engine state machine, then verify tunnel traffic and shutdown on devices.
