@@ -41,7 +41,8 @@ void main() {
         <table id="vg_hosts_table_id">
           <tr>
             <td>Japan</td><td>udp.opengw.net 9.9.9.9</td><td>1</td><td>Ping: 30 ms</td>
-            <td>UDP: Supported</td><td></td><td></td>
+            <td>UDP: Supported</td><td></td>
+            <td><a href="do_openvpn.aspx?ip=9.9.9.9&tcp=1194&udp=1195">OpenVPN</a></td>
             <td></td><td>Operator</td><td>10</td>
           </tr>
         </table>
