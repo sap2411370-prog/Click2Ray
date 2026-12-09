@@ -1,9 +1,9 @@
 import 'package:html/parser.dart' as html_parser;
 
-/// Protocol ports and capability flags read from VPN Gate's public server table.
+/// Protocol capabilities read from VPN Gate's public HTML server table.
 ///
-/// The official CSV endpoint provides OpenVPN profiles; this HTML supplement
-/// supplies the additional per-server protocol columns shown on the public page.
+/// The official CSV API supplies OpenVPN profiles. The HTML table supplements
+/// that data with SoftEther TCP, L2TP and SSTP availability.
 class VpnGateProtocolMetadata {
   const VpnGateProtocolMetadata({
     this.openVpnTcpPort = 0,
@@ -18,7 +18,10 @@ class VpnGateProtocolMetadata {
   final int openVpnTcpPort;
   final int openVpnUdpPort;
   final int softEtherTcpPort;
+
+  /// True when the table says "UDP: Supported". This is not a UDP port.
   final bool softEtherUdpAdvertised;
+
   final bool l2tpSupported;
   final bool sstpSupported;
   final int sstpPort;
@@ -31,8 +34,7 @@ class VpnGateProtocolMetadata {
     final document = html_parser.parse(source);
     final tables = document.querySelectorAll('#vg_hosts_table_id');
     if (tables.isEmpty) return const {};
-    // The site has historically repeated this table ID for layout/header
-    // tables. Inspect every matching table and accept only actual relay rows.
+
     final result = <String, VpnGateProtocolMetadata>{};
 
     int port(String text, RegExp pattern) {
@@ -48,18 +50,29 @@ class VpnGateProtocolMetadata {
     );
     final ipPattern = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
 
+    // The website has used the same table ID more than once. Search all
+    // matching tables and accept only rows with an OpenVPN relay link.
     for (final table in tables) {
       for (final row in table.querySelectorAll('tr')) {
-          final cells = row.querySelectorAll('td');
+        final cells = row.querySelectorAll('td');
         if (cells.length < 9) continue;
 
-        final openVpnAnchor = cells[6].querySelector('a[href*="do_openvpn.aspx"]');
-        final href = openVpnAnchor?.attributes['href'] ?? '';
-        final query = Uri.tryParse('https://www.vpngate.net/$href')?.queryParameters ??
-            const <String, String>{};
-        final ip = (query['ip'] ?? ipPattern.firstMatch(cells[1].text)?.group(0) ?? '').trim();
+        final openVpnAnchor =
+            cells[6].querySelector('a[href*="do_openvpn.aspx"]');
+        if (openVpnAnchor == null) continue;
+
+        final href = openVpnAnchor.attributes['href'] ?? '';
+        final query =
+            Uri.tryParse('https://www.vpngate.net/$href')?.queryParameters ??
+                const <String, String>{};
+        final ip = (query['ip'] ??
+                ipPattern.firstMatch(cells[1].text)?.group(0) ??
+                '')
+            .trim();
         final address = Uri.tryParse('http://$ip');
-        if (address == null || address.host != ip || !ipPattern.hasMatch(ip)) continue;
+        if (address == null || address.host != ip || !ipPattern.hasMatch(ip)) {
+          continue;
+        }
 
         final softEtherText = cells[4].text;
         final softEtherTcp = port(softEtherText, tcpPattern);
@@ -67,18 +80,19 @@ class VpnGateProtocolMetadata {
           r'\bUDP\s*:\s*Supported\b',
           caseSensitive: false,
         ).hasMatch(softEtherText);
-        // VPN Gate advertises SoftEther UDP as "Supported", not as a port.
-        // Its published client maps that listener to the SE TCP port.
-        // "UDP: Supported" is an advertisement, not a published UDP port.
-        // SoftEther RUDP uses NAT-T and must not be assigned the TCP port here.
 
-        final l2tp = cells[5].querySelector('a[href*="howto_l2tp.aspx"]') != null;
-        final sstp = cells[7].querySelector('a[href*="howto_sstp.aspx"]') != null;
-        final sstpText = cells[7].text;
-        final explicitSstpPort = port(sstpText, sstpPortPattern);
-        final sstpPort = sstp ? (explicitSstpPort > 0 ? explicitSstpPort : 443) : 0;
+        // UDP is advertised without a port. SoftEther RUDP uses NAT-T;
+        // never infer its port from the separate SoftEther TCP listener.
+        final l2tp =
+            cells[5].querySelector('a[href*="howto_l2tp.aspx"]') != null;
+        final sstp =
+            cells[7].querySelector('a[href*="howto_sstp.aspx"]') != null;
+        final explicitSstpPort = port(cells[7].text, sstpPortPattern);
+        final sstpPort = sstp
+            ? (explicitSstpPort > 0 ? explicitSstpPort : 443)
+            : 0;
 
-        final metadata = VpnGateProtocolMetadata(
+        result[ip] = VpnGateProtocolMetadata(
           openVpnTcpPort: int.tryParse(query['tcp'] ?? '') ?? 0,
           openVpnUdpPort: int.tryParse(query['udp'] ?? '') ?? 0,
           softEtherTcpPort: softEtherTcp,
@@ -87,10 +101,8 @@ class VpnGateProtocolMetadata {
           sstpSupported: sstp,
           sstpPort: sstpPort,
         );
-        result[ip] = metadata;
       }
     }
     return result;
   }
 }
-
