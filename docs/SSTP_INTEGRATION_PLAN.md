@@ -7,9 +7,23 @@ Research only. VPN Gate SSTP capability can be discovered from its public server
 ## Candidate implementation
 
 - Repository: https://github.com/hoang-rio/Open-SSTP-Client
-- Branch inspected: `vpngate-connector`
+- Branch inspected: vpngate-connector
+- Exact candidate revision audited: 2a3b7db874a7b9ffbf30d38bc4dae9db1f27b125 (2026-11-06; signed commit).
 - License declared by repository: MIT.
-- Main service: `kittoku.osc.service.SstpVpnService`.
+- Main service: kittoku.osc.service.SstpVpnService.
+- The service is in the root Android library module; app UI is separate under app/. The root module is therefore easier to isolate than the full app, but it is still tightly coupled to app state.
+
+## Latest source audit (2026-12-09)
+
+The candidate branch was re-fetched at its exact commit rather than relying on the earlier snapshot.
+
+- The service exposes internal actions ACTION_VPN_CONNECT and ACTION_VPN_DISCONNECT, but the connect action does not carry an immutable connection object. It initializes Controller(SharedBridge(this)).
+- SharedBridge constructs its own PreferenceManager default preferences and snapshots HOME_USERNAME, HOME_PASSWORD, PPP MTU/MRU, authentication methods, IPv4/IPv6 toggles and ULA settings from app-specific OscPrefKey values.
+- SstpVpnService itself registers SharedPreferences listeners, persists the connected IP and reconnect life, and drives reconnect through app preference values. It has a TrafficListener for byte counters, but no clean public connection-state callback suitable for a Dart bridge.
+- The service has no onRevoke() override at the pinned revision.
+- The manifest declares the VPN service with BIND_VPN_SERVICE and specialUse foreground type, but also exports a Quick Settings tile and app-specific notification/theme/network-security resources. The tile should not be imported into Click2Ray.
+- The root library Gradle file applies the Kotlin serialization plugin using a root variable $kotlin_version and depends on Preference KTX, Material, DocumentFile and kotlinx-serialization-json. It also references project.ext SDK values.
+- The service's manifest currently marks the VPN service exported=true with BIND_VPN_SERVICE. Preserve the required VPN binding permission; do not blindly change exported semantics without checking Android's VPN service binding requirements.
 
 ## Integration blockers found
 
