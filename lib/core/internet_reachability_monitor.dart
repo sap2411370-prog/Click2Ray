@@ -22,14 +22,14 @@ class InternetReachabilityMonitor {
     return results.any((healthy) => healthy);
   }
 
-  Future<bool> _probeEndpoint(String value) async {
+  Future<bool> _probeEndpoint(String endpointUrl) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 4)
       ..idleTimeout = const Duration(seconds: 2)
       ..userAgent = 'Click2Ray-Reachability/1.0';
     try {
       final request = await client
-          .getUrl(Uri.parse(value))
+          .getUrl(Uri.parse(endpointUrl))
           .timeout(const Duration(seconds: 5));
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'text/plain');
@@ -49,8 +49,8 @@ class InternetReachabilityMonitor {
         if (bytes.length + chunk.length > 128) return false;
         bytes.addAll(chunk);
       }
-      final value = String.fromCharCodes(bytes).trim();
-      return InternetAddress.tryParse(value) != null;
+      final responseText = String.fromCharCodes(bytes).trim();
+      return InternetAddress.tryParse(responseText) != null;
     } catch (_) {
       return false;
     } finally {
