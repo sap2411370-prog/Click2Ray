@@ -2,7 +2,7 @@ name: Build Click2Ray APK
 
 on:
   push:
-    branches: [ main, 'upgrade/**' ]
+    branches: [ main, 'upgrade/**', 'work/security-audit-no-build' ]
   workflow_dispatch:
 
 concurrency:
