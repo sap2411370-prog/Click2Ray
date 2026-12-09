@@ -1,3 +1,5 @@
+import 'config_validation.dart';
+
 /// Builds bounded, testable VLESS client profiles from real public configs.
 ///
 /// It never invents endpoints, UUIDs, Reality keys, ports, SNI values, or
@@ -33,6 +35,7 @@ class ConfigForgeResult {
 
 class ClickConfigForge {
   const ClickConfigForge();
+  static const _validator = ConfigPreflightValidator();
 
   static const _fingerprints = <String>['chrome', 'firefox', 'safari'];
 
@@ -50,13 +53,9 @@ class ClickConfigForge {
     for (final raw in rawConfigs) {
       if (output.length >= limit) break;
       final config = raw.trim();
+      final preflight = _validator.validate(config);
       final uri = Uri.tryParse(config);
-      if (uri == null ||
-          uri.host.isEmpty ||
-          uri.port < 1 ||
-          uri.userInfo.isEmpty ||
-          !const {'vless', 'vmess', 'trojan', 'ss', 'hy2', 'hysteria2', 'tuic'}
-              .contains(uri.scheme.toLowerCase())) {
+      if (!preflight.valid || uri == null) {
         rejected++;
         continue;
       }
