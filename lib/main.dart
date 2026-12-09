@@ -2172,6 +2172,11 @@ class _HomePageState extends State<HomePage> {
     if (totalNodes > 0) await testAllConfigs();
   }
 
+  int get healthyNodeCount => <String>{
+    ...nodesByFeed.values.expand((items) => items),
+    ...personalGroups.values.expand((items) => items),
+  }.where((link) => (delays[link] ?? -1) > 0).length;
+
   int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length) +
     personalGroups.values.fold<int>(0, (sum, list) => sum + list.length);
 
@@ -2181,7 +2186,7 @@ class _HomePageState extends State<HomePage> {
   }.length;
 
   Future<void> testAllConfigs() async {
-    if (testing || !engineReady) return;
+    if (testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || !engineReady) return;
     final all = <String>{
       ...nodesByFeed.values.expand((items) => items),
       ...personalGroups.values.expand((items) => items),
@@ -2238,7 +2243,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
   Future<void> testStabilityAllConfigs() async {
-    if (stabilityTestBusy || testing || !engineReady || _uniqueNodeCount == 0) return;
+    if (stabilityTestBusy || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || !engineReady || _uniqueNodeCount == 0) return;
     setState(() => stabilityTestBusy = true);
     try {
       // Three quick rounds provide enough samples for a first reliability score.
@@ -2311,7 +2316,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> testGroupConfigs(String title, List<String> nodes) async {
-    if (!engineReady || testing || testingGroups.isNotEmpty || nodes.isEmpty) return;
+    if (!engineReady || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty) return;
     setState(() => testingGroups.add(title));
     var tested = 0;
     try {
@@ -2565,7 +2570,7 @@ class _HomePageState extends State<HomePage> {
       Row(children: [
         Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded, onTap: () => _openServerSection('all'))),
         const SizedBox(width: 9),
-        Expanded(child: _summaryTile('سرورهای سالم', '${<String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}.where((link) => (delays[link] ?? -1) > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597), onTap: () => _openServerSection('healthy'))),
+        Expanded(child: _summaryTile('سرورهای سالم', '$healthyNodeCount', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597), onTap: () => _openServerSection('healthy'))),
         const SizedBox(width: 9),
         Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967), onTap: () => _openServerSection('groups'))),
       ]),
@@ -2848,7 +2853,7 @@ class _HomePageState extends State<HomePage> {
               ]),
               const SizedBox(height: 8),
               OutlinedButton.icon(
-                onPressed: !engineReady || testing || testingGroups.isNotEmpty || nodes.isEmpty
+                onPressed: !engineReady || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty
                     ? null
                     : () => testGroupConfigs(title, nodes),
                 icon: groupBusy
