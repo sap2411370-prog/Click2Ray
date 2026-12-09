@@ -23,3 +23,13 @@ Click2Ray integrates the `openvpn_flutter` Flutter plugin for OpenVPN connectivi
 - Android engine: ics-openvpn / OpenVPN 2.7.
 
 The plugin and its bundled native engine remain subject to their upstream licenses. Distribution must include the corresponding license texts and comply with GPL-3.0 source and notice requirements.
+
+
+## HTML5 parser
+
+Click2Ray uses the Dart `html` package to parse VPN Gate's public HTML server table:
+
+- Package: https://pub.dev/packages/html
+- Version constraint: `^0.15.7`
+- License: **MIT**
+- Purpose: parse published server protocol metadata; it does not execute scripts or load remote resources.
