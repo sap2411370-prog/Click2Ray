@@ -64,11 +64,14 @@ SETTINGS.write_text(settings, encoding="utf-8")
 
 app_gradle = APP_GRADLE.read_text(encoding="utf-8")
 if 'implementation(project(":softether"))' not in app_gradle:
-    match = re.search(r"dependencies\s*\{", app_gradle)
-    if not match:
-        raise SystemExit("Could not find app dependencies block.")
-    insert_at = match.end()
-    app_gradle = app_gradle[:insert_at] + '\n    implementation(project(":softether"))' + app_gradle[insert_at:]
+    match = re.search(r"dependencies\\s*\\{", app_gradle)
+    if match:
+        insert_at = match.end()
+        app_gradle = app_gradle[:insert_at] + '\\n    implementation(project(":softether"))' + app_gradle[insert_at:]
+    else:
+        # Flutter's recent Kotlin DSL template omits an empty dependencies
+        # block. Add one rather than assuming a dependency was predeclared.
+        app_gradle = app_gradle.rstrip() + '\\n\\ndependencies {\\n    implementation(project(":softether"))\\n}\\n'
 APP_GRADLE.write_text(app_gradle, encoding="utf-8")
 
 # The upstream service does not override onRevoke() at the pinned commit.
