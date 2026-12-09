@@ -916,17 +916,17 @@ class _HomePageState extends State<HomePage> {
     if ((sample['networkProfile'] ?? '') != _activeNetworkProfile.storageKey) {
       return 'برای این نوع شبکه آزمایش نشده';
     }
-    final testedAt = sample['testedAt'] ?? 0;
-    final age = DateTime.now().millisecondsSinceEpoch - testedAt;
-    if (age > const Duration(hours: 72).inMilliseconds) return 'نتیجه سازگاری قدیمی';
-    final igTotal = sample['instagramTotal'] ?? 0;
-    final tgTotal = sample['telegramTotal'] ?? 0;
     final autoScore = sample['instagramAutoScore'] as num?;
     final autoAt = sample['instagramAutoTestedAt'] as int? ?? 0;
     final autoAge = DateTime.now().millisecondsSinceEpoch - autoAt;
     if (autoScore != null && autoAge >= 0 && autoAge <= const Duration(hours: 72).inMilliseconds) {
       return 'سازگاری آزمایشی اینستاگرام: ${autoScore.round()} از ۱۰۰';
     }
+    final testedAt = sample['testedAt'] ?? 0;
+    final age = DateTime.now().millisecondsSinceEpoch - testedAt;
+    if (age > const Duration(hours: 72).inMilliseconds) return 'نتیجه سازگاری قدیمی';
+    final igTotal = sample['instagramTotal'] ?? 0;
+    final tgTotal = sample['telegramTotal'] ?? 0;
     if (igTotal == 0 || tgTotal == 0) return 'داده سازگاری ناقص';
     final ig = (sample['instagramPassed'] ?? 0) / igTotal;
     final tg = (sample['telegramPassed'] ?? 0) / tgTotal;
