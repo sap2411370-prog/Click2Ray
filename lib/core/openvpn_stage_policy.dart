@@ -1,0 +1,21 @@
+/// Pure policy for translating OpenVPN stages into app-level tunnel state.
+///
+/// OpenVPN may temporarily report reconnect/no_network/paused while an
+/// established tunnel is recovering. Those states must not make the app start
+/// a second VPN engine on top of the still-running OpenVPN service.
+class OpenVpnStagePolicy {
+  const OpenVpnStagePolicy._();
+
+  static String nameOf(Object stage) =>
+      stage.toString().split('.').last.toLowerCase();
+
+  static bool isRecovering(Object stage) =>
+      const {'reconnect', 'no_network', 'paused'}.contains(nameOf(stage));
+
+  static bool keepsEstablishedTunnel({
+    required bool wasConnected,
+    required bool stageIsConnected,
+    required Object stage,
+  }) =>
+      stageIsConnected || (wasConnected && isRecovering(stage));
+}
