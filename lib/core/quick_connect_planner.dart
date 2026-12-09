@@ -57,7 +57,14 @@ class QuickConnectPlanner {
     final successAt = lastSuccess?.lastConnectedAt;
     if (successAt != null) {
       final age = now.difference(successAt);
-      if (!age.isNegative && age <= preferredSuccessAge) add(lastSuccessfulId);
+      final probeAt = lastSuccess?.lastTestAt;
+      final failedAfterSuccess = lastSuccess != null &&
+          (lastSuccess.pingMs ?? 0) <= 0 &&
+          probeAt != null &&
+          probeAt.isAfter(successAt);
+      if (!failedAfterSuccess && !age.isNegative && age <= preferredSuccessAge) {
+        add(lastSuccessfulId);
+      }
     }
 
     final measured = byId.values.where((candidate) {
