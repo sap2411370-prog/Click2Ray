@@ -30,6 +30,7 @@ import 'core/network_endpoint_diagnostics.dart';
 import 'core/media_asset_diagnostics.dart';
 import 'core/instagram_diagnostics.dart';
 import 'core/network_profiles.dart';
+import 'core/network_recovery_policy.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
 import 'core/quick_connect_planner.dart';
@@ -171,6 +172,7 @@ class _HomePageState extends State<HomePage> {
   int _networkChangeToken = 0;
   int _connectivityDebounceToken = 0;
   bool _networkRecoveryInProgress = false;
+  bool _networkUnavailableDuringVpn = false;
   DateTime? _sessionStartedAt;
   Map<String, int>? _sessionTrafficStart;
   String? _sessionServerLabel;
@@ -365,6 +367,12 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || token != _connectivityDebounceToken) return;
       final stable = _usableNetworkSignature(current);
       if (stable.isEmpty) {
+        // Remember that an established session lost its underlying network.
+        // The same Wi-Fi/mobile signature may return after airplane mode or
+        // a brief outage, so signature comparison alone is insufficient.
+        if (connected && !manualDisconnectRequested) {
+          _networkUnavailableDuringVpn = true;
+        }
         if (_activeVpnEngine == 'openvpn' && connected) {
           setState(() => connectionInfo =
               'اینترنت موقتاً قطع شده؛ OpenVPN منتظر بازگشت شبکه است…');
@@ -379,8 +387,11 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _applyStableConnectivityChange(String next) {
-    if (next.isEmpty || next == _networkSignature) return;
+    if (next.isEmpty) return;
+    final outageObserved = _networkUnavailableDuringVpn;
+    _networkUnavailableDuringVpn = false;
     final previous = _networkSignature;
+    if (next == previous && !outageObserved) return;
     _networkSignature = next;
     if (_activeVpnEngine == 'openvpn') {
       if (mounted && connected) {
@@ -390,8 +401,19 @@ class _HomePageState extends State<HomePage> {
       // OpenVPN owns its reconnect lifecycle. Never start Xray/Aether here.
       return;
     }
-    if (previous.isEmpty || !connected || manualDisconnectRequested ||
-        !autoReconnectOnNetworkChange || _networkRecoveryInProgress) return;
+    final shouldRecover = NetworkRecoveryPolicy.shouldRecover(
+      previousSignature: previous,
+      nextSignature: next,
+      outageObserved: outageObserved,
+      // Preserve the established-session intent even if Xray reported
+      // disconnected while the physical network was unavailable.
+      tunnelConnected: connected || outageObserved,
+      autoReconnectEnabled: autoReconnectOnNetworkChange,
+      manualDisconnectRequested: manualDisconnectRequested,
+      recoveryInProgress: _networkRecoveryInProgress,
+      openVpnOwnsTunnel: false,
+    );
+    if (!shouldRecover) return;
     _networkChangePending = true;
     final token = ++_networkChangeToken;
     Future<void>.delayed(const Duration(milliseconds: 1800), () {
