@@ -15,6 +15,7 @@ import 'core/aether_bridge.dart';
 import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
+import 'core/config_forge.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
 import 'core/click_ai_engine.dart';
@@ -2054,21 +2055,29 @@ class _HomePageState extends State<HomePage> {
       final report = await hunter.discoverDetailed(onProgress: (message) {
         if (mounted) setState(() => githubHunterStatus = message);
       });
-      final discovered = report.configs;
-      if (mounted) setState(() => githubHunterStatus = report.summary);
+      final forged = const ClickConfigForge().forge(
+        report.configs,
+        sourceByConfig: report.configSources,
+        maxCandidates: 72,
+      );
+      if (mounted) {
+        setState(() => githubHunterStatus =
+            '${report.summary} · Forge: ${forged.generatedVariants} پروفایل جایگزین');
+      }
       final existing = <String>{
         ...nodesByFeed.values.expand((items) => items),
         ...personalGroups.values.expand((items) => items),
       };
       final candidates = <String>[];
       final candidateSources = <String, String>{};
-      for (final link in discovered) {
+      for (final forgedCandidate in forged.candidates) {
+        final link = forgedCandidate.config;
         if (existing.contains(link)) continue;
         try {
           final parsed = V2ray.parseFromURL(link);
           parsed.getFullConfiguration();
           candidates.add(link);
-          final source = report.configSources[link] ?? 'منبع نامشخص';
+          final source = '${forgedCandidate.source} · ${forgedCandidate.strategy}';
           candidateSources[link] = source;
           configSourceByLink[link] = source;
         } catch (_) {}
@@ -2120,7 +2129,7 @@ class _HomePageState extends State<HomePage> {
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
-        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
+        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد · ${forged.generatedVariants} پروفایل ساخته‌شده · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
       });
       if (measured.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2134,7 +2143,7 @@ class _HomePageState extends State<HomePage> {
         context: context,
         builder: (ctx) => StatefulBuilder(builder: (ctx, refreshDialog) =>
           AlertDialog(
-            title: const Text('شکارچی چندمنبعی کانفیگ'),
+            title: const Text('شکارچی + سازنده هوشمند کانفیگ'),
             content: SizedBox(
               width: 520,
               height: 440,
@@ -3065,7 +3074,7 @@ class _HomePageState extends State<HomePage> {
             icon: githubHunterBusy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.travel_explore_rounded, size: 18),
-            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند چندمنبعی اینترنت',
+            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی + سازنده هوشمند کانفیگ',
               maxLines: 1, overflow: TextOverflow.ellipsis),
           )),
           OutlinedButton.icon(
