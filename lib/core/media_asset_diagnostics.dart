@@ -45,8 +45,14 @@ class MediaAssetDiagnostics {
           error = 'پاسخ تصویر از سقف ۶۴ کیلوبایت بزرگ‌تر است';
           await response.listen((_) {}).cancel();
         } else {
-          bytes = await response.fold<int>(0, (total, chunk) => total + chunk.length)
-              .timeout(const Duration(seconds: 7));
+          await for (final chunk in response.timeout(const Duration(seconds: 7))) {
+            bytes += chunk.length;
+            if (bytes > 65536) {
+              bytes = 0;
+              error = 'حجم تصویر از سقف ۶۴ کیلوبایت بیشتر شد';
+              break;
+            }
+          }
         }
         if (!MediaAssetProbeResult.validatesResponse(statusCode: status,
             contentType: type, bytesReceived: bytes)) error ??= 'پاسخ، تصویر معتبر و غیرخالی نبود';
