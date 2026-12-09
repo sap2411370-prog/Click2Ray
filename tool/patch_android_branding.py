@@ -69,6 +69,7 @@ if not package:
 tile = activity.parent / "Click2RayQuickSettingsTile.kt"
 tile.write_text(f"""package {package.group(1)}
 
+import android.app.PendingIntent
 import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -96,7 +97,8 @@ class Click2RayQuickSettingsTile : TileService() {{
             return
         }}
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        startActivityAndCollapse(launch)
+        val pending = PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        startActivityAndCollapse(pending)
     }}
 }}
 """, encoding="utf-8")
