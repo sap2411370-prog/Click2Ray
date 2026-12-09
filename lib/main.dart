@@ -50,6 +50,11 @@ class _HomePageState extends State<HomePage> {
   ];
   Map<String, List<String>> nodesByFeed = {};
   final Map<String, int> delays = {};
+  final Map<String, List<int>> latencyHistory = {};
+  double? lastDownloadMbps;
+  String? lastSpeedTestServer;
+  DateTime? lastSpeedTestAt;
+  bool speedTestBusy = false;
   final Set<String> hiddenNodes = {};
   final Map<String, List<String>> personalGroups = {};
   int selectedTab = 0;
@@ -133,6 +138,7 @@ class _HomePageState extends State<HomePage> {
     _loadExcludedApps();
     _loadNetworkSettings();
     _loadSessionHistory();
+    _loadLatencyHistory();
     _startNetworkMonitoring();
   }
 
@@ -326,6 +332,111 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+
+  Future<void> _loadLatencyHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_latency_history');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && mounted) {
+        setState(() {
+          for (final entry in decoded.entries) {
+            if (entry.value is List) {
+              latencyHistory[entry.key.toString()] =
+                  (entry.value as List).whereType<num>().map((v) => v.toInt()).toList();
+            }
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  void _recordLatencySample(String link, int delay) {
+    final samples = latencyHistory.putIfAbsent(link, () => <int>[]);
+    samples.add(delay);
+    if (samples.length > 5) samples.removeAt(0);
+  }
+
+  Future<void> _saveLatencyHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_latency_history', jsonEncode(latencyHistory));
+  }
+
+  double _stabilityScore(String link) {
+    final samples = latencyHistory[link] ?? const <int>[];
+    if (samples.length < 3) return 50;
+    final successful = samples.where((value) => value > 0).toList();
+    final successRate = successful.length / samples.length * 100;
+    if (successful.length < 2) return successRate;
+    final mean = successful.reduce((a, b) => a + b) / successful.length;
+    final variance = successful
+        .map((value) => (value - mean) * (value - mean))
+        .reduce((a, b) => a + b) / successful.length;
+    final jitterRatio = mean <= 0 ? 1.0 : (variance.sqrt() / mean);
+    final jitterPenalty = (jitterRatio * 35).clamp(0.0, 35.0);
+    return (successRate - jitterPenalty).clamp(0.0, 100.0);
+  }
+
+  String _stabilityLabel(String link) {
+    final samples = latencyHistory[link] ?? const <int>[];
+    if (samples.length < 3) return 'داده پایداری ناکافی';
+    final score = _stabilityScore(link);
+    if (score >= 85) return 'پایداری عالی';
+    if (score >= 65) return 'پایداری خوب';
+    if (score >= 40) return 'پایداری متوسط';
+    return 'ناپایدار';
+  }
+
+  String _formatMbps(double value) => value >= 100
+      ? value.toStringAsFixed(0)
+      : value.toStringAsFixed(1);
+
+  Future<void> _runDownloadSpeedTest() async {
+    if (!connected || speedTestBusy) return;
+    final testedServer = selectedConfig;
+    if (testedServer == null) return;
+    setState(() {
+      speedTestBusy = true;
+      lastDownloadMbps = null;
+      lastSpeedTestServer = label(testedServer, 0);
+      lastSpeedTestAt = null;
+    });
+    final stopwatch = Stopwatch()..start();
+    try {
+      final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=1000000');
+      final response = await http.get(uri, headers: const {
+        'Cache-Control': 'no-cache, no-store',
+        'Pragma': 'no-cache',
+      }).timeout(const Duration(seconds: 25));
+      stopwatch.stop();
+      final received = response.bodyBytes.length;
+      if (response.statusCode != 200 || received < 100000) {
+        throw HttpException('پاسخ آزمون سرعت کامل دریافت نشد (HTTP ${response.statusCode})');
+      }
+      final seconds = stopwatch.elapsedMicroseconds / Duration.microsecondsPerSecond;
+      if (seconds <= 0) throw const FormatException('زمان‌سنج آزمون معتبر نیست');
+      final mbps = received * 8 / seconds / 1000000;
+      if (!mounted) return;
+      setState(() {
+        lastDownloadMbps = mbps;
+        lastSpeedTestAt = DateTime.now();
+        lastSpeedTestServer = label(testedServer, 0);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('سرعت دانلود: ${_formatMbps(mbps)} Mbps'),
+        duration: const Duration(seconds: 3),
+      ));
+    } catch (error) {
+      stopwatch.stop();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('تست سرعت انجام نشد: $error'),
+        duration: const Duration(seconds: 4),
+      ));
+    } finally {
+      if (mounted) setState(() => speedTestBusy = false);
+    }
+  }
 
   Future<void> _loadSessionHistory() async {
     final prefs = await SharedPreferences.getInstance();
@@ -1086,7 +1197,11 @@ class _HomePageState extends State<HomePage> {
   List<String> _healthyServersBySpeed() {
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
     final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
-    healthy.sort((a, b) => delays[a]!.compareTo(delays[b]!));
+    healthy.sort((a, b) {
+      final stability = _stabilityScore(b).compareTo(_stabilityScore(a));
+      if (stability != 0) return stability;
+      return delays[a]!.compareTo(delays[b]!);
+    });
     return healthy;
   }
 
@@ -1744,6 +1859,7 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         for (final result in results) {
           delays[result.key] = result.value;
+          _recordLatencySample(result.key, result.value);
           hiddenNodes.remove(result.key);
         }
         testedCount += batch.length;
@@ -1752,6 +1868,7 @@ class _HomePageState extends State<HomePage> {
     }
     await _savePersonalConfigs();
     await _saveAllConfigs();
+    await _saveLatencyHistory();
     if (mounted) setState(() {
       testing = false;
       final healthy = all.where((link) => (delays[link] ?? -1) > 0).length;
@@ -1762,7 +1879,11 @@ class _HomePageState extends State<HomePage> {
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
+    result.sort((a, b) {
+      final stability = _stabilityScore(b).compareTo(_stabilityScore(a));
+      if (stability != 0) return stability;
+      return (delays[a] ?? 999999).compareTo(delays[b] ?? 999999);
+    });
     return result;
   }
 
@@ -1949,6 +2070,22 @@ class _HomePageState extends State<HomePage> {
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
         TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
       ]),
+      const SizedBox(height: 6),
+      OutlinedButton.icon(
+        onPressed: !connected || speedTestBusy || testing ? null : _runDownloadSpeedTest,
+        icon: speedTestBusy
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.network_check_rounded),
+        label: Text(speedTestBusy ? 'در حال اندازه‌گیری سرعت دانلود…' : 'تست سرعت واقعی دانلود (حدود ۱ مگابایت)'),
+      ),
+      if (lastDownloadMbps != null) Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'آخرین نتیجه: ${_formatMbps(lastDownloadMbps!)} Mbps · ${lastSpeedTestServer ?? ''}',
+          style: const TextStyle(fontSize: 11, color: Color(0xFF70DDB8)),
+          maxLines: 2, overflow: TextOverflow.ellipsis,
+        ),
+      ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
         onPressed: githubHunterBusy || loading || testing || !engineReady ? null : runGithubHunter,
@@ -2089,7 +2226,10 @@ class _HomePageState extends State<HomePage> {
             child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+              subtitle: Text(
+                '${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}  ·  ${_stabilityLabel(visible[i])}',
+                style: const TextStyle(fontSize: 10, color: Colors.white54),
+              ),
               trailing: IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
             )),
           if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
