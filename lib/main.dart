@@ -1643,7 +1643,7 @@ class _HomePageState extends State<HomePage> {
         if (mounted) {
           setState(() {
             githubHunterStatus = report.hadNetworkErrors
-                ? 'جست‌وجو کامل نشد؛ ${report.summary}\\n${report.errors.take(3).join(' | ')}'
+                ? 'جست‌وجو کامل نشد؛ ${report.summary}\n${report.errors.take(3).join(' | ')}'
                 : 'کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد؛ ${report.summary}';
             info = githubHunterStatus;
           });
