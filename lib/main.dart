@@ -203,6 +203,7 @@ class _HomePageState extends State<HomePage> {
           unawaited(_beginSessionTracking());
           unawaited(_verifyOpenVpnTraffic());
         } else if (wasConnected && stage.isDisconnected) {
+          _activeVpnServerLabel = null;
           unawaited(_finishSessionTracking());
         }
       },
@@ -2752,6 +2753,7 @@ class _HomePageState extends State<HomePage> {
             _tunnelTrafficVerified = false;
             _aetherFallbackActive = false;
             _activeVpnEngine = 'xray';
+            _activeVpnServerLabel = null;
           }
           connectionBusy = false;
           if (stopped) connectionInfo = 'اتصال قطع شد';
@@ -4569,6 +4571,7 @@ class _HomePageState extends State<HomePage> {
         connectionBusy = false;
         connectionInfo = 'OpenVPN متصل شد؛ در حال بررسی عبور واقعی ترافیک…';
       });
+      unawaited(_beginSessionTracking());
       await _verifyOpenVpnTraffic();
     } catch (error) {
       try { await _openVpn.disconnect().timeout(const Duration(seconds: 6)); } catch (_) {}
