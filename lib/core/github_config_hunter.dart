@@ -51,6 +51,8 @@ class InternetConfigHunter {
     (name: 'HiddenIO · Hysteria2', url: 'https://hiddenio.com/sub/hysteria2?format=raw&limit=100'),
     (name: 'HiddenIO · TUIC', url: 'https://hiddenio.com/sub/tuic?format=raw&limit=100'),
     (name: 'HiddenIO · Shadowsocks', url: 'https://hiddenio.com/sub/shadowsocks?format=raw&limit=100'),
+    (name: 'Free Nodes Radar · Recommended V2Ray', url: 'https://radarhub.top/v2ray.txt'),
+    (name: 'Free Nodes Radar · All nodes (Base64)', url: 'https://radarhub.top/all_base64.txt'),
     (name: 'Free Sub · Public list', url: 'https://parsabrg.github.io/free_sub/sub.txt'),
     (name: 'Morpheus · Best bundle', url: 'https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt'),
     (name: 'Morpheus · Iran bundle', url: 'https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/iran.txt'),
