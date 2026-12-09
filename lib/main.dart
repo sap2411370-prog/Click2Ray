@@ -376,7 +376,7 @@ class _HomePageState extends State<HomePage> {
         .reduce((a, b) => a + b) / successful.length;
     final jitterRatio = mean <= 0 ? 1.0 : (math.sqrt(variance) / mean);
     final jitterPenalty = (jitterRatio * 35).clamp(0.0, 35.0);
-    return (successRate - jitterPenalty).clamp(0.0, 100.0);
+    return (successRate - jitterPenalty).clamp(0.0, 100.0).toDouble();
   }
 
   String _stabilityLabel(String link) {
@@ -404,6 +404,7 @@ class _HomePageState extends State<HomePage> {
       lastSpeedTestAt = null;
     });
     final client = http.Client();
+    final stopwatch = Stopwatch();
     try {
       final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=5000000');
       final request = http.Request('GET', uri)
@@ -417,7 +418,7 @@ class _HomePageState extends State<HomePage> {
       }
       // Start after response headers so DNS/TLS setup does not dominate
       // the measured payload throughput.
-      final stopwatch = Stopwatch()..start();
+      stopwatch.start();
       var received = 0;
       await for (final chunk in response.stream.timeout(const Duration(seconds: 20))) {
         received += chunk.length;
@@ -2094,7 +2095,7 @@ class _HomePageState extends State<HomePage> {
       if (lastDownloadMbps != null) Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Text(
-          'آخرین نتیجه: ${_formatMbps(lastDownloadMbps!)} Mbps · ${lastSpeedTestServer ?? ''}',
+          'آخرین نتیجه: ${_formatMbps(lastDownloadMbps!)} Mbps · ${lastSpeedTestServer ?? ''}${lastSpeedTestAt == null ? '' : ' · ${lastSpeedTestAt!.toLocal().toString().substring(11, 16)}'}',
           style: const TextStyle(fontSize: 11, color: Color(0xFF70DDB8)),
           maxLines: 2, overflow: TextOverflow.ellipsis,
         ),
