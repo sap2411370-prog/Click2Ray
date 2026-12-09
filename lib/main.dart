@@ -52,6 +52,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, List<String>> nodesByFeed = {};
   final Map<String, int> delays = {};
   final Map<String, List<int>> latencyHistory = {};
+  final Map<String, double> serverDownloadMbps = {};
   double? lastDownloadMbps;
   String? lastSpeedTestServer;
   DateTime? lastSpeedTestAt;
@@ -141,6 +142,7 @@ class _HomePageState extends State<HomePage> {
     _loadNetworkSettings();
     _loadSessionHistory();
     _loadLatencyHistory();
+    _loadServerSpeeds();
     _startNetworkMonitoring();
   }
 
@@ -335,6 +337,29 @@ class _HomePageState extends State<HomePage> {
   }
 
 
+  Future<void> _loadServerSpeeds() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_server_download_speeds');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map && mounted) {
+        setState(() {
+          for (final entry in decoded.entries) {
+            if (entry.value is num && (entry.value as num) > 0) {
+              serverDownloadMbps[entry.key.toString()] = (entry.value as num).toDouble();
+            }
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveServerSpeeds() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_server_download_speeds', jsonEncode(serverDownloadMbps));
+  }
+
   Future<void> _loadLatencyHistory() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('click2ray_latency_history');
@@ -383,7 +408,13 @@ class _HomePageState extends State<HomePage> {
   double _serverRankCost(String link) {
     final delay = delays[link] ?? 999999;
     // Unknown history gets a modest penalty, not an automatic disqualification.
-    return delay + (100 - _stabilityScore(link)) * 3;
+    final reliabilityPenalty = (100 - _stabilityScore(link)) * 3;
+    final measuredSpeed = serverDownloadMbps[link];
+    // Prefer measured fast links, while keeping unmeasured servers eligible.
+    final speedPenalty = measuredSpeed == null
+        ? 30.0
+        : (20.0 / measuredSpeed).clamp(0.0, 60.0).toDouble();
+    return delay + reliabilityPenalty + speedPenalty;
   }
 
   String _stabilityLabel(String link) {
@@ -440,9 +471,11 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() {
         lastDownloadMbps = mbps;
+        serverDownloadMbps[testedServer] = mbps;
         lastSpeedTestAt = DateTime.now();
         lastSpeedTestServer = label(testedServer, 0);
       });
+      try { await _saveServerSpeeds(); } catch (_) {}
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text('سرعت دانلود: ${_formatMbps(mbps)} Mbps'),
         duration: const Duration(seconds: 3),
@@ -2112,7 +2145,7 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 6),
       OutlinedButton.icon(
-        onPressed: !connected || speedTestBusy || testing ? null : _runDownloadSpeedTest,
+        onPressed: !connected || connectionBusy || speedTestBusy || testing || stabilityTestBusy ? null : _runDownloadSpeedTest,
         icon: speedTestBusy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.network_check_rounded),
@@ -2267,7 +2300,7 @@ class _HomePageState extends State<HomePage> {
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               subtitle: Text(
-                '${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}  ·  ${_stabilityLabel(visible[i])}',
+                '${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}  ·  ${_stabilityLabel(visible[i])}${serverDownloadMbps[visible[i]] == null ? '' : '  ·  ${_formatMbps(serverDownloadMbps[visible[i]]!)} Mbps'}',
                 style: const TextStyle(fontSize: 10, color: Colors.white54),
               ),
               trailing: IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
