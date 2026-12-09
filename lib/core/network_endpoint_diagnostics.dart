@@ -18,8 +18,55 @@ class EndpointProbeResult {
   final String detail;
   final Duration elapsed;
 
+  bool get dnsSucceeded => dns.startsWith('موفق');
+  bool get httpsSucceeded => tlsHttp.startsWith('TLS OK');
+
+  String get diagnosis {
+    if (!dnsSucceeded && httpsSucceeded) return 'ناسازگاری در نتیجه DNS؛ HTTPS با وجود خطای DNS برقرار شده است';
+    if (!dnsSucceeded && !httpsSucceeded) return 'DNS و اتصال HTTPS هر دو ناموفق‌اند';
+    if (dnsSucceeded && !httpsSucceeded) return 'DNS پاسخ می‌دهد، اما اتصال TLS/HTTPS برقرار نشده است';
+    return 'DNS و TLS برقرارند؛ کد HTTP به‌تنهایی نشانه مسدود بودن نیست';
+  }
+
   String toReportLine() =>
-      '$name | DNS: $dns | HTTPS: $tlsHttp | ${elapsed.inMilliseconds} ms | $detail';
+      '$name | DNS: $dns | HTTPS: $tlsHttp | ${elapsed.inMilliseconds} ms | $diagnosis | $detail';
+}
+
+class NetworkDiagnosticSummary {
+  const NetworkDiagnosticSummary(this.title, this.detail);
+
+  final String title;
+  final String detail;
+
+  static NetworkDiagnosticSummary from(List<EndpointProbeResult> results) {
+    if (results.isEmpty) {
+      return const NetworkDiagnosticSummary('آزمونی انجام نشده', 'برای تشخیص، آزمون مقصدها را اجرا کنید.');
+    }
+    final dnsOk = results.where((item) => item.dnsSucceeded).length;
+    final httpsOk = results.where((item) => item.httpsSucceeded).length;
+    if (httpsOk == results.length) {
+      return const NetworkDiagnosticSummary(
+        'دسترسی HTTPS به همه مقصدهای آزمون برقرار است',
+        'اگر دریافت اشتراک همچنان ناموفق است، احتمالاً مشکل به منبع خاص، پاسخ سرور یا محدودیت همان مقصد مربوط است؛ نه قطعی کامل اینترنت.',
+      );
+    }
+    if (httpsOk > 0) {
+      return NetworkDiagnosticSummary(
+        'اختلال مقصدی یا محدودیت دسترسی مشاهده شد',
+        '$httpsOk از ${results.length} مقصد HTTPS موفق داشتند. مقصدهای ناموفق را جداگانه بررسی کنید؛ این نتیجه به‌تنهایی علت فیلترینگ را اثبات نمی‌کند.',
+      );
+    }
+    if (dnsOk == 0) {
+      return const NetworkDiagnosticSummary(
+        'اختلال گسترده DNS و HTTPS',
+        'هیچ‌یک از مقصدها DNS و HTTPS موفق نداشتند. اتصال پایه، DNS دستگاه، شبکه Wi‑Fi/دیتا و محدودیت‌های شبکه را بررسی کنید.',
+      );
+    }
+    return NetworkDiagnosticSummary(
+      'DNS برقرار است اما HTTPS به مقصدها نمی‌رسد',
+      '$dnsOk از ${results.length} مقصد DNS موفق داشتند ولی هیچ اتصال HTTPS موفق نبود؛ احتمال اختلال مسیر، TLS یا محدودیت دسترسی وجود دارد.',
+    );
+  }
 }
 
 /// Tests DNS resolution and HTTPS/TLS reachability separately without bypassing
