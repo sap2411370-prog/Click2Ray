@@ -71,6 +71,7 @@ class _HomePageState extends State<HomePage> {
   bool _openVpnTrafficProbeBusy = false;
   String? _openVpnBaselinePublicIp;
   bool _openVpnRecovering = false;
+  bool _openVpnShutdownPending = false;
   String _activeVpnEngine = 'xray';
   String? _activeVpnServerLabel;
   bool _vpnGateLoading = false;
@@ -207,7 +208,8 @@ class _HomePageState extends State<HomePage> {
           wasRecovering: wasRecovering,
           stageIsConnecting: stage.isConnecting,
         );
-        final ended = stage.isDisconnected || OpenVpnStagePolicy.isTerminal(stage);
+        final ended = OpenVpnStagePolicy.isDefinitelyStopped(stage);
+        final terminalFailure = OpenVpnStagePolicy.isTerminal(stage) && !ended;
         final recovered = stage.isConnected && _openVpnRecovering;
         setState(() {
           connected = nowConnected;
@@ -237,7 +239,12 @@ class _HomePageState extends State<HomePage> {
           _activeVpnServerLabel = null;
           _activeVpnEngine = 'xray';
           _openVpnRecovering = false;
+          _openVpnShutdownPending = false;
           if (wasConnected) unawaited(_finishSessionTracking());
+        } else if (terminalFailure) {
+          // Error/auth stages do not prove that Android released the VPN slot.
+          // Keep ownership until an explicit disconnected stage arrives.
+          unawaited(_confirmOpenVpnShutdownAfterFailure());
         }
       },
     );
@@ -4721,6 +4728,34 @@ class _HomePageState extends State<HomePage> {
     final ip = decoded is Map ? decoded['ip'] : null;
     if (ip is! String || InternetAddress.tryParse(ip) == null) return null;
     return ip;
+  }
+
+  Future<void> _confirmOpenVpnShutdownAfterFailure() async {
+    if (_openVpnShutdownPending || _activeVpnEngine != 'openvpn') return;
+    _openVpnShutdownPending = true;
+    try {
+      await _openVpn.disconnect().timeout(const Duration(seconds: 10));
+    } catch (_) {
+      // A timeout is not proof of shutdown; retain engine ownership.
+    } finally {
+      final stage = _openVpn.currentStage;
+      if (OpenVpnStagePolicy.isDefinitelyStopped(stage)) {
+        _activeVpnEngine = 'xray';
+        _activeVpnServerLabel = null;
+        _openVpnRecovering = false;
+        if (mounted) setState(() {
+          connected = false;
+          _tunnelTrafficVerified = false;
+          connectionInfo = 'موتور OpenVPN متوقف شد؛ اسلات VPN آزاد است.';
+        });
+        unawaited(_finishSessionTracking());
+      } else if (mounted) {
+        setState(() {
+          connectionInfo = 'خطای OpenVPN رخ داده اما توقف موتور تأیید نشده؛ برای جلوگیری از تداخل، موتور دیگری اجرا نمی‌شود.';
+        });
+      }
+      _openVpnShutdownPending = false;
+    }
   }
 
   Future<void> _verifyOpenVpnTraffic() async {
