@@ -2488,7 +2488,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _showEndpointDiagnostics() async {
     var busy = false;
-    var progress = 'شبکه فعلی: ${_networkTypeLabel()} · برای بررسی DNS و HTTPS آزمون را اجرا کنید.';
+    var progress = 'پروفایل شبکه: ${_activeNetworkProfile.label} · برای بررسی DNS و HTTPS آزمون را اجرا کنید.';
     List<EndpointProbeResult> results = [];
     List<EndpointProbeResult> serviceResults = [];
     List<MediaAssetProbeResult> mediaResults = [];
@@ -2571,7 +2571,7 @@ class _HomePageState extends State<HomePage> {
                           Text(NetworkDiagnosticSummary.from(results).detail,
                             style: const TextStyle(fontSize: 10, color: Colors.white70, height: 1.5)),
                           const SizedBox(height: 5),
-                          Text('نوع شبکه هنگام اجرا: ${_networkTypeLabel()}',
+                          Text('پروفایل هنگام اجرا: ${_activeNetworkProfile.label}',
                             style: const TextStyle(fontSize: 10, color: Colors.cyanAccent)),
                         ],
                       ),
