@@ -101,4 +101,34 @@ void main() {
     expect(decision.eligible, isFalse);
     expect(decision.confidence, 0);
   });
+
+  test('prefers the server with better Instagram reachability', () {
+    final ranked = engine.rank([
+      ClickAiObservation(
+        id: 'instagram-blocked',
+        pingMs: 40,
+        stabilityScore: 95,
+        jitterMs: 2,
+        sampleCount: 5,
+        lastTestAt: now,
+        downloadMbps: 25,
+        uploadMbps: 10,
+        instagramCompatibilityScore: 0,
+      ),
+      ClickAiObservation(
+        id: 'instagram-reachable',
+        pingMs: 40,
+        stabilityScore: 95,
+        jitterMs: 2,
+        sampleCount: 5,
+        lastTestAt: now,
+        downloadMbps: 25,
+        uploadMbps: 10,
+        instagramCompatibilityScore: 95,
+      ),
+    ], now: now);
+
+    expect(ranked.first.id, 'instagram-reachable');
+  });
+
 }
