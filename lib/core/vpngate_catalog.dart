@@ -29,7 +29,7 @@ class VpnGateServer {
     this.openVpnTcpPort = 0,
     this.openVpnUdpPort = 0,
     this.softEtherTcpPort = 0,
-    this.softEtherUdpPort = 0,
+    this.softEtherUdpAdvertised = false,
     this.l2tpSupported = false,
     this.sstpSupported = false,
     this.sstpPort = 0,
@@ -53,7 +53,7 @@ class VpnGateServer {
   final int openVpnTcpPort;
   final int openVpnUdpPort;
   final int softEtherTcpPort;
-  final int softEtherUdpPort;
+  final bool softEtherUdpAdvertised;
   final bool l2tpSupported;
   final bool sstpSupported;
   final int sstpPort;
@@ -220,7 +220,7 @@ class VpnGateCatalog {
         openVpnTcpPort: protocolMetadata[ip]?.openVpnTcpPort ?? 0,
         openVpnUdpPort: protocolMetadata[ip]?.openVpnUdpPort ?? 0,
         softEtherTcpPort: protocolMetadata[ip]?.softEtherTcpPort ?? 0,
-        softEtherUdpPort: protocolMetadata[ip]?.softEtherUdpPort ?? 0,
+        softEtherUdpAdvertised: protocolMetadata[ip]?.softEtherUdpAdvertised ?? false,
         l2tpSupported: protocolMetadata[ip]?.l2tpSupported ?? false,
         sstpSupported: protocolMetadata[ip]?.sstpSupported ?? false,
         sstpPort: protocolMetadata[ip]?.sstpPort ?? 0,
