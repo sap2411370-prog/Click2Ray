@@ -81,11 +81,24 @@ class NetworkEndpointDiagnostics {
     (name: 'Matin feed', url: 'https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt'),
   ];
 
+  // These probes are diagnostic indicators for service reachability, not
+  // automated tests of the Telegram or Instagram applications themselves.
+  static const serviceEndpoints = <({String name, String url})>[
+    (name: 'Instagram · Web', url: 'https://www.instagram.com/'),
+    (name: 'Instagram · API', url: 'https://i.instagram.com/api/v1/'),
+    (name: 'Instagram · Media CDN', url: 'https://scontent.cdninstagram.com/'),
+    (name: 'Instagram · Static CDN', url: 'https://static.cdninstagram.com/'),
+    (name: 'Telegram · Web', url: 'https://telegram.org/'),
+    (name: 'Telegram · API', url: 'https://api.telegram.org/'),
+    (name: 'Telegram · Web endpoint', url: 'https://t.me/'),
+  ];
+
   static Future<List<EndpointProbeResult>> run({
     void Function(String message)? onProgress,
+    List<({String name, String url})>? targets,
   }) async {
     final results = <EndpointProbeResult>[];
-    for (final endpoint in endpoints) {
+    for (final endpoint in targets ?? endpoints) {
       onProgress?.call('بررسی ${endpoint.name}…');
       final watch = Stopwatch()..start();
       var dns = 'نامشخص';
