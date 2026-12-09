@@ -18,6 +18,8 @@ import 'core/github_config_hunter.dart';
 import 'core/config_forge.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
+import 'core/media_asset_diagnostics.dart';
+import 'core/network_profiles.dart';
 import 'core/click_ai_engine.dart';
 import 'theme/click2ray_theme.dart';
 import 'widgets/brand_visuals.dart';
@@ -64,7 +66,8 @@ class _HomePageState extends State<HomePage> {
   final Map<String, Map<String, int>> serverLifecycle = {};
   final Map<String, double> serverDownloadMbps = {};
   // Per-profile service probes collected while that profile is connected.
-  final Map<String, Map<String, int>> serviceCompatibility = {};
+  final Map<String, Map<String, dynamic>> serviceCompatibility = {};
+  CarrierProfile selectedCarrier = CarrierProfile.unknown;
   final Map<String, String> configSourceByLink = {};
   final Map<String, List<int>> sourceQualityHistory = {};
   double? lastDownloadMbps;
@@ -205,13 +208,18 @@ class _HomePageState extends State<HomePage> {
     return labels.isEmpty ? types.join(' + ') : labels.join(' + ');
   }
 
-  int _networkProfileCode() {
+  int _networkAccessTypeCode() {
     final types = _networkSignature.split(',').toSet();
     if (types.contains('mobile')) return 1;
     if (types.contains('wifi')) return 2;
     if (types.contains('ethernet')) return 3;
     return 0;
   }
+
+  NetworkProfile get _activeNetworkProfile => NetworkProfile(
+    carrier: selectedCarrier, accessType: _networkAccessTypeCode());
+
+  String _compatibilityKey(String link) => '$link::${_activeNetworkProfile.storageKey}';
 
   void _onConnectivityChanged(List<ConnectivityResult> results) {
     final next = _usableNetworkSignature(results);
@@ -448,9 +456,9 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         for (final entry in decoded.entries) {
           if (entry.value is! Map) continue;
-          final values = <String, int>{};
+          final values = <String, dynamic>{};
           for (final field in (entry.value as Map).entries) {
-            if (field.value is num) values[field.key.toString()] = (field.value as num).toInt();
+            if (field.value is num || field.value is String) values[field.key.toString()] = field.value;
           }
           if (values.isNotEmpty) serviceCompatibility[entry.key.toString()] = values;
         }
@@ -460,17 +468,22 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _recordServiceCompatibility(
     String link,
-    List<EndpointProbeResult> results,
-  ) async {
+    List<EndpointProbeResult> results, {
+    List<MediaAssetProbeResult> mediaResults = const [],
+  }) async {
     final instagram = results.where((item) => item.name.startsWith('Instagram')).toList();
     final telegram = results.where((item) => item.name.startsWith('Telegram')).toList();
     final now = DateTime.now().millisecondsSinceEpoch;
-    serviceCompatibility[link] = <String, int>{
+    serviceCompatibility[_compatibilityKey(link)] = <String, dynamic>{
       'instagramPassed': instagram.where((item) => item.httpsSucceeded).length,
       'instagramTotal': instagram.length,
       'telegramPassed': telegram.where((item) => item.httpsSucceeded).length,
       'telegramTotal': telegram.length,
-      'networkProfile': _networkProfileCode(),
+      'instagramMediaPassed': mediaResults.where((item) => item.name.startsWith('Instagram') && item.passed).length,
+      'instagramMediaTotal': mediaResults.where((item) => item.name.startsWith('Instagram')).length,
+      'telegramMediaPassed': mediaResults.where((item) => item.name.startsWith('Telegram') && item.passed).length,
+      'telegramMediaTotal': mediaResults.where((item) => item.name.startsWith('Telegram')).length,
+      'networkProfile': _activeNetworkProfile.storageKey,
       'testedAt': now,
     };
     if (mounted) setState(() {});
@@ -487,9 +500,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   String _serviceCompatibilityLabel(String link) {
-    final sample = serviceCompatibility[link];
+    final sample = serviceCompatibility[_compatibilityKey(link)];
     if (sample == null) return 'سازگاری سرویس تست نشده';
-    if ((sample['networkProfile'] ?? -1) != _networkProfileCode()) {
+    if ((sample['networkProfile'] ?? '') != _activeNetworkProfile.storageKey) {
       return 'برای این نوع شبکه آزمایش نشده';
     }
     final testedAt = sample['testedAt'] ?? 0;
@@ -500,18 +513,23 @@ class _HomePageState extends State<HomePage> {
     if (igTotal == 0 || tgTotal == 0) return 'داده سازگاری ناقص';
     final ig = (sample['instagramPassed'] ?? 0) / igTotal;
     final tg = (sample['telegramPassed'] ?? 0) / tgTotal;
-    final score = (ig * 75) + (tg * 25);
+    final igMediaTotal = sample['instagramMediaTotal'] as int? ?? 0;
+    final tgMediaTotal = sample['telegramMediaTotal'] as int? ?? 0;
+    final mediaScore = igMediaTotal + tgMediaTotal == 0 ? null :
+      (((sample['instagramMediaPassed'] as int? ?? 0) / (igMediaTotal == 0 ? 1 : igMediaTotal)) * 75 +
+       ((sample['telegramMediaPassed'] as int? ?? 0) / (tgMediaTotal == 0 ? 1 : tgMediaTotal)) * 25);
+    final score = mediaScore == null ? (ig * 75) + (tg * 25) : ((ig * 75 + tg * 25) * 0.5) + (mediaScore * 0.5);
     if (score >= 85) return 'سازگاری سرویس خوب';
     if (score >= 60) return 'سازگاری سرویس متوسط';
     return 'سازگاری سرویس ضعیف';
   }
 
   double _serviceCompatibilityPenalty(String link) {
-    final sample = serviceCompatibility[link];
+    final sample = serviceCompatibility[_compatibilityKey(link)];
     // Unknown or stale compatibility is not treated as proven-good.
     // The small uncertainty penalty is equal for all untested profiles.
     if (sample == null) return 25.0;
-    if ((sample['networkProfile'] ?? -1) != _networkProfileCode()) return 25.0;
+    if ((sample['networkProfile'] ?? '') != _activeNetworkProfile.storageKey) return 25.0;
     final testedAt = sample['testedAt'] ?? 0;
     final age = DateTime.now().millisecondsSinceEpoch - testedAt;
     if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 20.0;
@@ -699,10 +717,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   ClickAiObservation _clickAiObservation(String link) {
-    final sample = serviceCompatibility[link];
+    final sample = serviceCompatibility[_compatibilityKey(link)];
     double? serviceScore;
     if (sample != null &&
-        (sample['networkProfile'] ?? -1) == _networkProfileCode()) {
+        (sample['networkProfile'] ?? '') == _activeNetworkProfile.storageKey) {
       final testedAt = sample['testedAt'] ?? 0;
       final age = DateTime.now().millisecondsSinceEpoch - testedAt;
       final isFresh = age >= 0 && age <= const Duration(hours: 72).inMilliseconds;
@@ -711,7 +729,14 @@ class _HomePageState extends State<HomePage> {
       if (isFresh && igTotal > 0 && tgTotal > 0) {
         final ig = ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0);
         final tg = ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0);
-        serviceScore = (ig * 75 + tg * 25).toDouble();
+        final igMediaTotal = sample['instagramMediaTotal'] as int? ?? 0;
+        final tgMediaTotal = sample['telegramMediaTotal'] as int? ?? 0;
+        final mediaTotal = igMediaTotal + tgMediaTotal;
+        final mediaScore = mediaTotal == 0 ? null :
+          (((sample['instagramMediaPassed'] as int? ?? 0) / (igMediaTotal == 0 ? 1 : igMediaTotal)) * 75 +
+           ((sample['telegramMediaPassed'] as int? ?? 0) / (tgMediaTotal == 0 ? 1 : tgMediaTotal)) * 25);
+        serviceScore = mediaScore == null ? (ig * 75 + tg * 25).toDouble() :
+          (((ig * 75 + tg * 25) * 0.5) + (mediaScore * 0.5)).toDouble();
       }
     }
     final testedAt = lastTestAtMs[link];
@@ -1248,6 +1273,7 @@ class _HomePageState extends State<HomePage> {
       dnsQueryStrategy = prefs.getString('click2ray_dns_query_strategy') ?? 'UseIP';
       domainStrategy = prefs.getString('click2ray_domain_strategy') ?? 'IPIfNonMatch';
       proxyChainConfigs = prefs.getStringList('click2ray_proxy_chain') ?? <String>[];
+      selectedCarrier = CarrierProfile.fromCode(prefs.getInt('click2ray_carrier_profile'));
     });
   }
 
@@ -1265,6 +1291,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString('click2ray_dns_query_strategy', dnsQueryStrategy);
     await prefs.setString('click2ray_domain_strategy', domainStrategy);
     await prefs.setStringList('click2ray_proxy_chain', proxyChainConfigs);
+    await prefs.setInt('click2ray_carrier_profile', selectedCarrier.code);
   }
 
   String _runtimeConfig(String source) {
@@ -2411,6 +2438,7 @@ class _HomePageState extends State<HomePage> {
     var progress = 'شبکه فعلی: ${_networkTypeLabel()} · برای بررسی DNS و HTTPS آزمون را اجرا کنید.';
     List<EndpointProbeResult> results = [];
     List<EndpointProbeResult> serviceResults = [];
+    List<MediaAssetProbeResult> mediaResults = [];
     bool serviceBusy = false;
     await showDialog<void>(
       context: context,
@@ -2430,7 +2458,7 @@ class _HomePageState extends State<HomePage> {
                   style: TextStyle(fontSize: 10, color: Colors.white60, height: 1.4),
                 ),
                 const SizedBox(height: 8),
-                if (serviceResults.isNotEmpty) ...[
+                if (serviceResults.isNotEmpty || mediaResults.isNotEmpty) ...[
                   Card(
                     color: const Color(0xFF123044),
                     child: Padding(
@@ -2441,7 +2469,7 @@ class _HomePageState extends State<HomePage> {
                           const Text('سازگاری مسیر سرویس‌ها', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
                           const SizedBox(height: 4),
                           Text(
-                            'این نتیجه دسترسی DNS و HTTPS به مقصدهای منتخب را می‌سنجد؛ تست واقعی رابط کاربری یا بارگذاری محتوای اپ‌ها نیست.',
+                            'بخش تصویر، دریافت واقعی فایل تصویری کوچک از CDN عمومی را می‌سنجد؛ این آزمون معادل بارگذاری فید، ورود یا پخش ویدئو نیست.',
                             style: const TextStyle(fontSize: 10, color: Colors.white70),
                           ),
                         ],
@@ -2463,6 +2491,17 @@ class _HomePageState extends State<HomePage> {
                         trailing: Text('${item.elapsed.inMilliseconds} ms', style: const TextStyle(fontSize: 10)),
                       )).toList(),
                     ),
+                  ),
+                ],
+                if (mediaResults.isNotEmpty) ...[
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 150),
+                    child: ListView(shrinkWrap: true, children: mediaResults.map((item) => ListTile(
+                      dense: true, contentPadding: EdgeInsets.zero,
+                      title: Text(item.name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                      subtitle: Text('${item.statusLabel} · ${item.contentType.isEmpty ? 'نوع محتوا نامشخص' : item.contentType}${item.error == null ? '' : '\\n${item.error}'}', style: const TextStyle(fontSize: 10, color: Colors.white70)),
+                      trailing: Text('${item.elapsed.inMilliseconds} ms', style: const TextStyle(fontSize: 10)),
+                    )).toList()),
                   ),
                 ],
                 if (results.isNotEmpty) ...[
@@ -2511,7 +2550,8 @@ class _HomePageState extends State<HomePage> {
                 updateDialog(() {
                   serviceBusy = true;
                   serviceResults = [];
-                  progress = 'آزمون مقصدهای تلگرام و اینستاگرام از مسیر اتصال Xray…';
+                  mediaResults = [];
+                  progress = 'آزمون HTTPS و دریافت تصویر از CDNهای تلگرام و اینستاگرام…';
                 });
                 try {
                   final testedProfile = selectedConfig;
@@ -2521,13 +2561,17 @@ class _HomePageState extends State<HomePage> {
                       if (dialogContext.mounted) updateDialog(() => progress = message);
                     },
                   );
-                  if (testedProfile != null) await _recordServiceCompatibility(testedProfile, found);
+                  final mediaFound = await MediaAssetDiagnostics.run(onProgress: (message) {
+                    if (dialogContext.mounted) updateDialog(() => progress = message);
+                  });
+                  if (testedProfile != null) await _recordServiceCompatibility(testedProfile, found, mediaResults: mediaFound);
                   if (dialogContext.mounted) updateDialog(() {
                     serviceResults = found;
+                    mediaResults = mediaFound;
                     serviceBusy = false;
                     progress = testedProfile == null
-                        ? 'نتیجه نمایش داده شد، اما سرور انتخاب‌شده برای ثبت امتیاز مشخص نبود.'
-                        : 'نتیجه برای سرور انتخاب‌شده ذخیره شد؛ رتبه‌بندی با وزن بیشتر اینستاگرام به‌روزرسانی شد.';
+                        ? 'نتیجه نمایش داده شد؛ سرور برای ثبت امتیاز مشخص نبود.'
+                        : 'نتیجه HTTPS و دریافت تصویر برای همین پروفایل شبکه ذخیره شد.';
                   });
                 } catch (error) {
                   if (dialogContext.mounted) updateDialog(() {
@@ -3292,6 +3336,27 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 5),
       const Text('مدیریت موتور، حریم خصوصی و رفتار شبکه', style: TextStyle(fontSize: 12, color: Colors.white60)),
       const SizedBox(height: 16),
+      Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('پروفایل اپراتور برای رتبه‌بندی سرورها', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+          const SizedBox(height: 5),
+          Text('شبکه فعلی: ${_networkTypeLabel()} · نتیجه‌ها جداگانه برای اپراتور و نوع اتصال نگهداری می‌شوند.', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<CarrierProfile>(
+            value: selectedCarrier,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'اپراتور / نوع اینترنت', border: OutlineInputBorder()),
+            items: CarrierProfile.values.map((item) => DropdownMenuItem(value: item, child: Text(item.label))).toList(),
+            onChanged: (value) async {
+              if (value == null) return;
+              setState(() => selectedCarrier = value);
+              await _saveNetworkSettings();
+            },
+          ),
+          const SizedBox(height: 4),
+          const Text('انتخاب دستی است؛ برنامه به شماره تلفن یا اطلاعات سیم‌کارت دسترسی نمی‌گیرد.', style: TextStyle(fontSize: 10, color: Colors.white54)),
+        ],
+      ))),
       _settingsAction(Icons.tune_rounded, 'تنظیمات پیشرفته شبکه', 'DNS، IPv6 و مسیریابی هوشمند', _showNetworkSettings),
       _settingsAction(Icons.shield_rounded, 'محافظت هنگام قطع VPN (Kill Switch)', 'راهنمای فعال‌سازی قفل سراسری اندروید', _showKillSwitchGuide),
       Card(child: SwitchListTile(
