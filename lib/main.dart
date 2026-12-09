@@ -976,7 +976,7 @@ class _HomePageState extends State<HomePage> {
     if (!connected || speedTestBusy) return;
     // Aether mode excludes the app UID from Android's VPN. A probe from this
     // process would bypass both Xray and Aether, so never report it as VPN speed.
-    if (useAetherEngine) {
+    if (_activeUsesAether) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('در حالت Aether، آزمون سرعت این برنامه از مسیر تونل قابل‌اندازه‌گیری نیست.'),
       ));
@@ -1123,7 +1123,7 @@ class _HomePageState extends State<HomePage> {
         : proxyChainConfigs.length > 1
             ? 'زنجیره ${proxyChainConfigs.length} مرحله‌ای'
             : label(link, 0);
-    if (useAetherEngine) {
+    if (_activeUsesAether) {
       _sessionServerLabel = '$_sessionServerLabel · Aether';
     }
     final startTraffic = await _readUidTrafficStats();
@@ -2041,7 +2041,7 @@ class _HomePageState extends State<HomePage> {
       'Time: ${DateTime.now().toIso8601String()}',
       'Platform: ${Platform.operatingSystem}',
       'Xray: $coreVersion',
-      'Engine: ${useAetherEngine ? 'Aether + Xray' : 'Xray'}',
+      'Engine: ${_activeUsesAether ? 'Aether + Xray' : (_aetherFallbackActive ? 'Xray fallback' : 'Xray')}',
       'IPv6 enabled: $ipv6Enabled',
       'Aether running: $running',
       '',
@@ -2077,7 +2077,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _verifyTunnelTraffic() async {
     final token = ++_trafficProbeToken;
-    if (useAetherEngine) {
+    if (_activeUsesAether) {
       if (mounted) setState(() => connectionInfo =
         'هسته اتصال فعال است؛ آزمون عبور ترافیک برنامه در حالت Aether قابل انتساب به تونل نیست.');
       return;
@@ -2225,7 +2225,7 @@ class _HomePageState extends State<HomePage> {
       }
       if (!started) throw StateError('موتور Xray نتوانست تونل VPN را راه‌اندازی کند.');
       if (mounted) setState(() => connectionInfo = _aetherFallbackActive
-          ? 'Aether در دسترس نبود؛ اتصال با Xray برقرار شد.'
+          ? 'Aether در دسترس نبود؛ موتور Xray راه‌اندازی شد و در انتظار وضعیت تونل است.'
           : 'هسته راه‌اندازی شد؛ در انتظار تأیید وضعیت تونل…');
     } on TimeoutException catch (error) {
       var timeoutDetail = error.toString();
@@ -2328,7 +2328,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> runGithubHunter() async {
     if (githubHunterBusy || loading || testing || !engineReady) return;
-    if (useAetherEngine) {
+    if (_activeUsesAether) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('شکارچی در حالت Aether هنوز به پراکسی محلی Aether متصل نیست؛ برای جست‌وجوی قابل‌انتساب، موتور Xray را انتخاب کنید.'),
         duration: Duration(seconds: 5),
@@ -2640,7 +2640,7 @@ class _HomePageState extends State<HomePage> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, refreshDialog) {
           Future<void> runAudit() async {
-            if (!connected || auditBusy || useAetherEngine) return;
+            if (!connected || auditBusy || _activeUsesAether) return;
             refreshDialog(() {
               auditBusy = true;
               auditResults = {};
@@ -2720,14 +2720,14 @@ class _HomePageState extends State<HomePage> {
                     auditRow('IPv6 در تنظیمات', ipv6Enabled ? 'فعال' : 'غیرفعال', warning: !ipv6Enabled),
                     auditRow('DNS انتخابی', activeDns),
                     auditRow('سرورهای پاسخ‌گو', '$healthy از $total', warning: healthy == 0),
-                    auditRow('Aether', useAetherEngine ? 'فعال · آزمایشی' : 'غیرفعال', warning: useAetherEngine),
+                    auditRow('Aether', _activeUsesAether ? 'فعال · آزمایشی' : (_aetherFallbackActive ? 'ناموفق · Xray جایگزین' : 'غیرفعال'), warning: _activeUsesAether || _aetherFallbackActive),
                     const Divider(),
                     Align(
                       alignment: Alignment.centerRight,
                       child: Text('آزمون زنده IP و نشت DNS', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
                     ),
                     const SizedBox(height: 6),
-                    if (useAetherEngine)
+                    if (_activeUsesAether)
                       const Text(
                         'برای جلوگیری از حلقه مسیریابی، ترافیک خود برنامه در حالت Aether از VPN مستثنا است؛ بنابراین آزمون داخل برنامه نمی‌تواند مسیر Aether را معتبر اندازه‌گیری کند. برای این حالت فعلاً آزمون را اجرا نکنید.',
                         style: TextStyle(fontSize: 11, color: Colors.amberAccent),
@@ -2782,7 +2782,7 @@ class _HomePageState extends State<HomePage> {
             ),
             actions: [
               TextButton(
-                onPressed: !connected || auditBusy || useAetherEngine ? null : runAudit,
+                onPressed: !connected || auditBusy || _activeUsesAether ? null : runAudit,
                 child: Text(auditBusy ? 'در حال بررسی…' : 'اجرای آزمون شبکه'),
               ),
               TextButton(
@@ -2910,7 +2910,7 @@ class _HomePageState extends State<HomePage> {
           ),
           actions: [
             TextButton(
-              onPressed: busy || serviceBusy || !connected || useAetherEngine || selectedConfig == null ? null : () async {
+              onPressed: busy || serviceBusy || !connected || _activeUsesAether || selectedConfig == null ? null : () async {
                 updateDialog(() {
                   serviceBusy = true;
                   serviceResults = [];
@@ -2947,7 +2947,7 @@ class _HomePageState extends State<HomePage> {
               child: Text(serviceBusy ? 'در حال بررسی سرویس‌ها…' : 'تست تلگرام و اینستاگرام'),
             ),
             TextButton(
-              onPressed: busy || serviceBusy || (connected && useAetherEngine) ? null : () async {
+              onPressed: busy || serviceBusy || _activeUsesAether ? null : () async {
                 updateDialog(() {
                   busy = true;
                   results = [];
@@ -3460,14 +3460,14 @@ class _HomePageState extends State<HomePage> {
         status: githubHunterStatus,
         onStop: hunterStopAvailable ? stopGithubHunter : null,
         actionLabel: 'شروع شکار هوشمند',
-        onRun: loading || testing || configForgeBusy || useAetherEngine || !engineReady ? null : runGithubHunter,
+        onRun: loading || testing || configForgeBusy || _activeUsesAether || !engineReady ? null : runGithubHunter,
         capabilities: const [
           'جست‌وجو در چند منبع عمومی، نه فقط GitHub',
           'حذف موارد تکراری و ورودی‌های با ساختار نامعتبر',
           'آزمون تأخیر اولیه و مرتب‌سازی نتایج پاسخ‌گو',
           'انتخاب دستی و ذخیره در گروه کانفیگ‌های برتر اینترنت',
         ],
-        notice: useAetherEngine ? 'در حالت Aether، درخواست‌های شکارچی هنوز از پراکسی Aether عبور داده نمی‌شوند. برای جست‌وجو و آزمون قابل‌انتساب، موتور Xray را انتخاب کنید. پاسخ‌گویی اولیه نیز تضمین اتصال کامل تونل نیست.' : 'این ابزار فقط با فشردن دکمه اجرا می‌شود. پاسخ‌گویی در آزمون تأخیر، تضمین اتصال کامل تونل یا عبور ترافیک نیست.',
+        notice: _activeUsesAether ? 'در حالت Aether، درخواست‌های شکارچی هنوز از پراکسی Aether عبور داده نمی‌شوند. برای جست‌وجو و آزمون قابل‌انتساب، موتور Xray را انتخاب کنید. پاسخ‌گویی اولیه نیز تضمین اتصال کامل تونل نیست.' : 'این ابزار فقط با فشردن دکمه اجرا می‌شود. پاسخ‌گویی در آزمون تأخیر، تضمین اتصال کامل تونل یا عبور ترافیک نیست.',
       ),
       SmartToolPage(
         title: 'سازنده هوشمند کانفیگ',
@@ -3616,7 +3616,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 9),
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: githubHunterBusy || configForgeBusy || loading || testing || useAetherEngine || !engineReady ? null : runGithubHunter,
+            onPressed: githubHunterBusy || configForgeBusy || loading || testing || _activeUsesAether || !engineReady ? null : runGithubHunter,
             icon: githubHunterBusy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.radar_rounded, size: 18),
@@ -3751,7 +3751,7 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
-        onPressed: githubHunterBusy || configForgeBusy || loading || testing || useAetherEngine || !engineReady ? null : runGithubHunter,
+        onPressed: githubHunterBusy || configForgeBusy || loading || testing || _activeUsesAether || !engineReady ? null : runGithubHunter,
         icon: githubHunterBusy
           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
           : const Icon(Icons.radar_rounded),
@@ -3854,7 +3854,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _checkForUpdates() async {
     if (updateCheckBusy) return;
-    if (connected && useAetherEngine) {
+    if (_activeUsesAether) {
       setState(() => updateStatus =
           'در حالت Aether، بررسی API از مسیر مستقیم برنامه انجام می‌شود؛ برای دریافت نسخه، صفحه انتشارها را در مرورگر باز کنید.');
       return;
@@ -3971,7 +3971,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: OutlinedButton.icon(
-                onPressed: updateCheckBusy || (connected && useAetherEngine) ? null : _checkForUpdates,
+                onPressed: updateCheckBusy || _activeUsesAether ? null : _checkForUpdates,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: const Text('بررسی نسخه جدید'),
               )),
