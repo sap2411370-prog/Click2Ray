@@ -62,4 +62,14 @@ void main() {
 
     expect(result.first, 'fresh');
   });
+  test('does not prioritize a recent success when a newer probe failed', () {
+    final result = planner.rank([
+      candidate('recently-broken', score: 1, ping: -1, tested: now,
+          connected: now.subtract(const Duration(hours: 1))),
+      candidate('working', score: 20, ping: 45, tested: now),
+    ], now: now, lastSuccessfulId: 'recently-broken');
+
+    expect(result.first, 'working');
+  });
+
 }
