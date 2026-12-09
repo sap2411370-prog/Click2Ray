@@ -3681,7 +3681,7 @@ class _HomePageState extends State<HomePage> {
           ),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
-              onPressed: loading ? null : refreshFeeds,
+              onPressed: loading || connectionBusy || _activeUsesAether ? null : refreshFeeds,
               icon: loading
                   ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Icon(Icons.system_update_alt_rounded, size: 17),
@@ -3689,7 +3689,7 @@ class _HomePageState extends State<HomePage> {
             )),
             const SizedBox(width: 9),
             Expanded(child: FilledButton.icon(
-              onPressed: !engineReady ? null : testing
+              onPressed: !engineReady || connectionBusy || _activeUsesAether ? null : testing
                   ? () => setState(() => stopTestingRequested = true)
                   : testAllConfigs,
               icon: testing
@@ -3760,7 +3760,7 @@ class _HomePageState extends State<HomePage> {
           style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900),
         )),
         TextButton.icon(
-          onPressed: !engineReady ? null : testing
+          onPressed: !engineReady || connectionBusy || _activeUsesAether ? null : testing
               ? () => setState(() => stopTestingRequested = true)
               : testAllConfigs,
           icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18),
@@ -3769,7 +3769,7 @@ class _HomePageState extends State<HomePage> {
       ]),
       const SizedBox(height: 4),
       OutlinedButton.icon(
-        onPressed: stabilityTestBusy || testing || !engineReady ? null : testStabilityAllConfigs,
+        onPressed: stabilityTestBusy || testing || connectionBusy || _activeUsesAether || !engineReady ? null : testStabilityAllConfigs,
         icon: stabilityTestBusy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.health_and_safety_rounded),
@@ -4257,7 +4257,7 @@ class _HomePageState extends State<HomePage> {
                               child: ListTile(
                                 dense: true,
                                 visualDensity: VisualDensity.compact,
-                                onTap: () => _selectAndTestConfig(visible[i]),
+                                onTap: _activeUsesAether || connectionBusy ? null : () => _selectAndTestConfig(visible[i]),
                                 leading: testingSingleConfigs.contains(visible[i])
                                     ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
                                     : Icon(
@@ -4302,7 +4302,7 @@ class _HomePageState extends State<HomePage> {
                                     dense: true,
                                     title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis),
                                     trailing: TextButton(
-                                      onPressed: testing || groupBusy ? null : () => _selectAndTestConfig(link),
+                                      onPressed: testing || groupBusy || connectionBusy || _activeUsesAether ? null : () => _selectAndTestConfig(link),
                                       child: const Text('تست'),
                                     ),
                                   ),
