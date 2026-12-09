@@ -58,6 +58,8 @@ class _HomePageState extends State<HomePage> {
   // Local observation timestamps; they do not claim the server's real creation date.
   final Map<String, Map<String, int>> serverLifecycle = {};
   final Map<String, double> serverDownloadMbps = {};
+  // Per-profile service probes collected while that profile is connected.
+  final Map<String, Map<String, int>> serviceCompatibility = {};
   final Map<String, String> configSourceByLink = {};
   final Map<String, List<int>> sourceQualityHistory = {};
   double? lastDownloadMbps;
@@ -154,6 +156,7 @@ class _HomePageState extends State<HomePage> {
     _loadNetworkSettings();
     _loadSessionHistory();
     _loadLatencyHistory();
+    _loadServiceCompatibility();
     _loadServerLifecycle();
     _loadHunterSourceQuality();
     _loadServerSpeeds();
@@ -422,6 +425,80 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _loadServiceCompatibility() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_service_compatibility');
+    if (raw == null) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map || !mounted) return;
+      setState(() {
+        for (final entry in decoded.entries) {
+          if (entry.value is! Map) continue;
+          final values = <String, int>{};
+          for (final field in (entry.value as Map).entries) {
+            if (field.value is num) values[field.key.toString()] = (field.value as num).toInt();
+          }
+          if (values.isNotEmpty) serviceCompatibility[entry.key.toString()] = values;
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _recordServiceCompatibility(
+    String link,
+    List<EndpointProbeResult> results,
+  ) async {
+    final instagram = results.where((item) => item.name.startsWith('Instagram')).toList();
+    final telegram = results.where((item) => item.name.startsWith('Telegram')).toList();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    serviceCompatibility[link] = <String, int>{
+      'instagramPassed': instagram.where((item) => item.dnsSucceeded && item.httpsSucceeded).length,
+      'instagramTotal': instagram.length,
+      'telegramPassed': telegram.where((item) => item.dnsSucceeded && item.httpsSucceeded).length,
+      'telegramTotal': telegram.length,
+      'testedAt': now,
+    };
+    if (mounted) setState(() {});
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_service_compatibility', jsonEncode(serviceCompatibility));
+  }
+
+  String _serviceCompatibilityLabel(String link) {
+    final sample = serviceCompatibility[link];
+    if (sample == null) return 'سازگاری سرویس تست نشده';
+    final testedAt = sample['testedAt'] ?? 0;
+    final age = DateTime.now().millisecondsSinceEpoch - testedAt;
+    if (age > const Duration(hours: 72).inMilliseconds) return 'نتیجه سازگاری قدیمی';
+    final igTotal = sample['instagramTotal'] ?? 0;
+    final tgTotal = sample['telegramTotal'] ?? 0;
+    if (igTotal == 0 || tgTotal == 0) return 'داده سازگاری ناقص';
+    final ig = (sample['instagramPassed'] ?? 0) / igTotal;
+    final tg = (sample['telegramPassed'] ?? 0) / tgTotal;
+    final score = (ig * 75) + (tg * 25);
+    if (score >= 85) return 'سازگاری سرویس خوب';
+    if (score >= 60) return 'سازگاری سرویس متوسط';
+    return 'سازگاری سرویس ضعیف';
+  }
+
+  double _serviceCompatibilityPenalty(String link) {
+    final sample = serviceCompatibility[link];
+    if (sample == null) return 0;
+    final testedAt = sample['testedAt'] ?? 0;
+    final age = DateTime.now().millisecondsSinceEpoch - testedAt;
+    if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 0;
+    final igTotal = sample['instagramTotal'] ?? 0;
+    final tgTotal = sample['telegramTotal'] ?? 0;
+    if (igTotal <= 0 || tgTotal <= 0) return 0;
+    final igFailure = 1 - ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0);
+    final tgFailure = 1 - ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0);
+    final freshness = age <= const Duration(hours: 6).inMilliseconds
+        ? 1.0
+        : age <= const Duration(hours: 24).inMilliseconds ? 0.75 : 0.4;
+    // Instagram receives higher weight because the reported failure is there.
+    return ((igFailure * 90) + (tgFailure * 25)) * freshness;
+  }
+
   Future<void> _loadHunterSourceQuality() async {
     final prefs = await SharedPreferences.getInstance();
     try {
@@ -605,7 +682,8 @@ class _HomePageState extends State<HomePage> {
         ? 20.0
         : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
     return delay + reliabilityPenalty + jitterPenalty +
-        freshnessPenalty + speedPenalty + _sourceQualityPenalty(link);
+        freshnessPenalty + speedPenalty + _sourceQualityPenalty(link) +
+        _serviceCompatibilityPenalty(link);
   }
 
   String _stabilityLabel(String link) {
@@ -645,6 +723,7 @@ class _HomePageState extends State<HomePage> {
     final speedPenalty = measuredSpeed == null
         ? 20.0
         : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
+    final servicePenalty = _serviceCompatibilityPenalty(link);
     final rankCost = _serverRankCost(link);
 
     Widget metric(String title, String value, {Color? color}) => Padding(
@@ -680,6 +759,9 @@ class _HomePageState extends State<HomePage> {
                 metric('وضعیت سلامت سرور', _serverHealthLabel(link)),
                 metric('امتیاز سلامت بر پایه تست‌های محلی', '${_serverHealthScore(link).toStringAsFixed(0)} از ۱۰۰'),
                 metric('آخرین آزمایش', _lastTestAgeLabel(link)),
+                metric('سازگاری تلگرام و اینستاگرام', _serviceCompatibilityLabel(link)),
+                metric('جریمه ناسازگاری سرویس‌ها', serviceCompatibility.containsKey(link)
+                    ? servicePenalty.toStringAsFixed(1) : 'هنوز آزمایش نشده'),
                 metric('سرعت دانلود ثبت‌شده', measuredSpeed == null
                     ? 'اندازه‌گیری نشده' : '${_formatMbps(measuredSpeed)} Mbps'),
                 const Divider(height: 18, color: Colors.white24),
@@ -689,6 +771,7 @@ class _HomePageState extends State<HomePage> {
                 metric('جریمه جیتر', '${jitterPenalty.toStringAsFixed(1)}'),
                 metric('جریمه قدیمی بودن تست', '${freshnessPenalty.toStringAsFixed(1)}'),
                 metric('جریمه سرعت دانلود', '${speedPenalty.toStringAsFixed(1)}'),
+                metric('جریمه سازگاری برنامه‌ها', '${servicePenalty.toStringAsFixed(1)}'),
                 metric('امتیاز نهایی رتبه‌بندی',
                   rankCost >= 1000000000 ? 'فعلاً رتبه ندارد' : rankCost.toStringAsFixed(1),
                   color: const Color(0xFF48D8F0)),
@@ -2342,16 +2425,20 @@ class _HomePageState extends State<HomePage> {
                   progress = 'آزمون مقصدهای تلگرام و اینستاگرام از مسیر اتصال Xray…';
                 });
                 try {
+                  final testedProfile = selectedConfig;
                   final found = await NetworkEndpointDiagnostics.run(
                     targets: NetworkEndpointDiagnostics.serviceEndpoints,
                     onProgress: (message) {
                       if (dialogContext.mounted) updateDialog(() => progress = message);
                     },
                   );
+                  if (testedProfile != null) await _recordServiceCompatibility(testedProfile, found);
                   if (dialogContext.mounted) updateDialog(() {
                     serviceResults = found;
                     serviceBusy = false;
-                    progress = 'آزمون مسیر سرویس‌ها کامل شد؛ نتیجه را با بارگذاری واقعی برنامه مقایسه کنید.';
+                    progress = testedProfile == null
+                        ? 'نتیجه نمایش داده شد، اما سرور انتخاب‌شده برای ثبت امتیاز مشخص نبود.'
+                        : 'نتیجه برای سرور انتخاب‌شده ذخیره شد؛ رتبه‌بندی با وزن بیشتر اینستاگرام به‌روزرسانی شد.';
                   });
                 } catch (error) {
                   if (dialogContext.mounted) updateDialog(() {
@@ -2395,6 +2482,7 @@ class _HomePageState extends State<HomePage> {
                   'Click2Ray DNS / HTTPS diagnostic',
                   'Time: ${DateTime.now().toIso8601String()}',
                   'Network type: ${_networkTypeLabel()}',
+                  'Selected profile: ${selectedConfig == null ? 'unknown' : label(selectedConfig!, 0)}',
                   if (results.isNotEmpty) ...[
                     'General summary: ${NetworkDiagnosticSummary.from(results).title}',
                     NetworkDiagnosticSummary.from(results).detail,
@@ -3289,7 +3377,7 @@ class _HomePageState extends State<HomePage> {
                                       ),
                                 title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                                 subtitle: Text(
-                                  '${delays[visible[i]] == null ? 'در انتظار تست' : delays[visible[i]]! > 0 ? '${delays[visible[i]]} ms' : 'بدون پاسخ'} · ${_stabilityLabel(visible[i])} · ${_serverHealthLabel(visible[i])}',
+                                  '${delays[visible[i]] == null ? 'در انتظار تست' : delays[visible[i]]! > 0 ? '${delays[visible[i]]} ms' : 'بدون پاسخ'} · ${_stabilityLabel(visible[i])} · ${_serverHealthLabel(visible[i])} · ${_serviceCompatibilityLabel(visible[i])}',
                                   style: const TextStyle(fontSize: 9, color: Colors.white54),
                                 ),
                                 trailing: Row(
