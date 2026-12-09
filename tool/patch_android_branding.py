@@ -79,7 +79,7 @@ if gradle_file is None:
 gradle_source = gradle_file.read_text(encoding="utf-8")
 if "useLegacyPackaging" not in gradle_source:
     gradle_source, count = re.subn(
-        r"(android\\s*\\{)",
+        r"(android\s*\{)",
         lambda match: match.group(1) + """
     packaging {
         jniLibs {
