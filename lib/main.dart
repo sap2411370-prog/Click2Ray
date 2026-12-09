@@ -967,9 +967,10 @@ class _HomePageState extends State<HomePage> {
       }
       final downloadSeconds = downloadWatch.elapsedMicroseconds / 1000000;
       if (downloadSeconds <= 0) throw const FormatException('زمان‌سنج دانلود معتبر نیست');
-      downloadMbps = received * 8 / downloadSeconds / 1000000;
+      final measuredDownloadMbps = received * 8 / downloadSeconds / 1000000;
+      downloadMbps = measuredDownloadMbps;
       if (mounted) setState(() {
-        lastDownloadMbps = downloadMbps;
+        lastDownloadMbps = measuredDownloadMbps;
         lastSpeedTestAt = DateTime.now();
       });
 
@@ -999,11 +1000,11 @@ class _HomePageState extends State<HomePage> {
         lastUploadMbps = uploadMbps;
         lastSpeedTestAt = DateTime.now();
         lastSpeedTestServer = label(testedServer, 0);
-        serverDownloadMbps[testedServer] = downloadMbps!;
+        serverDownloadMbps[testedServer] = measuredDownloadMbps;
       });
       try { await _saveServerSpeeds(); } catch (_) {}
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('دانلود: ${_formatMbps(downloadMbps)} Mbps · آپلود: ${_formatMbps(uploadMbps)} Mbps'),
+        content: Text('دانلود: ${_formatMbps(measuredDownloadMbps)} Mbps · آپلود: ${_formatMbps(uploadMbps)} Mbps'),
         duration: const Duration(seconds: 4),
       ));
     } catch (error) {
