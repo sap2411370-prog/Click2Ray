@@ -41,6 +41,16 @@ void main() {
     expect(result.generatedVariants, 1);
   });
 
+  test('preserves repeated transport parameters when changing fingerprint', () {
+    const repeated = 'vless://11111111-1111-1111-1111-111111111111@example.com:443'
+        '?encryption=none&security=tls&sni=example.com&alpn=h2&alpn=http%2F1.1&type=ws&fp=chrome';
+    final result = forge.forge([repeated]);
+    final generated = result.candidates.where((item) => item.generated).first;
+    final uri = Uri.parse(generated.config);
+    expect(uri.queryParametersAll['alpn'], ['h2', 'http/1.1']);
+    expect(uri.queryParameters['fp'], isNot('chrome'));
+  });
+
   test('rejects malformed or incomplete endpoints', () {
     final result = forge.forge(['not-a-config', 'vless://uuid@']);
     expect(result.candidates, isEmpty);
