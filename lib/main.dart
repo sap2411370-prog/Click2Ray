@@ -143,6 +143,7 @@ class _HomePageState extends State<HomePage> {
       final nowConnected = (state.contains('connected') || state.contains('running')) &&
           !state.contains('disconnected');
       final isStopped = state.contains('disconnected') || state.contains('stopped');
+      if (isStopped) _trafficProbeToken++;
       setState(() {
         connected = nowConnected;
         if (isStopped) connected = false;
@@ -2022,6 +2023,13 @@ class _HomePageState extends State<HomePage> {
       }
       if (mounted) setState(() => connectionInfo = 'مرحله ۲/۴ · آماده‌سازی مجوز VPN…');
       final chainLinks = proxyChainConfigs.isEmpty ? <String>[link] : proxyChainConfigs;
+      for (final chainLink in chainLinks) {
+        final chainCheck = const ConfigPreflightValidator().validate(chainLink);
+        if (!chainCheck.valid) {
+          if (mounted) setState(() => connectionInfo = 'کانفیگ زنجیره رد شد: ${chainCheck.reason}');
+          return;
+        }
+      }
       final chainJson = chainLinks.map((item) => V2ray.parseFromURL(item).getFullConfiguration()).toList();
       var effectiveConfig = _runtimeConfig(XrayProxyChainBuilder.compose(chainJson));
       if (useAetherEngine) effectiveConfig = XrayAetherRouter.attach(effectiveConfig);
