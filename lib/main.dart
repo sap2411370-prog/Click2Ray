@@ -113,6 +113,7 @@ class _HomePageState extends State<HomePage> {
   String domainStrategy = 'IPIfNonMatch';
   List<String> proxyChainConfigs = [];
   bool githubHunterBusy = false;
+  bool configForgeBusy = false;
   bool autoSwitchEnabled = true;
   bool autoReconnectOnNetworkChange = true;
   bool _networkChangePending = false;
@@ -127,6 +128,7 @@ class _HomePageState extends State<HomePage> {
   String? _sessionServerLabel;
   List<Map<String, dynamic>> _sessionHistory = [];
   String githubHunterStatus = 'آماده جست‌وجو در منابع عمومی اینترنت';
+  String configForgeStatus = 'آماده ساخت پروفایل از کانفیگ‌های موجود';
   String get activeDns => switch (dnsMode) {
     'google' => '8.8.8.8', 'custom' => customDns,
     'cloudflare_doh' => 'https://cloudflare-dns.com/dns-query',
@@ -2153,29 +2155,21 @@ class _HomePageState extends State<HomePage> {
       final report = await hunter.discoverDetailed(onProgress: (message) {
         if (mounted) setState(() => githubHunterStatus = message);
       });
-      final forged = const ClickConfigForge().forge(
-        report.configs,
-        sourceByConfig: report.configSources,
-        maxCandidates: 72,
-      );
-      if (mounted) {
-        setState(() => githubHunterStatus =
-            '${report.summary} · Forge: ${forged.generatedVariants} پروفایل جایگزین');
-      }
+      if (mounted) setState(() => githubHunterStatus = report.summary);
       final existing = <String>{
         ...nodesByFeed.values.expand((items) => items),
         ...personalGroups.values.expand((items) => items),
       };
       final candidates = <String>[];
       final candidateSources = <String, String>{};
-      for (final forgedCandidate in forged.candidates) {
-        final link = forgedCandidate.config;
-        if (existing.contains(link)) continue;
+      for (final rawLink in report.configs) {
+        final link = rawLink.trim();
+        if (link.isEmpty || existing.contains(link)) continue;
         try {
           final parsed = V2ray.parseFromURL(link);
           parsed.getFullConfiguration();
           candidates.add(link);
-          final source = '${forgedCandidate.source} · ${forgedCandidate.strategy}';
+          final source = report.configSources[link] ?? 'منبع عمومی';
           candidateSources[link] = source;
           configSourceByLink[link] = source;
         } catch (_) {}
@@ -2227,7 +2221,7 @@ class _HomePageState extends State<HomePage> {
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
-        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو در آزمون تأخیر از ${candidates.length} مورد · ${forged.rejectedInputs} ورودی ناقص حذف‌شده · ${forged.generatedVariants} پروفایل جایگزین · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
+        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو در آزمون تأخیر از ${candidates.length} مورد · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
       });
       if (measured.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2241,7 +2235,7 @@ class _HomePageState extends State<HomePage> {
         context: context,
         builder: (ctx) => StatefulBuilder(builder: (ctx, refreshDialog) =>
           AlertDialog(
-            title: const Text('شکارچی + سازنده هوشمند کانفیگ'),
+            title: const Text('نتایج شکارچی هوشمند'),
             content: SizedBox(
               width: 520,
               height: 440,
@@ -2319,6 +2313,100 @@ class _HomePageState extends State<HomePage> {
     } finally {
       hunter.close();
       if (mounted) setState(() => githubHunterBusy = false);
+    }
+  }
+
+
+  /// Creates TLS fingerprint variants from configurations already saved by the user.
+  /// It never discovers endpoints or fabricates server credentials.
+  Future<void> runConfigForge() async {
+    if (configForgeBusy || githubHunterBusy || loading || testing || !engineReady) return;
+    final sourceConfigs = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+    }.toList();
+    if (sourceConfigs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ابتدا کانفیگ وارد کنید یا از شکارچی کانفیگ بگیرید.')),
+      );
+      return;
+    }
+    setState(() { configForgeBusy = true; configForgeStatus = 'در حال بررسی و ساخت پروفایل‌های جایگزین…'; });
+    try {
+      final sourceMap = <String, String>{
+        for (final config in sourceConfigs) config: configSourceByLink[config] ?? 'کانفیگ‌های ذخیره‌شده',
+      };
+      final result = const ClickConfigForge().forge(sourceConfigs, sourceByConfig: sourceMap, maxCandidates: 180);
+      final generated = <ConfigForgeCandidate>[];
+      for (final candidate in result.candidates.where((item) => item.generated)) {
+        try {
+          final parsed = V2ray.parseFromURL(candidate.config);
+          parsed.getFullConfiguration();
+          generated.add(candidate);
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      if (generated.isEmpty) {
+        setState(() => configForgeStatus = 'پروفایل جایگزین جدیدی ساخته نشد · ${result.rejectedInputs} ورودی نامعتبر');
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('از کانفیگ‌های موجود، پروفایل TLS جایگزین قابل‌ساختی پیدا نشد.')));
+        return;
+      }
+      final selected = <String>{};
+      final chosen = await showDialog<List<String>>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(builder: (ctx, refreshDialog) => AlertDialog(
+          title: const Text('پروفایل‌های ساخته‌شده'),
+          content: SizedBox(width: 520, height: 420, child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('${generated.length} پروفایل TLS از کانفیگ‌های موجود ساخته شد. آدرس سرور، پورت و اطلاعات احراز هویت تغییر نکرده‌اند. ساخت پروفایل به معنی تأیید اتصال یا عبور ترافیک نیست.',
+                style: const TextStyle(fontSize: 11, color: Colors.white60)),
+              const SizedBox(height: 8),
+              Expanded(child: ListView.builder(
+                itemCount: generated.length,
+                itemBuilder: (ctx, index) {
+                  final item = generated[index];
+                  return CheckboxListTile(
+                    dense: true,
+                    value: selected.contains(item.config),
+                    onChanged: (value) => refreshDialog(() {
+                      if (value == true) { selected.add(item.config); } else { selected.remove(item.config); }
+                    }),
+                    title: Text(item.strategy, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                    subtitle: Text('${item.config.split('://').first.toUpperCase()} · منبع: ${item.source}',
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                    controlAffinity: ListTileControlAffinity.leading,
+                  );
+                },
+              )),
+            ],
+          )),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+            TextButton(onPressed: () => refreshDialog(() { selected..clear()..addAll(generated.map((item) => item.config)); }), child: const Text('انتخاب همه')),
+            FilledButton(onPressed: selected.isEmpty ? null : () => Navigator.pop(ctx, selected.toList()),
+              child: Text('ذخیره انتخاب‌شده‌ها (${selected.length})')),
+          ],
+        )),
+      );
+      if (chosen == null || chosen.isEmpty || !mounted) return;
+      const groupName = 'پروفایل‌های ساخته‌شده';
+      setState(() {
+        personalGroups.putIfAbsent(groupName, () => []);
+        for (final config in chosen) {
+          if (!personalGroups[groupName]!.contains(config)) personalGroups[groupName]!.add(config);
+          configSourceByLink[config] = 'Click Config Forge · TLS fingerprint';
+        }
+        configForgeStatus = '${chosen.length} پروفایل در گروه اختصاصی ذخیره شد';
+        info = configForgeStatus;
+      });
+      await _savePersonalConfigs();
+      await _saveAllConfigs();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${chosen.length} پروفایل در گروه «پروفایل‌های ساخته‌شده» ذخیره شد.')));
+    } catch (e) {
+      if (mounted) setState(() => configForgeStatus = 'ساخت پروفایل ناموفق بود: $e');
+    } finally {
+      if (mounted) setState(() => configForgeBusy = false);
     }
   }
 
@@ -3258,11 +3346,20 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 9),
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: githubHunterBusy || loading || testing || !engineReady ? null : runGithubHunter,
+            onPressed: githubHunterBusy || configForgeBusy || loading || testing || !engineReady ? null : runGithubHunter,
             icon: githubHunterBusy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.travel_explore_rounded, size: 18),
-            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی + سازنده هوشمند کانفیگ',
+              : const Icon(Icons.radar_rounded, size: 18),
+            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ',
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+          )),
+          const SizedBox(height: 8),
+          SizedBox(width: double.infinity, child: OutlinedButton.icon(
+            onPressed: configForgeBusy || githubHunterBusy || loading || testing || !engineReady ? null : runConfigForge,
+            icon: configForgeBusy
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.auto_fix_high_rounded, size: 18),
+            label: Text(configForgeBusy ? configForgeStatus : 'سازنده هوشمند کانفیگ',
               maxLines: 1, overflow: TextOverflow.ellipsis),
           )),
           OutlinedButton.icon(
@@ -3384,11 +3481,20 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
-        onPressed: githubHunterBusy || loading || testing || !engineReady ? null : runGithubHunter,
+        onPressed: githubHunterBusy || configForgeBusy || loading || testing || !engineReady ? null : runGithubHunter,
         icon: githubHunterBusy
           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-          : const Icon(Icons.travel_explore_rounded),
-        label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ از GitHub',
+          : const Icon(Icons.radar_rounded),
+        label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ',
+          maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      const SizedBox(height: 7),
+      OutlinedButton.icon(
+        onPressed: configForgeBusy || githubHunterBusy || loading || testing || !engineReady ? null : runConfigForge,
+        icon: configForgeBusy
+          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : const Icon(Icons.auto_fix_high_rounded),
+        label: Text(configForgeBusy ? configForgeStatus : 'سازنده هوشمند کانفیگ',
           maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       if (testing) ...[
