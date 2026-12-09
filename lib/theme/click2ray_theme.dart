@@ -10,6 +10,8 @@ abstract final class Click2RayTheme {
   static const Color cyanBright = Color(0xFF48D8F0);
   static const Color mint = Color(0xFF54E0B0);
   static const Color text = Color(0xFFEAF6FC);
+  static const Color glowBlue = Color(0x3348D8F0);
+  static const Color glowMint = Color(0x2254E0B0);
 
   static ThemeData get dark {
     final scheme = ColorScheme.fromSeed(seedColor: cyan, brightness: Brightness.dark, surface: surface);
@@ -40,7 +42,33 @@ abstract final class Click2RayTheme {
         focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: cyan, width: 1.4)),
         labelStyle: const TextStyle(color: Color(0xFF9BB4C5)),
       ),
-      listTileTheme: const ListTileThemeData(iconColor: cyanBright, textColor: text),
+      listTileTheme: const ListTileThemeData(
+        iconColor: cyanBright, textColor: text,
+        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: cyan, foregroundColor: const Color(0xFF04131E),
+          disabledBackgroundColor: surfaceRaised, disabledForegroundColor: Colors.white38,
+          elevation: 0, padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: .1),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: cyanBright, side: const BorderSide(color: Color(0x6648D8F0)),
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: cyanBright,
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? Colors.white : const Color(0xFF9BB4C5)),
         trackColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? cyan.withOpacity(.55) : border),
