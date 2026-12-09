@@ -41,7 +41,7 @@ class Click2RayUpdateChecker {
     final decoded = jsonDecode(response.body);
     if (decoded is! Map) throw const FormatException('پاسخ انتشار معتبر نیست.');
     final tag = decoded['tag_name']?.toString().trim() ?? '';
-    final version = tag.replaceFirst(RegExp(r'^[vV]'), '');
+    final version = _extractVersion(tag);
     final page = decoded['html_url']?.toString() ?? '';
     final assets = decoded['assets'];
     if (version.isEmpty || assets is! List) {
@@ -71,17 +71,24 @@ class Click2RayUpdateChecker {
     );
   }
 
+  static String _extractVersion(String value) {
+    final match = RegExp(r'(?:^|[^0-9])[vV]?(\d+(?:\.\d+){1,3})(?:$|[^0-9])')
+        .firstMatch(value);
+    return match?.group(1) ?? '';
+  }
+
   /// Compares numeric release components; returns -1, 0, or 1.
   static int compareVersions(String left, String right) {
-    List<int> parts(String value) => RegExp(r'\d+')
-        .allMatches(value)
-        .take(4)
-        .map((match) => int.tryParse(match.group(0)!) ?? 0)
+    List<int> parts(String value) => _extractVersion(value)
+        .split('.')
+        .where((part) => part.isNotEmpty)
+        .map((part) => int.tryParse(part) ?? 0)
         .toList();
 
     final a = parts(left);
     final b = parts(right);
-    for (var i = 0; i < 4; i++) {
+    if (a.isEmpty || b.isEmpty) return 0;
+    for (var i = 0; i < 3; i++) {
       final av = i < a.length ? a[i] : 0;
       final bv = i < b.length ? b[i] : 0;
       if (av < bv) return -1;
