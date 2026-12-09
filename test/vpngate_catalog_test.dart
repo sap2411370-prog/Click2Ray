@@ -97,7 +97,7 @@ void main() {
         (_) async => http.Response('#vpn_servers\nname,ip\nnode,192.0.2.1', 200),
       ));
 
-      expect(catalog.fetch(), throwsFormatException);
+      await expectLater(catalog.fetch(), throwsFormatException);
       catalog.close();
     });
 
@@ -106,7 +106,7 @@ void main() {
         (_) async => http.Response('unavailable', 503),
       ));
 
-      expect(catalog.fetch(), throwsException);
+      await expectLater(catalog.fetch(), throwsException);
       catalog.close();
     });
   });
