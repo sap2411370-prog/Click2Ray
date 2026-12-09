@@ -1769,10 +1769,10 @@ class _HomePageState extends State<HomePage> {
     if (githubHunterBusy || loading || testing || !engineReady) return;
     setState(() {
       githubHunterBusy = true;
-      githubHunterStatus = 'در حال آماده‌سازی جست‌وجو…';
-      info = 'شکارچی هوشمند در حال بررسی مخازن عمومی GitHub است';
+      githubHunterStatus = 'در حال آماده‌سازی جست‌وجوی چندمنبعی…';
+      info = 'شکارچی هوشمند در حال بررسی منابع عمومی اینترنت و GitHub است';
     });
-    final hunter = GithubConfigHunter();
+    final hunter = InternetConfigHunter();
     try {
       final report = await hunter.discoverDetailed(onProgress: (message) {
         if (mounted) setState(() => githubHunterStatus = message);
@@ -1803,7 +1803,7 @@ class _HomePageState extends State<HomePage> {
           });
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(report.hadNetworkErrors
-                ? 'برخی درخواست‌های GitHub ناموفق بود. گزارش شکارچی را بررسی کنید.'
+                ? 'برخی منابع اینترنتی در دسترس نبودند. جزئیات در گزارش شکارچی آمده است.'
                 : 'کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد.')),
           );
         }
@@ -1836,7 +1836,7 @@ class _HomePageState extends State<HomePage> {
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
-        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد';
+        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو از ${candidates.length} مورد · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
       });
       if (measured.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -1850,7 +1850,7 @@ class _HomePageState extends State<HomePage> {
         context: context,
         builder: (ctx) => StatefulBuilder(builder: (ctx, refreshDialog) =>
           AlertDialog(
-            title: const Text('شکارچی هوشمند کانفیگ'),
+            title: const Text('شکارچی چندمنبعی کانفیگ'),
             content: SizedBox(
               width: 520,
               height: 440,
