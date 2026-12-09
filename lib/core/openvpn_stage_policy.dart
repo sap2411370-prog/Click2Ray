@@ -16,6 +16,10 @@ class OpenVpnStagePolicy {
     required bool wasConnected,
     required bool stageIsConnected,
     required Object stage,
+    bool wasRecovering = false,
+    bool stageIsConnecting = false,
   }) =>
-      stageIsConnected || (wasConnected && isRecovering(stage));
+      stageIsConnected ||
+      (wasConnected &&
+          (isRecovering(stage) || (wasRecovering && stageIsConnecting)));
 }
