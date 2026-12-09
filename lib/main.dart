@@ -69,6 +69,7 @@ class _HomePageState extends State<HomePage> {
   late final OpenVPN _openVpn;
   late final Future<void> _openVpnReady;
   bool _openVpnTrafficProbeBusy = false;
+  String? _openVpnBaselinePublicIp;
   bool _openVpnRecovering = false;
   String _activeVpnEngine = 'xray';
   String? _activeVpnServerLabel;
@@ -4626,6 +4627,11 @@ class _HomePageState extends State<HomePage> {
           _connectionQualityMonitor.resetSession();
         });
       }
+      // Capture the direct-route IP after the previous VPN has stopped. A
+      // successful HTTPS response alone does not prove that the new tunnel
+      // carries traffic; compare the exit IP against this baseline.
+      _openVpnBaselinePublicIp = await _fetchOpenVpnPublicIp()
+          .timeout(const Duration(seconds: 7), onTimeout: () => null);
       await _requestNotificationPermissionIfNeeded();
       await _openVpnReady.timeout(const Duration(seconds: 15));
       // Claim the VPN engine before clearing the Xray recovery guard. This
@@ -4705,24 +4711,43 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<String?> _fetchOpenVpnPublicIp() async {
+    final response = await http.get(
+      Uri.parse('https://api.ipify.org?format=json'),
+      headers: const {'Cache-Control': 'no-cache'},
+    ).timeout(const Duration(seconds: 7));
+    if (response.statusCode != 200) return null;
+    final decoded = jsonDecode(response.body);
+    final ip = decoded is Map ? decoded['ip'] : null;
+    if (ip is! String || InternetAddress.tryParse(ip) == null) return null;
+    return ip;
+  }
+
   Future<void> _verifyOpenVpnTraffic() async {
     if (_openVpnTrafficProbeBusy) return;
     _openVpnTrafficProbeBusy = true;
     try {
-      final response = await http.get(
-        Uri.parse('https://api.ipify.org?format=json'),
-        headers: const {'Cache-Control': 'no-cache'},
-      ).timeout(const Duration(seconds: 7));
-      if (response.statusCode != 200) throw HttpException('HTTP ${response.statusCode}');
-      final decoded = jsonDecode(response.body);
-      final ip = decoded is Map ? decoded['ip'] : null;
-      if (ip is! String || InternetAddress.tryParse(ip) == null) {
-        throw const FormatException('پاسخ IP معتبر نیست');
-      }
+      final ip = await _fetchOpenVpnPublicIp();
+      if (ip == null) throw const FormatException('پاسخ IP معتبر دریافت نشد');
       if (!mounted || !connected || _activeVpnEngine != 'openvpn') return;
+      final baseline = _openVpnBaselinePublicIp;
+      if (baseline == null) {
+        setState(() {
+          _tunnelTrafficVerified = false;
+          connectionInfo = 'OpenVPN متصل گزارش شده؛ IP مستقیم قبل از اتصال ثبت نشد، بنابراین عبور ترافیک تونل قابل تأیید نیست.';
+        });
+        return;
+      }
+      if (ip == baseline) {
+        setState(() {
+          _tunnelTrafficVerified = false;
+          connectionInfo = 'OpenVPN متصل گزارش شده؛ IP خروجی تغییر نکرده و عبور ترافیک از تونل تأیید نشد.';
+        });
+        return;
+      }
       setState(() {
         _tunnelTrafficVerified = true;
-        connectionInfo = 'OpenVPN فعال است · درخواست HTTPS موفق · IP خروجی دریافت شد';
+        connectionInfo = 'OpenVPN فعال است · IP خروجی نسبت به اتصال مستقیم تغییر کرده است';
       });
     } catch (error) {
       if (!mounted || !connected || _activeVpnEngine != 'openvpn') return;
