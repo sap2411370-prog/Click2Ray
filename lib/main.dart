@@ -1172,7 +1172,7 @@ class _HomePageState extends State<HomePage> {
       return false;
     }
     final testedHealthy = available.where((link) => (delays[link] ?? -1) > 0).toList()
-      ..sort((a, b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
+      ..sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
     if (testedHealthy.length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('برای انتخاب زنجیره، ابتدا «تست سریع همه» را اجرا کنید تا حداقل دو سرور سالم مشخص شوند.'),
@@ -2503,7 +2503,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) {
         final healthy = nodes.where((link) => (delays[link] ?? -1) > 0).length;
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('تست گروه $title تمام شد · $healthy سرور سالم از ${nodes.length} · مرتب‌سازی بر اساس پینگ'),
+          content: Text('تست گروه $title تمام شد · $healthy سرور سالم از ${nodes.length} · مرتب‌سازی بر اساس امتیاز هوشمند کیفیت'),
           duration: const Duration(seconds: 2),
         ));
       }
