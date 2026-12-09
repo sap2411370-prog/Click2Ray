@@ -41,6 +41,13 @@ void main() {
       );
     });
 
+    test('terminal failure stages release engine ownership', () {
+      for (final stage in ['VPNStage.error', 'VPNStage.auth_failed', 'VPNStage.denied', 'VPNStage.disconnected']) {
+        expect(OpenVpnStagePolicy.isTerminal(stage), isTrue);
+      }
+      expect(OpenVpnStagePolicy.isTerminal('VPNStage.reconnect'), isFalse);
+    });
+
     test('connected and disconnected stages follow the engine state', () {
       expect(
         OpenVpnStagePolicy.keepsEstablishedTunnel(
