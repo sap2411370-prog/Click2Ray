@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:http/http.dart' as http;
 
 class InternetHunterReport {
@@ -118,15 +119,43 @@ class InternetConfigHunter {
 
   bool _isPublicWebUri(Uri uri) {
     if ((uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) return false;
-    final host = uri.host.toLowerCase();
-    if (host == 'localhost' || host.endsWith('.local') ||
-        host == '127.0.0.1' || host == '::1' ||
-        host.startsWith('10.') || host.startsWith('192.168.') ||
-        host.startsWith('172.16.') || host.startsWith('172.17.') ||
-        host.startsWith('172.18.') || host.startsWith('172.19.') ||
-        host.startsWith('172.2') || host.startsWith('172.30.') ||
-        host.startsWith('172.31.')) return false;
-    return true;
+    final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\\.$'), '');
+    if (host == 'localhost' || host.endsWith('.localhost') ||
+        host.endsWith('.local') || host.endsWith('.internal') ||
+        host.endsWith('.lan') || host.endsWith('.home.arpa') ||
+        host.endsWith('.test') || host.endsWith('.invalid') ||
+        host.endsWith('.example') || host.endsWith('.onion') ||
+        !host.contains('.')) return false;
+
+    final address = InternetAddress.tryParse(host);
+    if (address == null) return true;
+    final bytes = address.rawAddress;
+    if (address.type == InternetAddressType.IPv4) {
+      final a = bytes[0], b = bytes[1], c = bytes[2];
+      if (a == 0 || a == 10 || a == 127 || a >= 224 ||
+          (a == 169 && b == 254) ||
+          (a == 172 && b >= 16 && b <= 31) ||
+          (a == 192 && b == 168) ||
+          (a == 100 && b >= 64 && b <= 127) ||
+          (a == 192 && b == 0 && c == 0) ||
+          (a == 192 && b == 0 && c == 2) ||
+          (a == 198 && (b == 18 || b == 19)) ||
+          (a == 198 && b == 51 && c == 100) ||
+          (a == 203 && b == 0 && c == 113)) return false;
+      return true;
+    }
+
+    final allZeroPrefix = bytes.take(10).every((value) => value == 0);
+    if (allZeroPrefix && bytes[10] == 0xff && bytes[11] == 0xff) {
+      final mapped = InternetAddress.fromRawAddress(bytes.sublist(12));
+      return _isPublicWebUri(Uri(scheme: 'https', host: mapped.address, path: '/'));
+    }
+    final unspecified = bytes.every((value) => value == 0);
+    final loopback = bytes.take(15).every((value) => value == 0) && bytes[15] == 1;
+    final uniqueLocal = (bytes[0] & 0xfe) == 0xfc;
+    final linkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
+    final multicast = bytes[0] == 0xff;
+    return !(unspecified || loopback || uniqueLocal || linkLocal || multicast);
   }
 
   Future<({int pages, int configs, int searches, List<String> errors})> _discoverPublicWebPages(
