@@ -394,6 +394,9 @@ class _HomePageState extends State<HomePage> {
             ? null
             : DateTime.fromMillisecondsSinceEpoch(testedAtMs),
         lastConnectedAt: lastConnectedAt,
+        lastProbeSucceeded: latencyHistory[link]?.isNotEmpty == true
+            ? latencyHistory[link]!.last > 0
+            : (delays[link] == null ? null : delays[link]! > 0),
       );
     }).toList();
     // A changed manual selection takes precedence over the remembered tunnel.
@@ -450,9 +453,11 @@ class _HomePageState extends State<HomePage> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final age = now - _lastSuccessfulAtMs!;
     final lastProbeAt = lastTestAtMs[_lastSuccessfulConfig!];
+    final latestProbe = latencyHistory[_lastSuccessfulConfig!]?.isNotEmpty == true
+        ? latencyHistory[_lastSuccessfulConfig!]!.last
+        : (delays[_lastSuccessfulConfig!] ?? -1);
     final latestProbeFailed = lastProbeAt != null &&
-        lastProbeAt > _lastSuccessfulAtMs! &&
-        (_medianLatency(_lastSuccessfulConfig!) ?? delays[_lastSuccessfulConfig!] ?? -1) <= 0;
+        lastProbeAt > _lastSuccessfulAtMs! && latestProbe <= 0;
     return !latestProbeFailed && age >= 0 &&
         age <= const Duration(hours: 12).inMilliseconds &&
         const ConfigPreflightValidator().validate(_lastSuccessfulConfig!).valid;
