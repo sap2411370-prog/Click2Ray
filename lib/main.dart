@@ -56,6 +56,7 @@ class _HomePageState extends State<HomePage> {
   String? lastSpeedTestServer;
   DateTime? lastSpeedTestAt;
   bool speedTestBusy = false;
+  bool stabilityTestBusy = false;
   final Set<String> hiddenNodes = {};
   final Map<String, List<String>> personalGroups = {};
   int selectedTab = 0;
@@ -1890,6 +1891,25 @@ class _HomePageState extends State<HomePage> {
       info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
     });
   }
+  Future<void> testStabilityAllConfigs() async {
+    if (stabilityTestBusy || testing || !engineReady || _uniqueNodeCount == 0) return;
+    setState(() => stabilityTestBusy = true);
+    try {
+      // Three quick rounds provide enough samples for a first reliability score.
+      for (var round = 0; round < 3; round++) {
+        if (!mounted) return;
+        await testAllConfigs();
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('آزمون سه‌مرحله‌ای پایداری کامل شد؛ رتبه سرورها به‌روزرسانی شد.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => stabilityTestBusy = false);
+    }
+  }
+
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
@@ -2082,8 +2102,16 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 20),
       Row(children: [
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
+        TextButton.icon(onPressed: testing || stabilityTestBusy ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست سریع همه')),
       ]),
+      const SizedBox(height: 4),
+      OutlinedButton.icon(
+        onPressed: stabilityTestBusy || testing || !engineReady ? null : testStabilityAllConfigs,
+        icon: stabilityTestBusy
+            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+            : const Icon(Icons.health_and_safety_rounded),
+        label: Text(stabilityTestBusy ? 'در حال آزمون پایداری سه‌مرحله‌ای…' : 'آزمون پایداری دقیق (۳ دور)'),
+      ),
       const SizedBox(height: 6),
       OutlinedButton.icon(
         onPressed: !connected || speedTestBusy || testing ? null : _runDownloadSpeedTest,
