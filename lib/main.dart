@@ -566,10 +566,15 @@ class _HomePageState extends State<HomePage> {
             connectionInfo.contains('بیش از حد طول کشید')) {
           break;
         }
-        final deadline = DateTime.now().add(const Duration(seconds: 11));
-        while (mounted &&
-            (!connected || (!_activeUsesAether && !_tunnelTrafficVerified)) &&
-            DateTime.now().isBefore(deadline) && !manualDisconnectRequested) {
+        final statusDeadline = DateTime.now().add(const Duration(seconds: 3));
+        while (mounted && !connected && DateTime.now().isBefore(statusDeadline) &&
+            !manualDisconnectRequested) {
+          await Future<void>.delayed(const Duration(milliseconds: 250));
+        }
+        final verificationDeadline = DateTime.now().add(const Duration(seconds: 9));
+        while (mounted && connected && !_activeUsesAether &&
+            !_tunnelTrafficVerified && DateTime.now().isBefore(verificationDeadline) &&
+            !manualDisconnectRequested) {
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
         if (connected && (_activeUsesAether || _tunnelTrafficVerified)) {
