@@ -22,6 +22,7 @@ import 'core/network_endpoint_diagnostics.dart';
 import 'core/media_asset_diagnostics.dart';
 import 'core/network_profiles.dart';
 import 'core/click_ai_engine.dart';
+import 'core/latency_aggregate.dart';
 import 'theme/click2ray_theme.dart';
 import 'widgets/brand_visuals.dart';
 
@@ -689,16 +690,12 @@ class _HomePageState extends State<HomePage> {
     await _saveServerLifecycle();
   }
 
-  double _jitterMs(String link) {
-    final successful = (latencyHistory[link] ?? const <int>[])
-        .where((value) => value > 0).toList();
-    if (successful.length < 2) return 0;
-    final mean = successful.reduce((a, b) => a + b) / successful.length;
-    final variance = successful
-        .map((value) => (value - mean) * (value - mean))
-        .reduce((a, b) => a + b) / successful.length;
-    return math.sqrt(variance);
-  }
+  LatencyAggregate _latencyAggregate(String link) =>
+      LatencyAggregate.from(latencyHistory[link] ?? const <int>[]);
+
+  double _jitterMs(String link) => _latencyAggregate(link).jitterMs;
+
+  int? _medianLatency(String link) => _latencyAggregate(link).medianMs;
 
   double _lastTestAgePenalty(String link) {
     final testedAt = lastTestAtMs[link];
@@ -712,17 +709,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   double _stabilityScore(String link) {
-    final samples = latencyHistory[link] ?? const <int>[];
-    if (samples.isEmpty) return 35;
-    final successful = samples.where((value) => value > 0).toList();
-    final successRate = successful.length / samples.length * 100;
-    final jitterPenalty = successful.length < 2
+    final aggregate = _latencyAggregate(link);
+    if (aggregate.totalSamples == 0) return 35;
+    final successRate = aggregate.successRatio * 100;
+    final median = aggregate.medianMs ?? 1;
+    final jitterPenalty = aggregate.successfulSamples.length < 2
         ? 0.0
-        : ((_jitterMs(link) / (successful.reduce((a, b) => a + b) / successful.length)) * 35)
-            .clamp(0.0, 35.0).toDouble();
-    // With only one or two observations, use the measured success rate but
-    // do not pretend the server has proven long-term stability.
-    final confidencePenalty = samples.length < 3 ? (3 - samples.length) * 8.0 : 0.0;
+        : ((aggregate.jitterMs / median) * 35).clamp(0.0, 35.0).toDouble();
+    // Few rounds lower confidence rather than being mistaken for proven stability.
+    final confidencePenalty = aggregate.totalSamples < 3
+        ? (3 - aggregate.totalSamples) * 8.0 : 0.0;
     return (successRate - jitterPenalty - confidencePenalty)
         .clamp(0.0, 100.0).toDouble();
   }
@@ -753,7 +749,7 @@ class _HomePageState extends State<HomePage> {
     final testedAt = lastTestAtMs[link];
     return ClickAiObservation(
       id: link,
-      pingMs: delays[link] ?? -1,
+      pingMs: _medianLatency(link) ?? delays[link] ?? -1,
       stabilityScore: _stabilityScore(link),
       jitterMs: _jitterMs(link),
       sampleCount: (latencyHistory[link] ?? const <int>[]).length,
@@ -768,7 +764,7 @@ class _HomePageState extends State<HomePage> {
 
   double _serverRankCost(String link) {
     if (!clickAiEnabled) {
-      final delay = delays[link] ?? -1;
+      final delay = _medianLatency(link) ?? delays[link] ?? -1;
       if (delay <= 0) return 1000000000;
       final reliabilityPenalty = (100 - _stabilityScore(link)) * 2.5;
       final jitterPenalty = _jitterMs(link) * 0.35;
@@ -811,7 +807,7 @@ class _HomePageState extends State<HomePage> {
     final samples = latencyHistory[link] ?? const <int>[];
     final successful = samples.where((value) => value > 0).length;
     final successRate = samples.isEmpty ? 0.0 : successful / samples.length * 100;
-    final delay = delays[link] ?? -1;
+    final delay = _medianLatency(link) ?? delays[link] ?? -1;
     final jitter = _jitterMs(link);
     final stability = _stabilityScore(link);
     final measuredSpeed = serverDownloadMbps[link];
