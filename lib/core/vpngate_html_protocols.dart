@@ -42,13 +42,12 @@ class VpnGateProtocolMetadata {
       return value > 0 && value <= 65535 ? value : 0;
     }
 
-    final tcpPattern = RegExp(r'\\bTCP\\s*:\\s*(\\d{1,5})', caseSensitive: false);
-    final udpPattern = RegExp(r'\\bUDP\\s*:\\s*(\\d{1,5})', caseSensitive: false);
+    final tcpPattern = RegExp(r'\bTCP\s*:\s*(\d{1,5})', caseSensitive: false);
     final sstpPortPattern = RegExp(
-      r'SSTP\\s+Hostname\\s*:\\s*[^\\s:]+(?::(\\d{1,5}))?',
+      r'SSTP\s+Hostname\s*:\s*[^\s:]+(?::(\d{1,5}))?',
       caseSensitive: false,
     );
-    final ipPattern = RegExp(r'\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b');
+    final ipPattern = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
 
     for (final row in table.querySelectorAll('tr')) {
       final cells = row.querySelectorAll('td');
@@ -65,7 +64,7 @@ class VpnGateProtocolMetadata {
       final softEtherText = cells[4].text;
       final softEtherTcp = port(softEtherText, tcpPattern);
       final hasSoftEtherUdp = RegExp(
-        r'\\bUDP\\s*:\\s*Supported\\b',
+        r'\bUDP\s*:\s*Supported\b',
         caseSensitive: false,
       ).hasMatch(softEtherText);
       // VPN Gate advertises SoftEther UDP as "Supported", not as a port.
