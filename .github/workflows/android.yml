@@ -42,6 +42,10 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Create Android platform scaffolding
         run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
+      - name: Prepare pinned SoftEther Android module
+        run: bash tool/prepare_softether_android.sh
+      - name: Integrate SoftEther Android service and Flutter bridge
+        run: python3 tool/patch_softether_android.py
       - name: Add native Android Kill Switch status bridge
         run: python3 tool/patch_android_killswitch.py
       - name: Install Click2Ray Android brand assets and Quick Settings tile
