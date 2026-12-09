@@ -199,7 +199,8 @@ class _HomePageState extends State<HomePage> {
         unawaited(_finishSessionTracking());
       }
       if (wasConnected && isStopped && autoSwitchEnabled &&
-          !_networkChangePending && !manualDisconnectRequested && !autoSwitchInProgress) {
+          !_networkChangePending && !manualDisconnectRequested &&
+          !_quickConnectInProgress && !autoSwitchInProgress) {
         Future<void>.delayed(const Duration(milliseconds: 350), _recoverWithNextServer);
       }
     });
@@ -328,7 +329,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-    Future<void> _loadQuickConnectData() async {
+  Future<void> _loadQuickConnectData() async {
     // Load local history and saved profiles before the first one-tap decision.
     await Future.wait<void>([
       _loadPersonalConfigs(),
@@ -523,6 +524,10 @@ class _HomePageState extends State<HomePage> {
         }
 
         await _toggleConnectionSingleAttempt();
+        if (connectionInfo.contains('مجوز VPN داده نشد') ||
+            connectionInfo.contains('بیش از حد طول کشید')) {
+          break;
+        }
         final deadline = DateTime.now().add(const Duration(seconds: 9));
         while (mounted && !connected && DateTime.now().isBefore(deadline) &&
             !manualDisconnectRequested) {
