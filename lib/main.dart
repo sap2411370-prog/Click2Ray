@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
@@ -77,6 +78,7 @@ class _HomePageState extends State<HomePage> {
   final Map<String, String> configSourceByLink = {};
   final Map<String, List<int>> sourceQualityHistory = {};
   double? lastDownloadMbps;
+  double? lastUploadMbps;
   String? lastSpeedTestServer;
   DateTime? lastSpeedTestAt;
   bool speedTestBusy = false;
@@ -920,12 +922,11 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _runDownloadSpeedTest() async {
     if (!connected || speedTestBusy) return;
-    // Aether mode excludes the app UID from Android's VPN to prevent a
-    // native SOCKS routing loop. An HTTP speed probe from this process would
-    // therefore use the underlying network, not the selected VPN server.
+    // Aether mode excludes the app UID from Android's VPN. A probe from this
+    // process would bypass both Xray and Aether, so never report it as VPN speed.
     if (useAetherEngine) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('در حالت Aether، تست سرعت داخل برنامه از تونل عبور نمی‌کند؛ نتیجه قابل انتساب به سرور نیست.'),
+        content: Text('در حالت Aether، آزمون سرعت این برنامه از مسیر تونل قابل‌اندازه‌گیری نیست.'),
       ));
       return;
     }
@@ -934,53 +935,85 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       speedTestBusy = true;
       lastDownloadMbps = null;
+      lastUploadMbps = null;
       lastSpeedTestServer = label(testedServer, 0);
       lastSpeedTestAt = null;
     });
     final client = http.Client();
-    final stopwatch = Stopwatch();
+    final downloadWatch = Stopwatch();
+    final uploadWatch = Stopwatch();
+    double? downloadMbps;
     try {
-      final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=5000000');
-      final request = http.Request('GET', uri)
+      final downloadUri = Uri.parse('https://speed.cloudflare.com/__down?bytes=5000000');
+      final downloadRequest = http.Request('GET', downloadUri)
         ..headers.addAll(const {
           'Cache-Control': 'no-cache, no-store',
           'Pragma': 'no-cache',
         });
-      final response = await client.send(request).timeout(const Duration(seconds: 25));
-      if (response.statusCode != 200) {
-        throw HttpException('پاسخ آزمون سرعت کامل دریافت نشد (HTTP ${response.statusCode})');
+      final downloadResponse = await client.send(downloadRequest)
+          .timeout(const Duration(seconds: 25));
+      if (downloadResponse.statusCode != 200) {
+        throw HttpException('دریافت داده آزمون دانلود کامل نشد (HTTP ${downloadResponse.statusCode})');
       }
-      // Start after response headers so DNS/TLS setup does not dominate
-      // the measured payload throughput.
-      stopwatch.start();
+      // Start after response headers so DNS/TLS setup does not dominate download throughput.
+      downloadWatch.start();
       var received = 0;
-      await for (final chunk in response.stream.timeout(const Duration(seconds: 20))) {
+      await for (final chunk in downloadResponse.stream.timeout(const Duration(seconds: 25))) {
         received += chunk.length;
       }
-      stopwatch.stop();
+      downloadWatch.stop();
       if (received < 500000) {
-        throw const FormatException('حجم داده دریافتی برای محاسبه سرعت کافی نبود');
+        throw const FormatException('حجم داده دانلودشده برای محاسبه سرعت کافی نبود');
       }
-      final seconds = stopwatch.elapsedMicroseconds / 1000000;
-      if (seconds <= 0) throw const FormatException('زمان‌سنج آزمون معتبر نیست');
-      final mbps = received * 8 / seconds / 1000000;
+      final downloadSeconds = downloadWatch.elapsedMicroseconds / 1000000;
+      if (downloadSeconds <= 0) throw const FormatException('زمان‌سنج دانلود معتبر نیست');
+      downloadMbps = received * 8 / downloadSeconds / 1000000;
+      if (mounted) setState(() {
+        lastDownloadMbps = downloadMbps;
+        lastSpeedTestAt = DateTime.now();
+      });
+
+      // Cloudflare's measurement endpoint accepts a bounded POST body.
+      const uploadBytes = 5000000;
+      final uploadUri = Uri.parse('https://speed.cloudflare.com/__up?bytes=$uploadBytes');
+      final uploadRequest = http.Request('POST', uploadUri)
+        ..headers.addAll(const {
+          'Content-Type': 'application/octet-stream',
+          'Cache-Control': 'no-cache, no-store',
+          'Pragma': 'no-cache',
+        })
+        ..bodyBytes = Uint8List(uploadBytes);
+      uploadWatch.start();
+      final uploadResponse = await client.send(uploadRequest)
+          .timeout(const Duration(seconds: 35));
+      if (uploadResponse.statusCode != 200) {
+        throw HttpException('پذیرش داده آزمون آپلود کامل نشد (HTTP ${uploadResponse.statusCode})');
+      }
+      await uploadResponse.stream.drain<void>().timeout(const Duration(seconds: 8));
+      uploadWatch.stop();
+      final uploadSeconds = uploadWatch.elapsedMicroseconds / 1000000;
+      if (uploadSeconds <= 0) throw const FormatException('زمان‌سنج آپلود معتبر نیست');
+      final uploadMbps = uploadBytes * 8 / uploadSeconds / 1000000;
       if (!mounted) return;
       setState(() {
-        lastDownloadMbps = mbps;
-        serverDownloadMbps[testedServer] = mbps;
+        lastUploadMbps = uploadMbps;
         lastSpeedTestAt = DateTime.now();
         lastSpeedTestServer = label(testedServer, 0);
+        serverDownloadMbps[testedServer] = downloadMbps!;
       });
       try { await _saveServerSpeeds(); } catch (_) {}
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('سرعت دانلود: ${_formatMbps(mbps)} Mbps'),
-        duration: const Duration(seconds: 3),
+        content: Text('دانلود: ${_formatMbps(downloadMbps)} Mbps · آپلود: ${_formatMbps(uploadMbps)} Mbps'),
+        duration: const Duration(seconds: 4),
       ));
     } catch (error) {
-      stopwatch.stop();
+      downloadWatch.stop();
+      uploadWatch.stop();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('تست سرعت انجام نشد: $error'),
-        duration: const Duration(seconds: 4),
+        content: Text(downloadMbps == null
+            ? 'تست سرعت انجام نشد: ${error.runtimeType}'
+            : 'دانلود ${_formatMbps(downloadMbps)} Mbps موفق بود؛ آزمون آپلود ناموفق شد: ${error.runtimeType}'),
+        duration: const Duration(seconds: 5),
       ));
     } finally {
       client.close();
@@ -3556,12 +3589,12 @@ class _HomePageState extends State<HomePage> {
         icon: speedTestBusy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.network_check_rounded),
-        label: Text(speedTestBusy ? 'در حال اندازه‌گیری سرعت دانلود…' : 'تست سرعت واقعی دانلود (حدود ۵ مگابایت)'),
+        label: Text(speedTestBusy ? 'در حال اندازه‌گیری دانلود و آپلود…' : 'تست سرعت واقعی دانلود و آپلود'),
       ),
-      if (lastDownloadMbps != null) Padding(
+      if (lastDownloadMbps != null || lastUploadMbps != null) Padding(
         padding: const EdgeInsets.only(top: 6),
         child: Text(
-          'آخرین نتیجه: ${_formatMbps(lastDownloadMbps!)} Mbps · ${lastSpeedTestServer ?? ''}${lastSpeedTestAt == null ? '' : ' · ${lastSpeedTestAt!.toLocal().toString().substring(11, 16)}'}',
+          'دانلود: ${lastDownloadMbps == null ? '—' : _formatMbps(lastDownloadMbps!)} Mbps · آپلود: ${lastUploadMbps == null ? '—' : _formatMbps(lastUploadMbps!)} Mbps · ${lastSpeedTestServer ?? ''}${lastSpeedTestAt == null ? '' : ' · ${lastSpeedTestAt!.toLocal().toString().substring(11, 16)}'}',
           style: const TextStyle(fontSize: 11, color: Color(0xFF70DDB8)),
           maxLines: 2, overflow: TextOverflow.ellipsis,
         ),
