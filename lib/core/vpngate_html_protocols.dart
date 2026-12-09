@@ -65,11 +65,11 @@ class VpnGateProtocolMetadata {
         final cells = row.querySelectorAll('td');
         if (cells.length < 9) continue;
 
+        // SSTP/L2TP rows may exist without an OpenVPN download link.
+        // In that case, identify the relay from the hostname cell.
         final openVpnAnchor =
             cells[6].querySelector('a[href*="do_openvpn.aspx"]');
-        if (openVpnAnchor == null) continue;
-
-        final href = openVpnAnchor.attributes['href'] ?? '';
+        final href = openVpnAnchor?.attributes['href'] ?? '';
         final query =
             Uri.tryParse('https://www.vpngate.net/$href')?.queryParameters ??
                 const <String, String>{};
@@ -84,10 +84,12 @@ class VpnGateProtocolMetadata {
 
         final softEtherText = cells[4].text;
         final softEtherTcp = port(softEtherText, tcpPattern);
+        final normalizedSoftEtherText =
+            softEtherText.replaceAll(RegExp(r'\s+'), ' ').trim();
         final hasSoftEtherUdp = RegExp(
-          r'\bUDP\s*:\s*Supported\b',
+          r'UDP\s*:\s*Supported',
           caseSensitive: false,
-        ).hasMatch(softEtherText);
+        ).hasMatch(normalizedSoftEtherText);
 
         // UDP is advertised without a port. Never infer a SoftEther UDP
         // port from the separate TCP listener.
