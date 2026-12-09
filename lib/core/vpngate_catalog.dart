@@ -85,11 +85,13 @@ class VpnGateCatalogReport {
     required this.servers,
     required this.fetchedAt,
     this.errors = const [],
+    this.protocolMetadataAvailable = false,
   });
 
   final List<VpnGateServer> servers;
   final DateTime fetchedAt;
   final List<String> errors;
+  final bool protocolMetadataAvailable;
 }
 
 /// Fetches the public relay list from VPN Gate over HTTPS with a strict
@@ -233,6 +235,7 @@ class VpnGateCatalog {
     return VpnGateCatalogReport(
       servers: servers,
       fetchedAt: DateTime.now(),
+      protocolMetadataAvailable: protocolMetadata.isNotEmpty,
     );
   }
 
