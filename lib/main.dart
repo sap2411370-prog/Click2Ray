@@ -73,6 +73,7 @@ class _HomePageState extends State<HomePage> {
   String _activeVpnEngine = 'xray';
   String? _activeVpnServerLabel;
   bool _vpnGateLoading = false;
+  bool _vpnGateProtocolMetadataAvailable = false;
   List<VpnGateServer> _vpnGateServers = <VpnGateServer>[];
   DateTime? _vpnGateFetchedAt;
   String _vpnGateStatus = 'برای دریافت فهرست عمومی VPN Gate آماده است';
@@ -4526,7 +4527,8 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         _vpnGateServers = report.servers;
         _vpnGateFetchedAt = report.fetchedAt;
-        _vpnGateStatus = '${report.servers.length} سرور دریافت شد · مرتب‌شده بر اساس پینگ';
+        _vpnGateProtocolMetadataAvailable = report.protocolMetadataAvailable;
+        _vpnGateStatus = '${report.servers.length} سرور دریافت شد · مرتب‌شده بر اساس پینگ · اطلاعات پروتکل‌های جانبی: ${report.protocolMetadataAvailable ? 'دریافت شد' : 'در دسترس نبود'}';
       });
       if (report.servers.isNotEmpty) _showVpnGateServers();
     } catch (error) {
@@ -4567,7 +4569,7 @@ class _HomePageState extends State<HomePage> {
                         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                       subtitle: Text(
                         '${server.ip} · پینگ ${server.pingMs > 0 ? '${server.pingMs} ms' : 'نامشخص'} · ${server.speedMbps.toStringAsFixed(1)} Mbps'
-                        '\nپروتکل‌های شناسایی‌شده: ${detectedProtocols.isEmpty ? 'نامشخص' : detectedProtocols.join(' · ')}',
+                        '\nپروتکل‌های شناسایی‌شده: ${_vpnGateProtocolMetadataAvailable ? (detectedProtocols.isEmpty ? 'نامشخص' : detectedProtocols.join(' · ')) : 'اطلاعات پروتکل‌های جانبی دریافت نشد؛ فقط OpenVPN بررسی شده'}',
                         style: const TextStyle(fontSize: 10, color: Colors.white60)),
                       trailing: const Icon(Icons.chevron_left_rounded),
                       onTap: server.supportsOpenVpn ? () {
