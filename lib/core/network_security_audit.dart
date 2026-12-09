@@ -12,6 +12,14 @@ class NetworkSecurityAudit {
   static Future<Map<String, dynamic>> run() async {
     final client = http.Client();
     final result = <String, dynamic>{};
+    // These HTTPS probes distinguish a general VPN/DNS failure from
+    // Telegram-specific endpoint reachability. Any HTTP response (including
+    // 401/404) proves TCP+TLS reached the endpoint; it does not prove login.
+    result['telegram'] = await _probeHttps(client, <Uri>[
+      Uri.parse('https://api.telegram.org/'),
+      Uri.parse('https://telegram.org/'),
+    ]);
+
     try {
       result['ipv4'] = await _readPublicIp(
         client, Uri.parse('https://api4.ipify.org'), InternetAddressType.IPv4);
@@ -102,6 +110,21 @@ class NetworkSecurityAudit {
       client.close();
     }
     return result;
+  }
+
+  static Future<String> _probeHttps(http.Client client, List<Uri> endpoints) async {
+    final failures = <String>[];
+    for (final uri in endpoints) {
+      try {
+        final response = await client.get(uri, headers: const {
+          'Accept': 'text/html,application/json',
+        }).timeout(const Duration(seconds: 7));
+        return 'دسترسی HTTPS برقرار · ${uri.host} · HTTP ${response.statusCode}';
+      } catch (error) {
+        failures.add('${uri.host}: ${_shortError(error)}');
+      }
+    }
+    return 'دسترسی به endpointهای تلگرام ناموفق · ${failures.join('؛ ')}';
   }
 
   static Future<String> _readPublicIp(
