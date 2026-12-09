@@ -973,7 +973,7 @@ class _HomePageState extends State<HomePage> {
       : value.toStringAsFixed(1);
 
   Future<void> _runDownloadSpeedTest() async {
-    if (!connected || speedTestBusy) return;
+    if (!connected || connectionBusy || speedTestBusy) return;
     // Aether mode excludes the app UID from Android's VPN. A probe from this
     // process would bypass both Xray and Aether, so never report it as VPN speed.
     if (_activeUsesAether) {
@@ -2202,7 +2202,7 @@ class _HomePageState extends State<HomePage> {
           effectiveConfig,
           aetherStarted ? 'Click2Ray · Aether + Xray' : xrayRemark,
         );
-      } catch (engineError) {
+      } catch (_) {
         if (!aetherStarted) rethrow;
         try { await coreEngine.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
         try { await AetherBridge.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
@@ -2327,7 +2327,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> runGithubHunter() async {
-    if (githubHunterBusy || loading || testing || !engineReady) return;
+    if (githubHunterBusy || loading || testing || connectionBusy || !engineReady) return;
     if (_activeUsesAether) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('شکارچی در حالت Aether هنوز به پراکسی محلی Aether متصل نیست؛ برای جست‌وجوی قابل‌انتساب، موتور Xray را انتخاب کنید.'),
@@ -3460,7 +3460,7 @@ class _HomePageState extends State<HomePage> {
         status: githubHunterStatus,
         onStop: hunterStopAvailable ? stopGithubHunter : null,
         actionLabel: 'شروع شکار هوشمند',
-        onRun: loading || testing || configForgeBusy || _activeUsesAether || !engineReady ? null : runGithubHunter,
+        onRun: loading || testing || configForgeBusy || connectionBusy || _activeUsesAether || !engineReady ? null : runGithubHunter,
         capabilities: const [
           'جست‌وجو در چند منبع عمومی، نه فقط GitHub',
           'حذف موارد تکراری و ورودی‌های با ساختار نامعتبر',
@@ -3616,7 +3616,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 9),
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: githubHunterBusy || configForgeBusy || loading || testing || _activeUsesAether || !engineReady ? null : runGithubHunter,
+            onPressed: githubHunterBusy || configForgeBusy || loading || testing || connectionBusy || _activeUsesAether || !engineReady ? null : runGithubHunter,
             icon: githubHunterBusy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.radar_rounded, size: 18),
@@ -3751,7 +3751,7 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
-        onPressed: githubHunterBusy || configForgeBusy || loading || testing || _activeUsesAether || !engineReady ? null : runGithubHunter,
+        onPressed: githubHunterBusy || configForgeBusy || loading || testing || connectionBusy || _activeUsesAether || !engineReady ? null : runGithubHunter,
         icon: githubHunterBusy
           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
           : const Icon(Icons.radar_rounded),
