@@ -1,0 +1,50 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:click2ray/core/openvpn_stage_policy.dart';
+
+void main() {
+  group('OpenVpnStagePolicy', () {
+    test('keeps an established tunnel active while reconnecting', () {
+      for (final stage in ['VPNStage.reconnect', 'VPNStage.no_network', 'VPNStage.paused']) {
+        expect(OpenVpnStagePolicy.isRecovering(stage), isTrue);
+        expect(
+          OpenVpnStagePolicy.keepsEstablishedTunnel(
+            wasConnected: true,
+            stageIsConnected: false,
+            stage: stage,
+          ),
+          isTrue,
+        );
+      }
+    });
+
+    test('does not mark an initial connection as established during recovery', () {
+      expect(
+        OpenVpnStagePolicy.keepsEstablishedTunnel(
+          wasConnected: false,
+          stageIsConnected: false,
+          stage: 'VPNStage.no_network',
+        ),
+        isFalse,
+      );
+    });
+
+    test('connected and disconnected stages follow the engine state', () {
+      expect(
+        OpenVpnStagePolicy.keepsEstablishedTunnel(
+          wasConnected: false,
+          stageIsConnected: true,
+          stage: 'VPNStage.connected',
+        ),
+        isTrue,
+      );
+      expect(
+        OpenVpnStagePolicy.keepsEstablishedTunnel(
+          wasConnected: true,
+          stageIsConnected: false,
+          stage: 'VPNStage.disconnected',
+        ),
+        isFalse,
+      );
+    });
+  });
+}
