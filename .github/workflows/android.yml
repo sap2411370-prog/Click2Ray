@@ -62,15 +62,15 @@ jobs:
           marker = "configurations.configureEach {"
           if marker not in s:
               block = (
-                  'configurations.configureEach {\\n'
-                  '    resolutionStrategy.force("androidx.core:core:1.17.0")\\n'
-                  '    resolutionStrategy.force("androidx.core:core-ktx:1.17.0")\\n'
-                  '}\\n\\n'
+                  'configurations.configureEach {\n'
+                  '    resolutionStrategy.force("androidx.core:core:1.17.0")\n'
+                  '    resolutionStrategy.force("androidx.core:core-ktx:1.17.0")\n'
+                  '}\n\n'
               ) if kotlin else (
-                  "configurations.configureEach {\\n"
-                  "    resolutionStrategy.force 'androidx.core:core:1.17.0'\\n"
-                  "    resolutionStrategy.force 'androidx.core:core-ktx:1.17.0'\\n"
-                  "}\\n\\n"
+                  "configurations.configureEach {\n"
+                  "    resolutionStrategy.force 'androidx.core:core:1.17.0'\n"
+                  "    resolutionStrategy.force 'androidx.core:core-ktx:1.17.0'\n"
+                  "}\n\n"
               )
               s = block + s
               p.write_text(s)
