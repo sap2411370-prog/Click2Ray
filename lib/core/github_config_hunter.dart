@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 
 class InternetHunterReport {
@@ -243,13 +244,27 @@ class InternetConfigHunter {
           errors.add('صفحه ${uri.host}: HTTP ${streamed.statusCode}');
           continue;
         }
-        final response = await http.Response.fromStream(streamed)
-            .timeout(const Duration(seconds: 10));
-        if (response.bodyBytes.length > 2000000) {
+        if (streamed.contentLength != null && streamed.contentLength! > 2000000) {
+          await streamed.stream.drain<void>();
           errors.add('صفحه ${uri.host}: حجم پاسخ از سقف ۲ مگابایت بیشتر بود');
           continue;
         }
-        final body = _htmlDecode(response.body);
+        final bodyBytes = BytesBuilder(copy: false);
+        var receivedBytes = 0;
+        var oversized = false;
+        await for (final chunk in streamed.stream.timeout(const Duration(seconds: 10))) {
+          receivedBytes += chunk.length;
+          if (receivedBytes > 2000000) {
+            oversized = true;
+            break;
+          }
+          bodyBytes.add(chunk);
+        }
+        if (oversized) {
+          errors.add('صفحه ${uri.host}: حجم پاسخ از سقف ۲ مگابایت بیشتر بود');
+          continue;
+        }
+        final body = _htmlDecode(utf8.decode(bodyBytes.takeBytes(), allowMalformed: true));
         for (final match in RegExp(
           r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"\x27]+',
           caseSensitive: false,
