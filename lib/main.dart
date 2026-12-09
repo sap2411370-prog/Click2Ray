@@ -28,6 +28,7 @@ import 'core/network_profiles.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
 import 'core/update_checker.dart';
+import 'core/update_installer.dart';
 import 'theme/click2ray_theme.dart';
 import 'widgets/brand_visuals.dart';
 import 'widgets/smart_tool_page.dart';
@@ -144,6 +145,10 @@ class _HomePageState extends State<HomePage> {
   String githubHunterStatus = 'آماده جست‌وجو در منابع عمومی اینترنت';
   String configForgeStatus = 'آماده ساخت پروفایل از کانفیگ‌های موجود';
   bool updateCheckBusy = false;
+  bool updateDownloadBusy = false;
+  double updateDownloadProgress = 0;
+  String updateDownloadStatus = '';
+  String? downloadedApkPath;
   String installedVersion = 'نامشخص';
   String updateStatus = 'برای بررسی نسخه جدید، دکمه زیر را بزنید.';
   Click2RayRelease? latestRelease;
@@ -3950,24 +3955,65 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _openUpdateDownload() async {
+  Future<void> _downloadAndInstallUpdate() async {
     final release = latestRelease;
     if (release == null ||
-        Click2RayUpdateChecker.compareVersions(release.version, installedVersion) <= 0) return;
+        Click2RayUpdateChecker.compareVersions(release.version, installedVersion) <= 0 ||
+        updateDownloadBusy || _activeUsesAether) return;
+
+    setState(() {
+      updateDownloadBusy = true;
+      updateDownloadProgress = 0;
+      updateDownloadStatus = 'در حال دریافت فایل نصب نسخه ${release.version}…';
+      downloadedApkPath = null;
+    });
     try {
-      final opened = await launchUrl(
-        Uri.parse(release.downloadUrl),
-        mode: LaunchMode.externalApplication,
+      final file = await Click2RayUpdateInstaller().downloadApk(
+        release,
+        onProgress: (received, total) {
+          if (!mounted) return;
+          setState(() {
+            updateDownloadProgress = total > 0
+                ? (received / total).clamp(0.0, 1.0)
+                : 0;
+            final receivedMb = (received / (1024 * 1024)).toStringAsFixed(1);
+            final totalMb = total > 0
+                ? ' از ${(total / (1024 * 1024)).toStringAsFixed(1)} مگابایت'
+                : ' مگابایت';
+            updateDownloadStatus = 'دریافت فایل: $receivedMb$totalMb';
+          });
+        },
       );
-      if (!opened && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('بازکردن لینک دانلود ممکن نشد. اتصال اینترنت را بررسی کنید.')),
-        );
+      if (!mounted) return;
+      setState(() {
+        downloadedApkPath = file.path;
+        updateDownloadStatus = 'دانلود و بررسی فایل کامل شد؛ در حال بازکردن نصب‌کننده اندروید…';
+      });
+      await _installDownloadedUpdate();
+    } catch (error) {
+      if (mounted) {
+        setState(() => updateDownloadStatus =
+            'به‌روزرسانی انجام نشد: ${error is StateError ? error.message : error}');
+      }
+    } finally {
+      if (mounted) setState(() => updateDownloadBusy = false);
+    }
+  }
+
+  Future<void> _installDownloadedUpdate() async {
+    final path = downloadedApkPath;
+    if (path == null) return;
+    try {
+      await Click2RayUpdateInstaller().installApk(path);
+      if (mounted) {
+        setState(() => updateDownloadStatus =
+            'درخواست نصب به اندروید ارسال شد؛ مراحل نصب را در پنجره سیستم تأیید کنید.');
       }
     } catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('بازکردن لینک دانلود ناموفق بود: ${error.runtimeType}')),
-      );
+      if (mounted) {
+        setState(() => updateDownloadStatus =
+            'فایل دانلود شده است؛ برای نصب دوباره تلاش کنید. (${error.runtimeType})');
+      }
     }
   }
 
@@ -4005,6 +4051,23 @@ class _HomePageState extends State<HomePage> {
             ]),
             const SizedBox(height: 8),
             Text(updateStatus, style: const TextStyle(fontSize: 11, color: Colors.white70, height: 1.5)),
+            if (updateDownloadBusy) ...[
+              const SizedBox(height: 10),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: updateDownloadProgress > 0 ? updateDownloadProgress : null,
+                  minHeight: 6,
+                ),
+              ),
+              const SizedBox(height: 5),
+              Text(updateDownloadStatus,
+                  style: const TextStyle(fontSize: 10, color: Click2RayTheme.cyanBright)),
+            ] else if (updateDownloadStatus.isNotEmpty) ...[
+              const SizedBox(height: 7),
+              Text(updateDownloadStatus,
+                  style: const TextStyle(fontSize: 10, color: Colors.white70, height: 1.45)),
+            ],
             if (latestRelease != null) ...[
               const SizedBox(height: 5),
               Text('نسخه نصب‌شده: $installedVersion · آخرین نسخه: ${latestRelease!.version}',
@@ -4018,7 +4081,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: OutlinedButton.icon(
-                onPressed: updateCheckBusy || connectionBusy || _activeUsesAether ? null : _checkForUpdates,
+                onPressed: updateCheckBusy || updateDownloadBusy || connectionBusy || _activeUsesAether ? null : _checkForUpdates,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: const Text('بررسی نسخه جدید'),
               )),
@@ -4026,9 +4089,9 @@ class _HomePageState extends State<HomePage> {
                   Click2RayUpdateChecker.compareVersions(latestRelease!.version, installedVersion) > 0) ...[
                 const SizedBox(width: 8),
                 Expanded(child: FilledButton.icon(
-                  onPressed: _openUpdateDownload,
-                  icon: const Icon(Icons.download_rounded, size: 17),
-                  label: const Text('دانلود نسخه جدید'),
+                  onPressed: updateDownloadBusy || _activeUsesAether ? null : _downloadAndInstallUpdate,
+                  icon: const Icon(Icons.download_for_offline_rounded, size: 17),
+                  label: const Text('دانلود و نصب'),
                 )),
               ],
             ]),
@@ -4041,7 +4104,7 @@ class _HomePageState extends State<HomePage> {
               ),
             ),
             const SizedBox(height: 5),
-            const Text('بررسی فقط با درخواست شما انجام می‌شود؛ فایل APK از انتشار رسمی GitHub باز می‌شود.',
+            const Text('بررسی نسخه با درخواست شما انجام می‌شود؛ فایل APK داخل برنامه دریافت و اعتبارسنجی می‌شود. نصب نهایی با تأیید اندروید انجام خواهد شد.',
               style: TextStyle(fontSize: 9, color: Colors.white38)),
           ]),
         ),
