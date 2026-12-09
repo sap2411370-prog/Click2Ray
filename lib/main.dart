@@ -3837,7 +3837,7 @@ class _HomePageState extends State<HomePage> {
               Expanded(child: OutlinedButton.icon(
                 onPressed: updateCheckBusy ? null : _checkForUpdates,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
-                label: const Text('بررسی دوباره'),
+                label: const Text('بررسی نسخه جدید'),
               )),
               if (latestRelease != null &&
                   Click2RayUpdateChecker.compareVersions(latestRelease!.version, installedVersion) > 0) ...[
