@@ -2385,18 +2385,51 @@ class _HomePageState extends State<HomePage> {
     }
     if (mounted) setState(() => connectionInfo = 'مرحله ۴/۴ · بررسی درخواست واقعی از مسیر تونل…');
     try {
-      final response = await http.get(
+      String? verifiedIp;
+      Object? lastProbeError;
+      final endpoints = <Uri>[
         Uri.parse('https://api.ipify.org?format=json'),
-        headers: const {'Accept': 'application/json', 'Cache-Control': 'no-cache'},
-      ).timeout(const Duration(seconds: 9));
-      if (token != _trafficProbeToken || !mounted || !connected) return;
-      if (response.statusCode != 200) {
-        throw HttpException('HTTP ${response.statusCode}');
+        Uri.parse('https://www.cloudflare.com/cdn-cgi/trace'),
+      ];
+      for (final endpoint in endpoints) {
+        try {
+          final response = await http.get(
+            endpoint,
+            headers: const {
+              'Accept': 'application/json,text/plain,*/*',
+              'Cache-Control': 'no-cache',
+            },
+          ).timeout(const Duration(seconds: 7));
+          if (response.statusCode != 200) {
+            throw HttpException('HTTP ${response.statusCode}');
+          }
+          String? candidateIp;
+          if (endpoint.host == 'api.ipify.org') {
+            final decoded = jsonDecode(response.body);
+            if (decoded is Map && decoded['ip'] is String) {
+              candidateIp = decoded['ip'] as String;
+            }
+          } else {
+            for (final line in response.body.split(RegExp(r'\\r?\\n'))) {
+              if (line.startsWith('ip=')) {
+                candidateIp = line.substring(3).trim();
+                break;
+              }
+            }
+          }
+          if (candidateIp == null ||
+              InternetAddress.tryParse(candidateIp) == null) {
+            throw const FormatException('پاسخ مسیرسنج معتبر نبود');
+          }
+          verifiedIp = candidateIp;
+          break;
+        } catch (error) {
+          lastProbeError = error;
+        }
       }
-      final decoded = jsonDecode(response.body);
-      if (decoded is! Map || decoded['ip'] is! String ||
-          InternetAddress.tryParse(decoded['ip'] as String) == null) {
-        throw const FormatException('پاسخ IP معتبر نبود');
+      if (token != _trafficProbeToken || !mounted || !connected) return;
+      if (verifiedIp == null) {
+        throw lastProbeError ?? const FormatException('هیچ مقصد HTTPS پاسخ معتبر نداد');
       }
       setState(() {
         _tunnelTrafficVerified = true;
