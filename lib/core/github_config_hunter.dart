@@ -106,6 +106,400 @@ class InternetConfigHunter {
     }
   }
 
+  String _htmlDecode(String value) => value
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&nbsp;', ' ');
+
+  bool _isPublicWebUri(Uri uri) {
+    if ((uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) return false;
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost' || host.endsWith('.local') ||
+        host == '127.0.0.1' || host == '::1' ||
+        host.startsWith('10.') || host.startsWith('192.168.') ||
+        host.startsWith('172.16.') || host.startsWith('172.17.') ||
+        host.startsWith('172.18.') || host.startsWith('172.19.') ||
+        host.startsWith('172.2') || host.startsWith('172.30.') ||
+        host.startsWith('172.31.')) return false;
+    return true;
+  }
+
+  Future<({int pages, int configs, List<String> errors})> _discoverPublicWebPages(
+    Set<String> found, {
+    void Function(String)? onProgress,
+  }) async {
+    const queries = [
+      'site:t.me/s (vless:// OR vmess:// OR trojan:// OR hysteria2://)',
+      '("vless://" OR "vmess://" OR "trojan://") public subscription',
+      '("vless://" OR "vmess://") free proxy nodes',
+    ];
+    final pageUris = <Uri>{};
+    final errors = <String>[];
+    for (final query in queries) {
+      onProgress?.call('جست‌وجوی وب و صفحات عمومی تلگرام…');
+      try {
+        final searchUri = Uri.https('www.bing.com', '/search', {
+          'format': 'rss',
+          'q': query,
+        });
+        final response = await _client.get(searchUri, headers: _headers)
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          errors.add('جست‌وجوی وب: HTTP ${response.statusCode}');
+          continue;
+        }
+        final body = _htmlDecode(response.body);
+        // Bing RSS may put configuration text in descriptions, not only page links.
+        for (final match in RegExp(
+          r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"\x27]+',
+          caseSensitive: false,
+        ).allMatches(body)) {
+          found.add(match.group(0)!.replaceAll(RegExp(r'[),.;]+
+    final found = <String>{};
+    final errors = <String>[];
+    var sourceSuccess = 0;
+    onProgress?.call('شکار در تجمیع‌کننده‌ها و فهرست‌های عمومی اینترنت…');
+
+    // Fetch independent public feeds concurrently, with a bounded timeout per feed.
+    final feedResults = await Future.wait(_publicFeeds.map(_fetchFeed));
+    for (var i = 0; i < feedResults.length; i++) {
+      final result = feedResults[i];
+      if (result.success) sourceSuccess++;
+      if (result.error != null) errors.add(result.error!);
+      found.addAll(result.configs);
+      onProgress?.call('منابع عمومی: ${i + 1} از ${_publicFeeds.length} · ${found.length} کانفیگ');
+    }
+
+    // Discover changing public web pages and public Telegram previews via RSS search.
+    final webDiscovery = await _discoverPublicWebPages(found, onProgress: onProgress);
+    errors.addAll(webDiscovery.errors);
+    if (webDiscovery.pages > 0) sourceSuccess++;
+
+    // Keep GitHub repository discovery as one additional source, not the only source.
+    final repositories = <String, String>{};
+    const queries = [
+      'v2ray subscription in:name,description',
+      'vless config in:name,description',
+    ];
+    for (final query in queries) {
+      onProgress?.call('جست‌وجوی تکمیلی مخازن GitHub…');
+      final uri = Uri.https('api.github.com', '/search/repositories', {
+        'q': query, 'sort': 'updated', 'order': 'desc', 'per_page': '5',
+      });
+      try {
+        final response = await _client.get(uri, headers: {
+          ..._headers,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        }).timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200) {
+          errors.add('جست‌وجوی مخزن GitHub: HTTP ${response.statusCode}');
+          continue;
+        }
+        final data = jsonDecode(response.body);
+        if (data is! Map || data['items'] is! List) {
+          errors.add('جست‌وجوی مخزن GitHub: پاسخ نامعتبر');
+          continue;
+        }
+        for (final item in data['items'] as List) {
+          if (item is! Map) continue;
+          final fullName = item['full_name']?.toString();
+          final branch = item['default_branch']?.toString();
+          if (fullName != null && branch != null && fullName.contains('/')) {
+            repositories[fullName] = branch;
+          }
+        }
+      } catch (error) {
+        errors.add(_failure('جست‌وجوی مخزن GitHub', error));
+      }
+    }
+
+    var scanned = 0;
+    var filesScanned = 0;
+    for (final entry in repositories.entries.take(8)) {
+      scanned++;
+      onProgress?.call('بررسی تکمیلی GitHub: $scanned از ${repositories.length}');
+      try {
+        final treeUri = Uri.https(
+          'api.github.com',
+          '/repos/${entry.key}/git/trees/${Uri.encodeComponent(entry.value)}',
+          {'recursive': '1'},
+        );
+        final treeResponse = await _client.get(treeUri, headers: {
+          ..._headers,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        }).timeout(const Duration(seconds: 12));
+        if (treeResponse.statusCode != 200) {
+          errors.add('${entry.key}: فهرست فایل‌ها HTTP ${treeResponse.statusCode}');
+          continue;
+        }
+        final treeData = jsonDecode(treeResponse.body);
+        if (treeData is! Map || treeData['tree'] is! List) {
+          errors.add('${entry.key}: فهرست فایل‌ها نامعتبر است');
+          continue;
+        }
+        final paths = <String>[];
+        for (final node in treeData['tree'] as List) {
+          if (node is! Map || node['type'] != 'blob') continue;
+          final path = node['path']?.toString() ?? '';
+          final size = node['size'] is num ? (node['size'] as num).toInt() : 0;
+          final lower = path.toLowerCase();
+          final likelyText = lower.endsWith('.txt') ||
+              lower.endsWith('.yaml') || lower.endsWith('.yml') ||
+              lower.endsWith('.json') || lower.endsWith('.sub') ||
+              lower.contains('subscription') || lower.contains('config');
+          if (likelyText && size > 0 && size <= 1500000) paths.add(path);
+        }
+        paths.sort((a, b) {
+          final ar = a.toLowerCase().contains('sub') ? 0 : 1;
+          final br = b.toLowerCase().contains('sub') ? 0 : 1;
+          return ar.compareTo(br);
+        });
+        for (final path in paths.take(3)) {
+          filesScanned++;
+          final rawUri = Uri.https('raw.githubusercontent.com', '/${entry.key}/${entry.value}/$path');
+          try {
+            final response = await _client.get(rawUri, headers: _headers)
+                .timeout(const Duration(seconds: 12));
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              errors.add('${entry.key}/$path: HTTP ${response.statusCode}');
+              continue;
+            }
+            final decoded = _decodeBody(response.body);
+            for (final line in decoded.split(RegExp(r'\r?\n'))) {
+              final value = line.trim();
+              if (_supported.hasMatch(value)) found.add(value);
+              if (found.length >= 5000) break;
+            }
+          } catch (error) {
+            errors.add(_failure('${entry.key}/$path', error));
+          }
+          if (found.length >= 5000) break;
+        }
+      } catch (error) {
+        errors.add(_failure(entry.key, error));
+      }
+      if (found.length >= 5000) break;
+    }
+
+    return InternetHunterReport(
+      configs: found.toList(),
+      repositoriesFound: repositories.length,
+      repositoriesScanned: scanned,
+      filesScanned: filesScanned + webDiscovery.pages,
+      sourcesFound: _publicFeeds.length + 2,
+      sourcesSucceeded: sourceSuccess + (webDiscovery.pages > 0 ? 1 : 0) + (repositories.isNotEmpty ? 1 : 0),
+      errors: errors.take(30).toList(),
+    );
+  }
+
+  Future<List<String>> discover({void Function(String)? onProgress}) async =>
+      (await discoverDetailed(onProgress: onProgress)).configs;
+
+  void close() => _client.close();
+}
+
+typedef GithubConfigHunter = InternetConfigHunter;
+), ''));
+        }
+        for (final match in RegExp(r'<link>([\s\S]*?)</link>', caseSensitive: false).allMatches(body)) {
+          final raw = _htmlDecode(match.group(1) ?? '').trim();
+          final uri = Uri.tryParse(raw);
+          if (uri != null && _isPublicWebUri(uri) &&
+              !uri.host.contains('bing.com') && !uri.host.contains('microsoft.com')) {
+            pageUris.add(uri);
+          }
+        }
+      } catch (error) {
+        errors.add(_failure('جست‌وجوی وب', error));
+      }
+    }
+
+    var pagesScanned = 0;
+    for (final uri in pageUris.take(8)) {
+      pagesScanned++;
+      onProgress?.call('بررسی صفحه عمومی $pagesScanned از ${pageUris.length}…');
+      try {
+        final response = await _client.get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 10));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          errors.add('صفحه ${uri.host}: HTTP ${response.statusCode}');
+          continue;
+        }
+        final body = _htmlDecode(response.body);
+        for (final match in RegExp(
+          r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"\x27]+',
+          caseSensitive: false,
+        ).allMatches(body)) {
+          found.add(match.group(0)!.replaceAll(RegExp(r'[),.;]+
+    final found = <String>{};
+    final errors = <String>[];
+    var sourceSuccess = 0;
+    onProgress?.call('شکار در تجمیع‌کننده‌ها و فهرست‌های عمومی اینترنت…');
+
+    // Fetch independent public feeds concurrently, with a bounded timeout per feed.
+    final feedResults = await Future.wait(_publicFeeds.map(_fetchFeed));
+    for (var i = 0; i < feedResults.length; i++) {
+      final result = feedResults[i];
+      if (result.success) sourceSuccess++;
+      if (result.error != null) errors.add(result.error!);
+      found.addAll(result.configs);
+      onProgress?.call('منابع عمومی: ${i + 1} از ${_publicFeeds.length} · ${found.length} کانفیگ');
+    }
+
+    // Keep GitHub repository discovery as one additional source, not the only source.
+    final repositories = <String, String>{};
+    const queries = [
+      'v2ray subscription in:name,description',
+      'vless config in:name,description',
+    ];
+    for (final query in queries) {
+      onProgress?.call('جست‌وجوی تکمیلی مخازن GitHub…');
+      final uri = Uri.https('api.github.com', '/search/repositories', {
+        'q': query, 'sort': 'updated', 'order': 'desc', 'per_page': '5',
+      });
+      try {
+        final response = await _client.get(uri, headers: {
+          ..._headers,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        }).timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200) {
+          errors.add('جست‌وجوی مخزن GitHub: HTTP ${response.statusCode}');
+          continue;
+        }
+        final data = jsonDecode(response.body);
+        if (data is! Map || data['items'] is! List) {
+          errors.add('جست‌وجوی مخزن GitHub: پاسخ نامعتبر');
+          continue;
+        }
+        for (final item in data['items'] as List) {
+          if (item is! Map) continue;
+          final fullName = item['full_name']?.toString();
+          final branch = item['default_branch']?.toString();
+          if (fullName != null && branch != null && fullName.contains('/')) {
+            repositories[fullName] = branch;
+          }
+        }
+      } catch (error) {
+        errors.add(_failure('جست‌وجوی مخزن GitHub', error));
+      }
+    }
+
+    var scanned = 0;
+    var filesScanned = 0;
+    for (final entry in repositories.entries.take(8)) {
+      scanned++;
+      onProgress?.call('بررسی تکمیلی GitHub: $scanned از ${repositories.length}');
+      try {
+        final treeUri = Uri.https(
+          'api.github.com',
+          '/repos/${entry.key}/git/trees/${Uri.encodeComponent(entry.value)}',
+          {'recursive': '1'},
+        );
+        final treeResponse = await _client.get(treeUri, headers: {
+          ..._headers,
+          'Accept': 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+        }).timeout(const Duration(seconds: 12));
+        if (treeResponse.statusCode != 200) {
+          errors.add('${entry.key}: فهرست فایل‌ها HTTP ${treeResponse.statusCode}');
+          continue;
+        }
+        final treeData = jsonDecode(treeResponse.body);
+        if (treeData is! Map || treeData['tree'] is! List) {
+          errors.add('${entry.key}: فهرست فایل‌ها نامعتبر است');
+          continue;
+        }
+        final paths = <String>[];
+        for (final node in treeData['tree'] as List) {
+          if (node is! Map || node['type'] != 'blob') continue;
+          final path = node['path']?.toString() ?? '';
+          final size = node['size'] is num ? (node['size'] as num).toInt() : 0;
+          final lower = path.toLowerCase();
+          final likelyText = lower.endsWith('.txt') ||
+              lower.endsWith('.yaml') || lower.endsWith('.yml') ||
+              lower.endsWith('.json') || lower.endsWith('.sub') ||
+              lower.contains('subscription') || lower.contains('config');
+          if (likelyText && size > 0 && size <= 1500000) paths.add(path);
+        }
+        paths.sort((a, b) {
+          final ar = a.toLowerCase().contains('sub') ? 0 : 1;
+          final br = b.toLowerCase().contains('sub') ? 0 : 1;
+          return ar.compareTo(br);
+        });
+        for (final path in paths.take(3)) {
+          filesScanned++;
+          final rawUri = Uri.https('raw.githubusercontent.com', '/${entry.key}/${entry.value}/$path');
+          try {
+            final response = await _client.get(rawUri, headers: _headers)
+                .timeout(const Duration(seconds: 12));
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              errors.add('${entry.key}/$path: HTTP ${response.statusCode}');
+              continue;
+            }
+            final decoded = _decodeBody(response.body);
+            for (final line in decoded.split(RegExp(r'\r?\n'))) {
+              final value = line.trim();
+              if (_supported.hasMatch(value)) found.add(value);
+              if (found.length >= 5000) break;
+            }
+          } catch (error) {
+            errors.add(_failure('${entry.key}/$path', error));
+          }
+          if (found.length >= 5000) break;
+        }
+      } catch (error) {
+        errors.add(_failure(entry.key, error));
+      }
+      if (found.length >= 5000) break;
+    }
+
+    return InternetHunterReport(
+      configs: found.toList(),
+      repositoriesFound: repositories.length,
+      repositoriesScanned: scanned,
+      filesScanned: filesScanned,
+      sourcesFound: _publicFeeds.length + 1,
+      sourcesSucceeded: sourceSuccess + (repositories.isNotEmpty ? 1 : 0),
+      errors: errors.take(30).toList(),
+    );
+  }
+
+  Future<List<String>> discover({void Function(String)? onProgress}) async =>
+      (await discoverDetailed(onProgress: onProgress)).configs;
+
+  void close() => _client.close();
+}
+
+typedef GithubConfigHunter = InternetConfigHunter;
+), ''));
+          if (found.length >= 5000) break;
+        }
+        // Some public Telegram/channel pages expose a Base64 subscription blob.
+        final compact = body.replaceAll(RegExp(r'<[^>]+>'), ' ')
+            .replaceAll(RegExp(r'\s+'), '');
+        if (compact.length >= 80 && compact.length <= 1200000) {
+          final decoded = _decodeBody(compact);
+          if (decoded != compact) {
+            for (final line in decoded.split(RegExp(r'\r?\n'))) {
+              final value = line.trim();
+              if (_supported.hasMatch(value)) found.add(value);
+            }
+          }
+        }
+      } catch (error) {
+        errors.add(_failure('صفحه ${uri.host}', error));
+      }
+      if (found.length >= 5000) break;
+    }
+    return (pages: pagesScanned, configs: found.length, errors: errors);
+  }
+
   Future<InternetHunterReport> discoverDetailed({
     void Function(String)? onProgress,
   }) async {
