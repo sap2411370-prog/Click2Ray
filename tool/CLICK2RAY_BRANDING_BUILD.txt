@@ -1,0 +1,1 @@
+Click2Ray Android branding build trigger. Assets are installed by tool/patch_android_branding.py.
