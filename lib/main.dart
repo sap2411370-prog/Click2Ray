@@ -193,9 +193,10 @@ class _HomePageState extends State<HomePage> {
       onVpnStageChanged: (stage, raw) {
         if (!mounted || _activeVpnEngine != 'openvpn') return;
         final wasConnected = connected;
-        final nowConnected = stage.isConnected || stage.isConnecting;
+        final nowConnected = stage.isConnected;
         setState(() {
           connected = nowConnected;
+          connectionBusy = stage.isConnecting;
           _tunnelTrafficVerified = false;
           connectionInfo = 'OpenVPN · $stage';
         });
