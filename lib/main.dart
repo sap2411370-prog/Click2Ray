@@ -4089,9 +4089,17 @@ class _HomePageState extends State<HomePage> {
                   Click2RayUpdateChecker.compareVersions(latestRelease!.version, installedVersion) > 0) ...[
                 const SizedBox(width: 8),
                 Expanded(child: FilledButton.icon(
-                  onPressed: updateDownloadBusy || _activeUsesAether ? null : _downloadAndInstallUpdate,
-                  icon: const Icon(Icons.download_for_offline_rounded, size: 17),
-                  label: const Text('دانلود و نصب'),
+                  onPressed: updateDownloadBusy || _activeUsesAether
+                      ? null
+                      : downloadedApkPath != null
+                          ? _installDownloadedUpdate
+                          : _downloadAndInstallUpdate,
+                  icon: Icon(downloadedApkPath != null
+                      ? Icons.install_mobile_rounded
+                      : Icons.download_for_offline_rounded, size: 17),
+                  label: Text(downloadedApkPath != null
+                      ? 'نصب فایل دریافت‌شده'
+                      : 'دانلود و نصب'),
                 )),
               ],
             ]),
