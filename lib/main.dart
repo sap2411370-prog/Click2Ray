@@ -1459,16 +1459,26 @@ class _HomePageState extends State<HomePage> {
         blockedApps: excludedApps.toList(),
       ).timeout(const Duration(seconds: 25));
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
-    } on TimeoutException {
-      if (useAetherEngine) { try { await AetherBridge.stop(); } catch (_) {} }
+    } on TimeoutException catch (error) {
+      var timeoutDetail = error.toString();
+      if (useAetherEngine) {
+        try {
+          final running = await AetherBridge.isRunning().timeout(const Duration(seconds: 3));
+          final log = await AetherBridge.lastLog().timeout(const Duration(seconds: 3));
+          timeoutDetail += '\nAether running: $running';
+          if (log.trim().isNotEmpty) timeoutDetail += '\nAether log: $log';
+        } catch (diagnosticError) {
+          timeoutDetail += '\nAether diagnostics unavailable: $diagnosticError';
+        }
+        try { await AetherBridge.stop(); } catch (_) {}
+      }
       // A stalled platform-channel call must not leave the UI permanently busy.
-      // Ask the native service to stop in case startup partially succeeded.
       try {
         await coreEngine.stop().timeout(const Duration(seconds: 8));
       } catch (_) {}
       if (mounted) setState(() {
         connected = false;
-        connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
+        connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد: $timeoutDetail';
       });
     } catch (e) {
       var detail = e.toString();
@@ -1476,10 +1486,10 @@ class _HomePageState extends State<HomePage> {
         try {
           final running = await AetherBridge.isRunning().timeout(const Duration(seconds: 3));
           final log = await AetherBridge.lastLog().timeout(const Duration(seconds: 3));
-          detail += '\\nAether running: $running';
-          if (log.trim().isNotEmpty) detail += '\\nAether log: $log';
+          detail += '\nAether running: $running';
+          if (log.trim().isNotEmpty) detail += '\nAether log: $log';
         } catch (diagnosticError) {
-          detail += '\\nAether diagnostics unavailable: $diagnosticError';
+          detail += '\nAether diagnostics unavailable: $diagnosticError';
         }
         try { await AetherBridge.stop(); } catch (_) {}
       }
