@@ -3735,11 +3735,16 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 6),
       OutlinedButton.icon(
-        onPressed: !connected || connectionBusy || speedTestBusy || testing || stabilityTestBusy ? null : _runDownloadSpeedTest,
+        onPressed: !connected || connectionBusy || speedTestBusy || testing || stabilityTestBusy || _activeUsesAether ? null : _runDownloadSpeedTest,
         icon: speedTestBusy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.network_check_rounded),
         label: Text(speedTestBusy ? 'در حال اندازه‌گیری دانلود و آپلود…' : 'تست دانلود و آپلود از مسیر تونل'),
+      ),
+      if (_activeUsesAether) const Padding(
+        padding: EdgeInsets.only(top: 5),
+        child: Text('در حالت Aether، آزمون سرعت داخل برنامه از مسیر تونل قابل انتساب نیست.',
+          style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
       ),
       if (lastDownloadMbps != null || lastUploadMbps != null) Padding(
         padding: const EdgeInsets.only(top: 6),
