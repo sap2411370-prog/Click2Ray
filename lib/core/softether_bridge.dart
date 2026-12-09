@@ -59,6 +59,54 @@ class SoftEtherBridge {
         false;
   }
 
+  /// Starts SoftEther and waits for a terminal tunnel state.
+  ///
+  /// The native start method only confirms that Android accepted the service
+  /// start request; it does not mean the VPN handshake or traffic is ready.
+  /// Subscribe before issuing start so a fast state transition cannot be lost.
+  static Future<SoftEtherConnectionEvent> connectAndWait({
+    required String host,
+    required int port,
+    String country = '',
+    Duration timeout = const Duration(seconds: 45),
+  }) async {
+    final terminal = Completer<SoftEtherConnectionEvent>();
+    final subscription = events.listen(
+      (event) {
+        if ((event.isConnected || event.isDisconnected) &&
+            !terminal.isCompleted) {
+          terminal.complete(event);
+        }
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!terminal.isCompleted) terminal.completeError(error, stack);
+      },
+    );
+
+    try {
+      final accepted = await start(host: host, port: port, country: country);
+      if (!accepted) {
+        throw StateError('Android did not accept the SoftEther start request.');
+      }
+      final event = await terminal.future.timeout(timeout);
+      if (!event.isConnected) {
+        throw StateError('SoftEther ended in state ${event.state}.');
+      }
+      return event;
+    } on TimeoutException {
+      // A timed-out handshake must not leave a background VPN service running.
+      try {
+        await stop().timeout(const Duration(seconds: 8));
+      } catch (_) {
+        // Preserve the original timeout; the caller must still treat engine
+        // ownership as uncertain until Android reports DISCONNECTED.
+      }
+      rethrow;
+    } finally {
+      await subscription.cancel();
+    }
+  }
+
   static Future<void> stop() => _methods.invokeMethod<void>('stop');
 
   static Future<SoftEtherConnectionEvent> status() async {
