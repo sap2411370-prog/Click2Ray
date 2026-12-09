@@ -70,7 +70,7 @@ class _BrandMarkPainter extends CustomPainter {
     final globe = Paint()..style = PaintingStyle.stroke..strokeWidth = 2.5
       ..color = const Color(0xFF21B6D7);
     canvas.drawCircle(const Offset(54, 53), 22, globe);
-    canvas.drawOval(const Rect.fromCenter(center: Offset(54, 53), width: 12, height: 44), globe);
+    canvas.drawOval(Rect.fromCenter(center: const Offset(54, 53), width: 12, height: 44), globe);
     canvas.drawLine(const Offset(33, 46), const Offset(75, 46), globe);
     canvas.drawLine(const Offset(33, 60), const Offset(75, 60), globe);
     final ray = Path()..moveTo(51, 42)..lineTo(73, 50)..lineTo(53, 65)
