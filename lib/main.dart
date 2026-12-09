@@ -2928,7 +2928,9 @@ class _HomePageState extends State<HomePage> {
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('آزمون سه‌مرحله‌ای پایداری کامل شد؛ رتبه سرورها به‌روزرسانی شد.')),
+          SnackBar(content: Text(testWasCancelled
+              ? 'آزمون پایداری متوقف شد؛ نتایج دورهای تکمیل‌شده حفظ شدند.'
+              : 'آزمون سه‌مرحله‌ای پایداری کامل شد؛ رتبه سرورها به‌روزرسانی شد.')),
         );
       }
     } finally {
