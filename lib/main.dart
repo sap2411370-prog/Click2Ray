@@ -904,8 +904,8 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {
         // Keep the live ranking update even if persistence is unavailable.
       }
-      if (score.score < 40 && autoSwitchEnabled && mounted && connected &&
-          selectedConfig == link) {
+      if (score.score < 40 && autoSwitchEnabled && !useAetherEngine &&
+          mounted && connected && selectedConfig == link) {
         final candidates = <String>{
           ...nodesByFeed.values.expand((items) => items),
           ...personalGroups.values.expand((items) => items),
