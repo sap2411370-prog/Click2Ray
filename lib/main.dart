@@ -460,8 +460,16 @@ class _HomePageState extends State<HomePage> {
       'testedAt': now,
     };
     if (mounted) setState(() {});
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('click2ray_service_compatibility', jsonEncode(serviceCompatibility));
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('click2ray_service_compatibility', jsonEncode(serviceCompatibility));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('نتیجه تست در حافظه برنامه ثبت شد، اما ذخیره دائمی آن ناموفق بود.')),
+        );
+      }
+    }
   }
 
   String _serviceCompatibilityLabel(String link) {
@@ -483,13 +491,15 @@ class _HomePageState extends State<HomePage> {
 
   double _serviceCompatibilityPenalty(String link) {
     final sample = serviceCompatibility[link];
-    if (sample == null) return 0;
+    // Unknown or stale compatibility is not treated as proven-good.
+    // The small uncertainty penalty is equal for all untested profiles.
+    if (sample == null) return 25.0;
     final testedAt = sample['testedAt'] ?? 0;
     final age = DateTime.now().millisecondsSinceEpoch - testedAt;
-    if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 0;
+    if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 20.0;
     final igTotal = sample['instagramTotal'] ?? 0;
     final tgTotal = sample['telegramTotal'] ?? 0;
-    if (igTotal <= 0 || tgTotal <= 0) return 0;
+    if (igTotal <= 0 || tgTotal <= 0) return 25.0;
     final igFailure = (1 - ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0)).toDouble();
     final tgFailure = (1 - ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0)).toDouble();
     final freshness = age <= const Duration(hours: 6).inMilliseconds
