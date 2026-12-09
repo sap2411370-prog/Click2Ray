@@ -65,6 +65,7 @@ class _HomePageState extends State<HomePage> {
   String? _lastSuccessfulConfig;
   int? _lastSuccessfulAtMs;
   bool _quickConnectInProgress = false;
+  bool _backgroundHunterRunning = false;
   bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
   static const feeds = <Map<String, String>>[
@@ -189,6 +190,11 @@ class _HomePageState extends State<HomePage> {
         if (successfulConfig != null) unawaited(_rememberSuccessfulConfig(successfulConfig));
         unawaited(_beginSessionTracking());
         unawaited(_verifyTunnelTraffic());
+        Future<void>.delayed(const Duration(seconds: 8), () {
+          if (mounted && connected && !_activeUsesAether) {
+            unawaited(_runBackgroundHunterDiscovery());
+          }
+        });
       } else if (wasConnected && isStopped) {
         unawaited(_finishSessionTracking());
       }
@@ -397,6 +403,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _quickConnectAndConnect() async {
     if (!mounted || connectionBusy || connected || _quickConnectInProgress) return;
     _quickConnectInProgress = true;
+    if (mounted) setState(() => connectionInfo = 'در حال انتخاب سریع بهترین مسیر…');
     try {
       await _quickConnectDataReady;
       if (!mounted || connected) return;
@@ -453,6 +460,7 @@ class _HomePageState extends State<HomePage> {
           connectionInfo = 'آماده‌سازی اتصال سریع ناموفق بود: ${error.runtimeType}');
     } finally {
       _quickConnectInProgress = false;
+      if (mounted) setState(() {});
     }
   }
 
@@ -2476,6 +2484,84 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() => githubHunterStatus = 'درخواست توقف ثبت شد؛ عملیات جاری در حال پایان است…');
   }
 
+  Future<void> _runBackgroundHunterDiscovery() async {
+    if (!mounted || !connected || _activeUsesAether || connectionBusy ||
+        githubHunterBusy || _backgroundHunterRunning || testing || loading) {
+      return;
+    }
+    _backgroundHunterRunning = true;
+    InternetConfigHunter? hunter;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final lastRun = prefs.getInt('click2ray_background_hunter_at') ?? 0;
+      if (now - lastRun < const Duration(hours: 6).inMilliseconds) return;
+      await prefs.setInt('click2ray_background_hunter_at', now);
+
+      hunter = InternetConfigHunter();
+      final report = await hunter.discoverDetailed();
+      if (!mounted || !connected || _activeUsesAether) return;
+
+      final existing = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      };
+      final group = personalGroups.putIfAbsent('شکار خودکار', () => <String>[]);
+      final newCandidates = <String>[];
+      for (final raw in report.configs) {
+        final link = raw.trim();
+        if (link.isEmpty || existing.contains(link) || newCandidates.length >= 18) continue;
+        final preflight = const ConfigPreflightValidator().validate(link);
+        if (!preflight.valid) continue;
+        try {
+          V2ray.parseFromURL(link).getFullConfiguration();
+          newCandidates.add(link);
+          existing.add(link);
+          configSourceByLink[link] = report.configSources[link] ?? 'منبع عمومی';
+        } catch (_) {}
+      }
+      if (newCandidates.isEmpty) return;
+
+      group.addAll(newCandidates);
+      if (mounted) setState(() => githubHunterStatus =
+          'شکار پس‌زمینه: ${newCandidates.length} کانفیگ تازه پیدا شد؛ در حال بررسی اولیه…');
+
+      // Keep background work deliberately small so it does not compete with
+      // the user's active traffic. Only a handful of candidates are probed.
+      final probeCandidates = newCandidates.take(6).toList();
+      final results = await Future.wait(probeCandidates.map((link) async {
+        try {
+          final parsed = V2ray.parseFromURL(link);
+          final delay = await coreEngine.getServerDelay(
+            config: parsed.getFullConfiguration(),
+          ).timeout(const Duration(seconds: 5));
+          return MapEntry(link, delay > 0 ? delay : -1);
+        } catch (_) {
+          return MapEntry(link, -1);
+        }
+      }));
+      if (!mounted) return;
+      for (final result in results) {
+        delays[result.key] = result.value;
+        _recordLatencySample(result.key, result.value);
+        _recordHunterSourceOutcome(
+          configSourceByLink[result.key] ?? '',
+          result.value > 0,
+        );
+      }
+      await _savePersonalConfigs();
+      await _saveLatencyHistory();
+      await _saveHunterSourceQuality();
+      if (mounted) setState(() => githubHunterStatus =
+          'شکار پس‌زمینه کامل شد؛ ${newCandidates.length} کانفیگ ذخیره و ${results.where((item) => item.value > 0).length} مورد پاسخ‌گو بودند.');
+    } catch (_) {
+      // Background discovery is opportunistic and must never interrupt VPN use.
+    } finally {
+      hunter?.close();
+      _backgroundHunterRunning = false;
+    }
+  }
+
   Future<void> runGithubHunter() async {
     if (githubHunterBusy || loading || testing || connectionBusy || !engineReady) return;
     if (_activeUsesAether) {
@@ -3775,8 +3861,8 @@ class _HomePageState extends State<HomePage> {
                 decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF0A1B2A)),
                 child: IconButton(
                   tooltip: connected ? 'قطع اتصال VPN' : 'اتصال به VPN',
-                  onPressed: engineReady && !connectionBusy ? toggleConnection : null,
-                  icon: connectionBusy
+                  onPressed: engineReady && !connectionBusy && !_quickConnectInProgress ? toggleConnection : null,
+                  icon: connectionBusy || _quickConnectInProgress
                     ? const SizedBox(width: 29, height: 29, child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF62DDF0)))
                     : Icon(connected ? Icons.power_settings_new_rounded : Icons.power_settings_new_rounded, size: 39,
                         color: connected ? const Color(0xFF54E0B0) : const Color(0xFF62DDF0)),
