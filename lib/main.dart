@@ -3014,7 +3014,7 @@ class _HomePageState extends State<HomePage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(width: 44, height: 44, decoration: BoxDecoration(color: const Color(0xFF20B9D8).withOpacity(.16), borderRadius: BorderRadius.circular(15)), child: Icon(connected ? Icons.shield_rounded : Icons.shield_outlined, color: connected ? const Color(0xFF54E0B0) : const Color(0xFF53D5F2), size: 27)),
+            Container(width: 44, height: 44, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0xFF20B9D8).withOpacity(.10), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFF3ACBE8).withOpacity(.28))), child: Click2RayBrandMark(size: 32, glow: connected)),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(connected ? 'اتصال برقرار است' : connectionBusy ? 'در حال اتصال…' : 'آماده اتصال', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: connected ? const Color(0xFF6CE3B5) : Colors.white)),
