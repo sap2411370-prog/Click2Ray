@@ -114,6 +114,8 @@ class _HomePageState extends State<HomePage> {
   String domainStrategy = 'IPIfNonMatch';
   List<String> proxyChainConfigs = [];
   bool githubHunterBusy = false;
+  bool hunterStopRequested = false;
+  InternetConfigHunter? _activeHunter;
   bool configForgeBusy = false;
   bool autoSwitchEnabled = true;
   bool autoReconnectOnNetworkChange = true;
@@ -2144,6 +2146,13 @@ class _HomePageState extends State<HomePage> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ وارد شد')));
   }
 
+  void stopGithubHunter() {
+    if (!githubHunterBusy || hunterStopRequested) return;
+    hunterStopRequested = true;
+    _activeHunter?.close();
+    if (mounted) setState(() => githubHunterStatus = 'درخواست توقف ثبت شد؛ عملیات جاری در حال پایان است…');
+  }
+
   Future<void> runGithubHunter() async {
     if (githubHunterBusy || loading || testing || !engineReady) return;
     setState(() {
@@ -2152,10 +2161,16 @@ class _HomePageState extends State<HomePage> {
       info = 'شکارچی هوشمند در حال بررسی منابع عمومی اینترنت و GitHub است';
     });
     final hunter = InternetConfigHunter();
+    _activeHunter = hunter;
+    hunterStopRequested = false;
     try {
       final report = await hunter.discoverDetailed(onProgress: (message) {
-        if (mounted) setState(() => githubHunterStatus = message);
+        if (!hunterStopRequested && mounted) setState(() => githubHunterStatus = message);
       });
+      if (hunterStopRequested) {
+        if (mounted) setState(() { githubHunterStatus = 'جست‌وجو به درخواست کاربر متوقف شد.'; info = githubHunterStatus; });
+        return;
+      }
       if (mounted) setState(() => githubHunterStatus = report.summary);
       final existing = <String>{
         ...nodesByFeed.values.expand((items) => items),
@@ -2195,6 +2210,7 @@ class _HomePageState extends State<HomePage> {
 
       final measured = <String>[];
       for (var start = 0; start < candidates.length; start += 12) {
+        if (hunterStopRequested) break;
         final batch = candidates.skip(start).take(12).toList();
         if (mounted) setState(() => githubHunterStatus =
             'آزمون تأخیر اولیه: ${measured.length} از ${candidates.length}');
@@ -2216,6 +2232,10 @@ class _HomePageState extends State<HomePage> {
           _recordHunterSourceOutcome(source, result.value > 0);
           if (result.value > 0) measured.add(result.key);
         }
+      }
+      if (hunterStopRequested) {
+        if (mounted) setState(() { githubHunterStatus = 'آزمون کانفیگ‌ها به درخواست کاربر متوقف شد.'; info = githubHunterStatus; });
+        return;
       }
       await _saveLatencyHistory();
       await _saveHunterSourceQuality();
@@ -2306,13 +2326,14 @@ class _HomePageState extends State<HomePage> {
       );
     } catch (e) {
       if (mounted) {
-        setState(() => githubHunterStatus = 'جست‌وجو ناموفق بود: $e');
+        setState(() => githubHunterStatus = hunterStopRequested ? 'جست‌وجو به درخواست کاربر متوقف شد.' : 'جست‌وجو ناموفق بود: $e');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('شکارچی چندمنبعی ناموفق بود: $e')),
         );
       }
     } finally {
       hunter.close();
+      if (identical(_activeHunter, hunter)) _activeHunter = null;
       if (mounted) setState(() => githubHunterBusy = false);
     }
   }
@@ -2352,6 +2373,7 @@ class _HomePageState extends State<HomePage> {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('از کانفیگ‌های موجود، پروفایل TLS جایگزین قابل‌ساختی پیدا نشد.')));
         return;
       }
+      if (mounted) setState(() => configForgeStatus = '${generated.length} پروفایل جایگزین ساخته شد؛ منتظر انتخاب شما');
       final selected = <String>{};
       final chosen = await showDialog<List<String>>(
         context: context,
@@ -3228,6 +3250,7 @@ class _HomePageState extends State<HomePage> {
         accent: const Color(0xFF62DDF0),
         busy: githubHunterBusy,
         status: githubHunterStatus,
+        onStop: stopGithubHunter,
         actionLabel: 'شروع شکار هوشمند',
         onRun: loading || testing || configForgeBusy || !engineReady ? null : runGithubHunter,
         capabilities: const [
