@@ -2991,7 +2991,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _runBackgroundHunterDiscovery() async {
-    if (!mounted || !connected || _activeUsesAether || connectionBusy ||
+    if (!mounted || !connected || _activeVpnEngine == 'openvpn' || _activeUsesAether || connectionBusy ||
         _quickConnectInProgress || autoSwitchInProgress || githubHunterBusy ||
         _backgroundHunterRunning || testing || loading) {
       return;
@@ -4050,6 +4050,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _selectAndTestConfig(String link) async {
+    if (_activeVpnEngine == 'openvpn') {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('تست تأخیر Xray هنگام فعال بودن OpenVPN اجرا نمی‌شود.'),
+      ));
+      return;
+    }
     if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
     setState(() => selectedConfig = link);
     final prefs = await SharedPreferences.getInstance();
@@ -4098,6 +4104,12 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> testGroupConfigs(String title, List<String> nodes) async {
+    if (_activeVpnEngine == 'openvpn') {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('تست گروهی Xray هنگام فعال بودن OpenVPN اجرا نمی‌شود.'),
+      ));
+      return;
+    }
     if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
     if (!engineReady || connectionBusy || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty) return;
     setState(() => testingGroups.add(title));
@@ -4562,7 +4574,7 @@ class _HomePageState extends State<HomePage> {
       server.connectionConfig;
 
   Future<void> _connectVpnGateServer(VpnGateServer server) async {
-    if (connectionBusy || _vpnGateLoading || !server.supportsOpenVpn) return;
+    if (connectionBusy || _vpnGateLoading || _backgroundHunterRunning || !server.supportsOpenVpn) return;
     setState(() {
       connectionBusy = true;
       connectionInfo = 'در حال آماده‌سازی موتور مستقل OpenVPN…';
