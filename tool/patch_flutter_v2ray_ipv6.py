@@ -316,6 +316,38 @@ if "AetherProcessManager.getInstance(this).stop();" not in service2:
         raise SystemExit("Could not locate post-Xray VPN service teardown hook.")
     service2 = service2.replace(stop_anchor, stop_insert, 1)
 
+old_revoke = '''    @Override
+    public void onRevoke() {
+        try {
+            V2rayCoreManager.getInstance().stopCore();
+        } catch (Exception e) {
+            stopAllProcess();
+        }
+    }'''
+new_revoke = '''    @Override
+    public void onRevoke() {
+        try {
+            V2rayCoreManager.getInstance().stopCore();
+        } catch (Exception e) {
+            Log.e("V2rayVPNService", "Xray shutdown during VPN revoke failed", e);
+        }
+        try {
+            dev.amirzr.flutter_v2ray_client.AetherProcessManager.getInstance(this).stop();
+        } catch (Exception e) {
+            Log.w("V2rayVPNService", "Aether shutdown during VPN revoke failed", e);
+        }
+        stopAllProcess();
+        super.onRevoke();
+    }'''
+if old_revoke in service2:
+    service2 = service2.replace(old_revoke, new_revoke, 1)
+else:
+    revoke_start = service2.find("public void onRevoke()")
+    revoke_end = service2.find("\n    }", revoke_start)
+    revoke_block = service2[revoke_start:revoke_end + 6] if revoke_start >= 0 and revoke_end >= 0 else ""
+    if "AetherProcessManager.getInstance(this).stop();" not in revoke_block:
+        raise SystemExit("Could not locate onRevoke cleanup hook.")
+
 plugin_path.write_text(plugin, encoding="utf-8")
 core_manager_path.write_text(core_manager, encoding="utf-8")
 manager_target.write_text(manager_java, encoding="utf-8")
