@@ -17,6 +17,11 @@ class OpenVpnStagePolicy {
   static bool isTerminal(Object stage) =>
       const {'disconnected', 'error', 'auth_failed', 'denied'}.contains(nameOf(stage));
 
+  /// Only an explicit disconnected stage proves that Android's VPN slot has
+  /// been released. Error/auth stages require a confirmed stop handshake.
+  static bool isDefinitelyStopped(Object stage) =>
+      nameOf(stage) == 'disconnected';
+
   static bool keepsEstablishedTunnel({
     required bool wasConnected,
     required bool stageIsConnected,
