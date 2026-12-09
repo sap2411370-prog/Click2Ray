@@ -9,7 +9,7 @@ class VpnGateProtocolMetadata {
     this.openVpnTcpPort = 0,
     this.openVpnUdpPort = 0,
     this.softEtherTcpPort = 0,
-    this.softEtherUdpPort = 0,
+    this.softEtherUdpAdvertised = false,
     this.l2tpSupported = false,
     this.sstpSupported = false,
     this.sstpPort = 0,
@@ -18,7 +18,7 @@ class VpnGateProtocolMetadata {
   final int openVpnTcpPort;
   final int openVpnUdpPort;
   final int softEtherTcpPort;
-  final int softEtherUdpPort;
+  final bool softEtherUdpAdvertised;
   final bool l2tpSupported;
   final bool sstpSupported;
   final int sstpPort;
@@ -31,9 +31,8 @@ class VpnGateProtocolMetadata {
     final document = html_parser.parse(source);
     final tables = document.querySelectorAll('#vg_hosts_table_id');
     if (tables.isEmpty) return const {};
-    // VPN Gate currently renders repeated header/layout tables with this ID;
-    // the third instance is the live relay-server table.
-    final table = tables.length >= 3 ? tables[2] : tables.last;
+    // The site has historically repeated this table ID for layout/header
+    // tables. Inspect every matching table and accept only actual relay rows.
     final result = <String, VpnGateProtocolMetadata>{};
 
     int port(String text, RegExp pattern) {
@@ -49,7 +48,8 @@ class VpnGateProtocolMetadata {
     );
     final ipPattern = RegExp(r'\b(?:\d{1,3}\.){3}\d{1,3}\b');
 
-    for (final row in table.querySelectorAll('tr')) {
+    for (final table in tables) {
+      for (final row in table.querySelectorAll('tr')) {
       final cells = row.querySelectorAll('td');
       if (cells.length < 9) continue;
 
@@ -69,9 +69,8 @@ class VpnGateProtocolMetadata {
       ).hasMatch(softEtherText);
       // VPN Gate advertises SoftEther UDP as "Supported", not as a port.
       // Its published client maps that listener to the SE TCP port.
-      final softEtherUdp = hasSoftEtherUdp && softEtherTcp > 0
-          ? softEtherTcp
-          : 0;
+      // "UDP: Supported" is an advertisement, not a published UDP port.
+      // SoftEther RUDP uses NAT-T and must not be assigned the TCP port here.
 
       final l2tp = cells[5].querySelector('a[href*="howto_l2tp.aspx"]') != null;
       final sstp = cells[7].querySelector('a[href*="howto_sstp.aspx"]') != null;
@@ -83,12 +82,13 @@ class VpnGateProtocolMetadata {
         openVpnTcpPort: int.tryParse(query['tcp'] ?? '') ?? 0,
         openVpnUdpPort: int.tryParse(query['udp'] ?? '') ?? 0,
         softEtherTcpPort: softEtherTcp,
-        softEtherUdpPort: softEtherUdp,
+        softEtherUdpAdvertised: hasSoftEtherUdp,
         l2tpSupported: l2tp,
         sstpSupported: sstp,
         sstpPort: sstpPort,
       );
       result[ip] = metadata;
+      }
     }
     return result;
   }
