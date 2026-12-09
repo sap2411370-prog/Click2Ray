@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/services.dart';
@@ -373,7 +374,7 @@ class _HomePageState extends State<HomePage> {
     final variance = successful
         .map((value) => (value - mean) * (value - mean))
         .reduce((a, b) => a + b) / successful.length;
-    final jitterRatio = mean <= 0 ? 1.0 : (variance.sqrt() / mean);
+    final jitterRatio = mean <= 0 ? 1.0 : (math.sqrt(variance) / mean);
     final jitterPenalty = (jitterRatio * 35).clamp(0.0, 35.0);
     return (successRate - jitterPenalty).clamp(0.0, 100.0);
   }
@@ -402,19 +403,30 @@ class _HomePageState extends State<HomePage> {
       lastSpeedTestServer = label(testedServer, 0);
       lastSpeedTestAt = null;
     });
-    final stopwatch = Stopwatch()..start();
+    final client = http.Client();
     try {
-      final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=1000000');
-      final response = await http.get(uri, headers: const {
-        'Cache-Control': 'no-cache, no-store',
-        'Pragma': 'no-cache',
-      }).timeout(const Duration(seconds: 25));
-      stopwatch.stop();
-      final received = response.bodyBytes.length;
-      if (response.statusCode != 200 || received < 100000) {
+      final uri = Uri.parse('https://speed.cloudflare.com/__down?bytes=5000000');
+      final request = http.Request('GET', uri)
+        ..headers.addAll(const {
+          'Cache-Control': 'no-cache, no-store',
+          'Pragma': 'no-cache',
+        });
+      final response = await client.send(request).timeout(const Duration(seconds: 25));
+      if (response.statusCode != 200) {
         throw HttpException('پاسخ آزمون سرعت کامل دریافت نشد (HTTP ${response.statusCode})');
       }
-      final seconds = stopwatch.elapsedMicroseconds / Duration.microsecondsPerSecond;
+      // Start after response headers so DNS/TLS setup does not dominate
+      // the measured payload throughput.
+      final stopwatch = Stopwatch()..start();
+      var received = 0;
+      await for (final chunk in response.stream.timeout(const Duration(seconds: 20))) {
+        received += chunk.length;
+      }
+      stopwatch.stop();
+      if (received < 500000) {
+        throw const FormatException('حجم داده دریافتی برای محاسبه سرعت کافی نبود');
+      }
+      final seconds = stopwatch.elapsedMicroseconds / 1000000;
       if (seconds <= 0) throw const FormatException('زمان‌سنج آزمون معتبر نیست');
       final mbps = received * 8 / seconds / 1000000;
       if (!mounted) return;
@@ -434,6 +446,7 @@ class _HomePageState extends State<HomePage> {
         duration: const Duration(seconds: 4),
       ));
     } finally {
+      client.close();
       if (mounted) setState(() => speedTestBusy = false);
     }
   }
@@ -2076,7 +2089,7 @@ class _HomePageState extends State<HomePage> {
         icon: speedTestBusy
             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.network_check_rounded),
-        label: Text(speedTestBusy ? 'در حال اندازه‌گیری سرعت دانلود…' : 'تست سرعت واقعی دانلود (حدود ۱ مگابایت)'),
+        label: Text(speedTestBusy ? 'در حال اندازه‌گیری سرعت دانلود…' : 'تست سرعت واقعی دانلود (حدود ۵ مگابایت)'),
       ),
       if (lastDownloadMbps != null) Padding(
         padding: const EdgeInsets.only(top: 6),
