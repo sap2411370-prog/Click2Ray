@@ -538,11 +538,18 @@ class _HomePageState extends State<HomePage> {
     if (igTotal <= 0 || tgTotal <= 0) return 25.0;
     final igFailure = (1 - ((sample['instagramPassed'] ?? 0) / igTotal).clamp(0.0, 1.0)).toDouble();
     final tgFailure = (1 - ((sample['telegramPassed'] ?? 0) / tgTotal).clamp(0.0, 1.0)).toDouble();
+    final igMediaTotal = sample['instagramMediaTotal'] as int? ?? 0;
+    final tgMediaTotal = sample['telegramMediaTotal'] as int? ?? 0;
+    final igMediaFailure = igMediaTotal == 0 ? 0.0 :
+        (1 - ((sample['instagramMediaPassed'] as int? ?? 0) / igMediaTotal).clamp(0.0, 1.0));
+    final tgMediaFailure = tgMediaTotal == 0 ? 0.0 :
+        (1 - ((sample['telegramMediaPassed'] as int? ?? 0) / tgMediaTotal).clamp(0.0, 1.0));
     final freshness = age <= const Duration(hours: 6).inMilliseconds
         ? 1.0
         : age <= const Duration(hours: 24).inMilliseconds ? 0.75 : 0.4;
-    // Instagram receives higher weight because the reported failure is there.
-    return (((igFailure * 90) + (tgFailure * 25)) * freshness).toDouble();
+    // Real image retrieval is weighted more heavily than a generic HTTPS response.
+    return (((igFailure * 55) + (tgFailure * 15) +
+        (igMediaFailure * 110) + (tgMediaFailure * 35)) * freshness).toDouble();
   }
 
   Future<void> _loadHunterSourceQuality() async {
