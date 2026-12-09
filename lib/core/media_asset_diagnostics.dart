@@ -43,7 +43,7 @@ class MediaAssetDiagnostics {
         type = response.headers.contentType?.mimeType ?? '';
         if (response.contentLength > 65536) {
           error = 'پاسخ تصویر از سقف ۶۴ کیلوبایت بزرگ‌تر است';
-          await response.drain<void>();
+          await response.listen((_) {}).cancel();
         } else {
           bytes = await response.fold<int>(0, (total, chunk) => total + chunk.length)
               .timeout(const Duration(seconds: 7));
