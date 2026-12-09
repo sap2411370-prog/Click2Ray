@@ -50,26 +50,31 @@ jobs:
         run: python3 tool/patch_android_killswitch.py
       - name: Install Click2Ray Android brand assets and Quick Settings tile
         run: python3 tool/patch_android_branding.py
-      - name: Install Android API 37 and set compileSdk
+      - name: Pin AndroidX Core to API 36-compatible release
         run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
-          yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" --install "platforms;android-37"
           python3 - <<'PY'
           from pathlib import Path
-          import re
           p = Path("android/app/build.gradle.kts")
-          if not p.exists():
+          kotlin = p.exists()
+          if not kotlin:
               p = Path("android/app/build.gradle")
           s = p.read_text()
-          # Keep targetSdk/minSdk unchanged; only raise compileSdk for the
-          # AndroidX Core 1.19.x metadata requirement.
-          s, count = re.subn(r"compileSdk\\s*=\\s*(?:flutter\\.compileSdkVersion|[0-9]+)", "compileSdk = 37", s, count=1)
-          if count != 1:
-              raise SystemExit("Could not set Android compileSdk to 37")
-          p.write_text(s)
-          print("Configured compileSdk 37; targetSdk and minSdk are unchanged.")
+          marker = "configurations.configureEach {"
+          if marker not in s:
+              block = (
+                  'configurations.configureEach {\\n'
+                  '    resolutionStrategy.force("androidx.core:core:1.17.0")\\n'
+                  '    resolutionStrategy.force("androidx.core:core-ktx:1.17.0")\\n'
+                  '}\\n\\n'
+              ) if kotlin else (
+                  "configurations.configureEach {\\n"
+                  "    resolutionStrategy.force 'androidx.core:core:1.17.0'\\n"
+                  "    resolutionStrategy.force 'androidx.core:core-ktx:1.17.0'\\n"
+                  "}\\n\\n"
+              )
+              s = block + s
+              p.write_text(s)
+          print("Pinned androidx.core and core-ktx to 1.17.0; compileSdk remains Flutter's API 36.")
           PY
       - name: Add Internet permission for release builds
         run: |
