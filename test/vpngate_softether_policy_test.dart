@@ -3,7 +3,7 @@ import 'package:click2ray/core/vpngate_catalog.dart';
 import 'package:click2ray/core/vpngate_softether_policy.dart';
 
 VpnGateServer server({
-  String ip = '203.0.113.10',
+  String ip = '8.8.8.8',
   int tcpPort = 443,
   bool udpAdvertised = false,
 }) =>
