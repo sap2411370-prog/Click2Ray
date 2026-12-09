@@ -22,6 +22,6 @@ class NetworkProfile {
     final parts = (value ?? '').split(':');
     return NetworkProfile(
       carrier: CarrierProfile.fromCode(parts.isEmpty ? null : int.tryParse(parts[0])),
-      accessType: (parts.length < 2 ? 0 : (int.tryParse(parts[1]) ?? 0)).clamp(0, 3));
+      accessType: (parts.length < 2 ? 0 : (int.tryParse(parts[1]) ?? 0)).clamp(0, 3).toInt());
   }
 }
