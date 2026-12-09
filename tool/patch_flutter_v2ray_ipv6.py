@@ -7,11 +7,12 @@ import sys
 root = Path.home() / ".pub-cache/hosted/pub.dev/flutter_v2ray_client-3.5.0/android/src/main/java/dev/amirzr/flutter_v2ray_client/v2ray"
 service_path = root / "services/V2rayVPNService.java"
 utilities_path = root / "utils/Utilities.java"
+core_manager_path = root / "core/V2rayCoreManager.java"
 plugin_path = root.parent / "FlutterV2rayPlugin.java"
 manager_source = Path(__file__).with_name("AetherProcessManager.java")
 manager_target = root.parent / "AetherProcessManager.java"
 
-for path in (service_path, utilities_path, plugin_path, manager_source):
+for path in (service_path, utilities_path, core_manager_path, plugin_path, manager_source):
     if not path.is_file():
         raise SystemExit(f"Expected flutter_v2ray_client 3.5.0 source not found: {path}")
 
@@ -186,6 +187,26 @@ service2, count = pattern.subn(replacement, service, count=1)
 if count != 1:
     raise SystemExit("Could not locate the expected VPN interface method; no source files changed.")
 
+core_manager = core_manager_path.read_text(encoding="utf-8")
+old_notification_guard = '''        // Check notification permission for Android 13+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ActivityCompat.checkSelfPermission(context,
+                    Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+        }'''
+new_notification_guard = '''        // Android may hide this notification when permission is denied, but
+        // the foreground service must still call startForeground().
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ActivityCompat.checkSelfPermission(context,
+                        Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Log.w("V2rayCoreManager", "POST_NOTIFICATIONS denied; foreground notification may be hidden");
+        }'''
+if old_notification_guard in core_manager:
+    core_manager = core_manager.replace(old_notification_guard, new_notification_guard, 1)
+elif 'POST_NOTIFICATIONS denied; foreground notification may be hidden' not in core_manager:
+    raise SystemExit("Could not locate notification permission guard in V2rayCoreManager.java.")
+
 utilities = utilities_path.read_text(encoding="utf-8")
 needle = '''            JSONObject json = new JSONObject(config);
             JSONArray inbounds = json.optJSONArray("inbounds");'''
@@ -296,6 +317,7 @@ if "AetherProcessManager.getInstance(this).stop();" not in service2:
     service2 = service2.replace(stop_anchor, stop_insert, 1)
 
 plugin_path.write_text(plugin, encoding="utf-8")
+core_manager_path.write_text(core_manager, encoding="utf-8")
 manager_target.write_text(manager_java, encoding="utf-8")
 service_path.write_text(service2, encoding="utf-8")
 print("Patched flutter_v2ray_client 3.5.0: dual-stack TUN, IPv4 fallback, fail-closed IPv6, DNS strategy, and supervised native Aether bridge.")
