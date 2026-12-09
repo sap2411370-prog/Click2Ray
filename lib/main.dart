@@ -3706,10 +3706,13 @@ class _HomePageState extends State<HomePage> {
     if (updateCheckBusy) return;
     setState(() {
       updateCheckBusy = true;
+      latestRelease = null;
+      installedVersion = 'نامشخص';
       updateStatus = 'در حال بررسی آخرین انتشار رسمی…';
     });
     try {
       final package = await PackageInfo.fromPlatform();
+      if (mounted) setState(() => installedVersion = package.version);
       final release = await const Click2RayUpdateChecker().checkLatest();
       final comparison = Click2RayUpdateChecker.compareVersions(release.version, package.version);
       if (!mounted) return;
