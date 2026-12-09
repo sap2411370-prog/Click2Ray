@@ -50,6 +50,7 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 - The upstream service uses static listener collections. The bridge must add/remove exactly one listener per active EventChannel subscription and must not retain an Activity.
 - The upstream `ConnectionConfig` defaults to full IPv4 and IPv6 routes. Importantly, a blank `localAddressV6` does **not** disable IPv6: the service derives a per-install ULA and still installs the IPv6 default route and DNS. A true IPv4-only first milestone therefore needs a small, explicit upstream patch (for example `enableIpv6=false`) that skips IPv6 address, DNS and route setup and installs an IPv6 sinkhole route. Merely passing an empty address or empty route list is not safe.
 - Click2Ray's generated Android integration patch adds `onRevoke()` cleanup: it requests controller/TUN teardown and stops the foreground service when Android revokes VPN consent.
+- Click2Ray's build-time patch also replaces the upstream IPv6 builder block with an IPv6 sinkhole route (`::/0`) and omits IPv6 DNS/address assignment. This is intentionally fail-closed until the module's IPv6 forwarding is independently verified; it must not be described as dual-stack support.
 - The service's own notifications and resources are packaged inside the library; its manifest merges a second `VpnService` declaration. Click2Ray must not start this service while OpenVPN, Xray or Aether still owns the Android VPN slot.
 
 ## Required Click2Ray integration
@@ -88,6 +89,7 @@ The upstream module was re-inspected at the exact pinned commit rather than rely
 - Dart wrapper: lib/core/softether_bridge.dart. Event parsing tests: test/softether_bridge_test.dart.
 - `connectAndWait()` subscribes before service start, waits for a terminal native state, and requests teardown on handshake timeout. The method is a bridge primitive only; the VPN Gate UI and single-engine coordinator still do not call it.
 - The initial native profile uses the validated numeric IPv4 relay address and advertised SoftEther TCP port; UDP/RUDP is intentionally disabled for the first milestone.
+- The build-time patch forces IPv6 traffic into a sinkhole route while SoftEther is IPv4-only, preventing fallback to the physical network if the TUN route is accepted by Android. Physical-device leak testing remains mandatory.
 - Event listeners are removed on stream cancellation and Activity destruction. Credentials are not logged.
 - Remaining: wire the bridge into the VPN Gate UI and shared engine state machine, then verify tunnel traffic and shutdown on devices.
 
@@ -122,7 +124,9 @@ On stop, failure, Android revoke, or service death, clear the active engine stat
 - [ ] OpenVPN, Xray, Aether, and SoftEther never own the VPN slot simultaneously.
 - [ ] VPN Gate SoftEther TCP works against multiple live relays.
 - [ ] RUDP is separately validated; it is not assumed to work merely because TCP does.
-- [ ] IPv4, IPv6, DNS, excluded apps, and traffic egress are verified on device.
+- [ ] IPv4 traffic and DNS are verified on device.
+- [ ] IPv6 sinkhole behavior is confirmed with leak tests on supported Android versions before SoftEther is exposed to users.
+- [ ] Dual-stack SoftEther is not enabled until its native forwarding path and DNS behavior are separately verified.
 - [ ] License notices and final APK native-library size are reviewed.
 
 ## Important limitation
