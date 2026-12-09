@@ -76,22 +76,41 @@ jobs:
           import re
 
           pub_cache = Path(os.environ.get("PUB_CACHE", Path.home() / ".pub-cache"))
-          candidates = sorted(pub_cache.glob("hosted/pub.dev/*/android/build.gradle"))
+          candidates = sorted(
+              p for p in pub_cache.glob("hosted/pub.dev/*/android/build.gradle*")
+              if p.is_file() and p.suffix in {".gradle", ".kts"}
+          )
           changed = []
-          already = []
+          unresolved = []
           for gradle in candidates:
               text = gradle.read_text(encoding="utf-8")
-              updated, count = re.subn(r"compileSdkVersion\s+34\b", "compileSdkVersion 36", text)
-              if count:
+              updated = re.sub(
+                  r"(compileSdkVersion\\s+)(34)\\b",
+                  r"\\g<1>36",
+                  text,
+              )
+              updated = re.sub(
+                  r"(compileSdk\\s*=\\s*)(34)\\b",
+                  r"\\g<1>36",
+                  updated,
+              )
+              if updated != text:
                   gradle.write_text(updated, encoding="utf-8")
                   changed.append(str(gradle))
-              elif re.search(r"compileSdkVersion\s+36\b", text):
-                  already.append(str(gradle))
-          if not changed:
-              raise SystemExit("No Flutter plugin compileSdkVersion 34 declarations found; refusing an unverified build patch")
+              remaining = re.search(
+                  r"(?:compileSdkVersion\\s+|compileSdk\\s*=\\s*)34\\b",
+                  updated,
+              )
+              if remaining:
+                  unresolved.append(str(gradle))
+          connectivity = [p for p in changed if "connectivity_plus-" in p]
+          if unresolved:
+              raise SystemExit("Android plugins still declare compileSdk 34: " + ", ".join(unresolved))
+          if not connectivity:
+              raise SystemExit("connectivity_plus compile SDK 34 was not patched; refusing unverified build")
           print("Updated plugin compile SDK to 36:")
-          print("\n".join(changed))
-          print(f"Already at 36: {len(already)}")
+          print("\\n".join(changed))
+          print(f"Patched connectivity_plus: {len(connectivity)}")
           PY
       - name: Build pinned Aether Android binaries
         run: bash tool/build_aether_android.sh
