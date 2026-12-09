@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// PattNG-inspired dark surfaces with Click2Ray cyan/teal identity.
+/// Lightweight dark neon identity for Click2Ray.
 abstract final class Click2RayTheme {
   static const Color background = Color(0xFF07111D);
   static const Color surface = Color(0xFF102233);
@@ -10,8 +10,6 @@ abstract final class Click2RayTheme {
   static const Color cyanBright = Color(0xFF48D8F0);
   static const Color mint = Color(0xFF54E0B0);
   static const Color text = Color(0xFFEAF6FC);
-  static const Color glowBlue = Color(0x3348D8F0);
-  static const Color glowMint = Color(0x2254E0B0);
 
   static ThemeData get dark {
     final scheme = ColorScheme.fromSeed(seedColor: cyan, brightness: Brightness.dark, surface: surface);
@@ -26,8 +24,12 @@ abstract final class Click2RayTheme {
         centerTitle: false, elevation: 0, scrolledUnderElevation: 0,
       ),
       cardTheme: CardThemeData(
-        color: surface, elevation: 0, margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: const BorderSide(color: border)),
+        color: surface, elevation: 1, shadowColor: const Color(0x3348D8F0),
+        surfaceTintColor: Colors.transparent, margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: Color(0x3321B6D7)),
+        ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: surface, surfaceTintColor: Colors.transparent,
@@ -52,7 +54,7 @@ abstract final class Click2RayTheme {
           disabledBackgroundColor: surfaceRaised, disabledForegroundColor: Colors.white38,
           elevation: 0, padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-          textStyle: const TextStyle(fontWeight: FontWeight.w800, letterSpacing: .1),
+          textStyle: const TextStyle(fontWeight: FontWeight.w800),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
@@ -64,10 +66,7 @@ abstract final class Click2RayTheme {
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          foregroundColor: cyanBright,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
+        style: TextButton.styleFrom(foregroundColor: cyanBright),
       ),
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) => states.contains(WidgetState.selected) ? Colors.white : const Color(0xFF9BB4C5)),
@@ -84,8 +83,13 @@ abstract final class Click2RayTheme {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: const Color(0xFF0B1B29), indicatorColor: cyan.withOpacity(.18),
-        labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+        backgroundColor: const Color(0xFF091725), indicatorColor: cyan.withOpacity(.20),
+        elevation: 0, height: 68,
+        labelTextStyle: WidgetStateProperty.resolveWith((states) => TextStyle(
+          fontSize: 11,
+          fontWeight: states.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w500,
+          color: states.contains(WidgetState.selected) ? cyanBright : const Color(0xFF91A9B9),
+        )),
       ),
       dividerTheme: const DividerThemeData(color: border, thickness: 1, space: 1),
     );
