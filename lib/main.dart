@@ -2197,6 +2197,13 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> runGithubHunter() async {
     if (githubHunterBusy || loading || testing || !engineReady) return;
+    if (useAetherEngine) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('شکارچی در حالت Aether هنوز به پراکسی محلی Aether متصل نیست؛ برای جست‌وجوی قابل‌انتساب، موتور Xray را انتخاب کنید.'),
+        duration: Duration(seconds: 5),
+      ));
+      return;
+    }
     setState(() {
       githubHunterBusy = true;
       hunterStopAvailable = true;
@@ -3318,7 +3325,7 @@ class _HomePageState extends State<HomePage> {
           'آزمون تأخیر اولیه و مرتب‌سازی نتایج پاسخ‌گو',
           'انتخاب دستی و ذخیره در گروه کانفیگ‌های برتر اینترنت',
         ],
-        notice: 'این ابزار فقط با فشردن دکمه اجرا می‌شود. پاسخ‌گویی در آزمون تأخیر، تضمین اتصال کامل تونل یا عبور ترافیک نیست.',
+        notice: useAetherEngine ? 'در حالت Aether، درخواست‌های شکارچی هنوز از پراکسی Aether عبور داده نمی‌شوند. برای جست‌وجو و آزمون قابل‌انتساب، موتور Xray را انتخاب کنید. پاسخ‌گویی اولیه نیز تضمین اتصال کامل تونل نیست.' : 'این ابزار فقط با فشردن دکمه اجرا می‌شود. پاسخ‌گویی در آزمون تأخیر، تضمین اتصال کامل تونل یا عبور ترافیک نیست.',
       ),
       SmartToolPage(
         title: 'سازنده هوشمند کانفیگ',
