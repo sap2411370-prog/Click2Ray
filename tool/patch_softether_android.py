@@ -108,7 +108,7 @@ subprojects {
     }
 }
 """
-    root_gradle.write_text(root_text.rstrip() + "\\n" + pin_block, encoding="utf-8")
+    root_gradle.write_text(root_text.rstrip() + "\n" + pin_block, encoding="utf-8")
 
 # The upstream service does not override onRevoke() at the pinned commit.
 # Add deterministic TUN/controller teardown when Android revokes VPN consent.
