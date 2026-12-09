@@ -102,6 +102,19 @@ void main() {
       catalog.close();
     });
 
+    test('rejects a CSV response attributed to an unexpected host', () async {
+      final catalog = VpnGateCatalog(client: MockClient(
+        (_) async => http.Response(
+          'unexpected',
+          200,
+          request: http.Request('GET', Uri.parse('https://evil.example/')),
+        ),
+      ));
+
+      await expectLater(catalog.fetch(), throwsFormatException);
+      catalog.close();
+    });
+
     test('rejects non-success HTTP responses', () async {
       final catalog = VpnGateCatalog(client: MockClient(
         (_) async => http.Response('unavailable', 503),
