@@ -64,6 +64,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _quickConnectDataReady = Future<void>.value();
   String? _lastSuccessfulConfig;
   int? _lastSuccessfulAtMs;
+  String? _lastSuccessfulNetworkProfileKey;
   bool _quickConnectInProgress = false;
   bool _backgroundHunterRunning = false;
   bool clickAiEnabled = true;
@@ -347,16 +348,21 @@ class _HomePageState extends State<HomePage> {
     final prefs = await SharedPreferences.getInstance();
     _lastSuccessfulConfig = prefs.getString('click2ray_last_successful_config');
     _lastSuccessfulAtMs = prefs.getInt('click2ray_last_successful_at');
+    _lastSuccessfulNetworkProfileKey =
+        prefs.getString('click2ray_last_successful_network_profile');
   }
 
   Future<void> _rememberSuccessfulConfig(String config) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     _lastSuccessfulConfig = config;
     _lastSuccessfulAtMs = now;
+    _lastSuccessfulNetworkProfileKey = _activeNetworkProfile.storageKey;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_last_successful_config', config);
       await prefs.setInt('click2ray_last_successful_at', now);
+      await prefs.setString('click2ray_last_successful_network_profile',
+          _lastSuccessfulNetworkProfileKey!);
     } catch (_) {
       // The active VPN session must not depend on persistence availability.
     }
@@ -373,7 +379,10 @@ class _HomePageState extends State<HomePage> {
     final candidates = configs.map((link) {
       final preflight = const ConfigPreflightValidator().validate(link);
       final testedAtMs = lastTestAtMs[link];
-      final lastConnectedAt = link == _lastSuccessfulConfig && _lastSuccessfulAtMs != null
+      final sameNetworkProfile =
+          _lastSuccessfulNetworkProfileKey == _activeNetworkProfile.storageKey;
+      final lastConnectedAt = link == _lastSuccessfulConfig &&
+              _lastSuccessfulAtMs != null && sameNetworkProfile
           ? DateTime.fromMillisecondsSinceEpoch(_lastSuccessfulAtMs!)
           : null;
       return QuickConnectCandidate(
@@ -389,7 +398,8 @@ class _HomePageState extends State<HomePage> {
     }).toList();
     // A changed manual selection takes precedence over the remembered tunnel.
     final preferredLastSuccess =
-        selectedConfig == null || selectedConfig == _lastSuccessfulConfig
+        (selectedConfig == null || selectedConfig == _lastSuccessfulConfig) &&
+                _lastSuccessfulNetworkProfileKey == _activeNetworkProfile.storageKey
             ? _lastSuccessfulConfig
             : null;
     return _quickConnectPlanner.rank(
@@ -432,12 +442,22 @@ class _HomePageState extends State<HomePage> {
     await _saveLatencyHistory();
   }
 
+  bool _hasRecentSuccessfulTunnel() {
+    if (_lastSuccessfulConfig == null || _lastSuccessfulAtMs == null ||
+        _lastSuccessfulNetworkProfileKey != _activeNetworkProfile.storageKey) {
+      return false;
+    }
+    final age = DateTime.now().millisecondsSinceEpoch - _lastSuccessfulAtMs!;
+    return age >= 0 && age <= const Duration(hours: 12).inMilliseconds &&
+        const ConfigPreflightValidator().validate(_lastSuccessfulConfig!).valid;
+  }
+
   Future<List<String>> _prepareQuickConnectCandidates() async {
     if (proxyChainConfigs.isNotEmpty) {
       return <String>[selectedConfig ?? proxyChainConfigs.first];
     }
     var candidates = _planQuickConnectCandidates();
-    if (_hasFreshQuickProbe(candidates)) return candidates;
+    if (_hasRecentSuccessfulTunnel() || _hasFreshQuickProbe(candidates)) return candidates;
 
     var allConfigs = <String>{
       ...nodesByFeed.values.expand((items) => items),
@@ -534,7 +554,7 @@ class _HomePageState extends State<HomePage> {
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
         if (connected) {
-          if (mounted) setState(() => connectionInfo = 'اتصال برقرار شد؛ Click2Ray کیفیت مسیر را زیر نظر دارد.');
+          if (mounted) setState(() => connectionInfo = 'اتصال برقرار شد؛ حالا می‌توانید از اینترنت استفاده کنید.');
           return;
         }
 
