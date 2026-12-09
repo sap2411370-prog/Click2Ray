@@ -2977,7 +2977,7 @@ class _HomePageState extends State<HomePage> {
               child: Text(serviceBusy ? 'در حال بررسی سرویس‌ها…' : 'تست تلگرام و اینستاگرام'),
             ),
             TextButton(
-              onPressed: busy || serviceBusy || _activeUsesAether ? null : () async {
+              onPressed: busy || serviceBusy || connectionBusy || _activeUsesAether ? null : () async {
                 updateDialog(() {
                   busy = true;
                   results = [];
@@ -3900,7 +3900,7 @@ class _HomePageState extends State<HomePage> {
 
 
   Future<void> _checkForUpdates() async {
-    if (updateCheckBusy) return;
+    if (updateCheckBusy || connectionBusy) return;
     if (_activeUsesAether) {
       setState(() => updateStatus =
           'در حالت Aether، بررسی API از مسیر مستقیم برنامه انجام می‌شود؛ برای دریافت نسخه، صفحه انتشارها را در مرورگر باز کنید.');
@@ -4018,7 +4018,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 10),
             Row(children: [
               Expanded(child: OutlinedButton.icon(
-                onPressed: updateCheckBusy || _activeUsesAether ? null : _checkForUpdates,
+                onPressed: updateCheckBusy || connectionBusy || _activeUsesAether ? null : _checkForUpdates,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: const Text('بررسی نسخه جدید'),
               )),
