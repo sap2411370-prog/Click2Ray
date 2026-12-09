@@ -20,6 +20,7 @@ import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
 import 'core/click_ai_engine.dart';
 import 'theme/click2ray_theme.dart';
+import 'widgets/brand_visuals.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -2952,7 +2953,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Row(children: [
-        Container(width: 36, height: 36, decoration: BoxDecoration(color: const Color(0xFF21B6D7).withOpacity(.14), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF48D8F0), size: 23)),
+        const Click2RayBrandMark(size: 36),
         const SizedBox(width: 10),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
@@ -2965,7 +2966,7 @@ class _HomePageState extends State<HomePage> {
     ),
     drawer: Drawer(backgroundColor: const Color(0xFF0D1B29), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
       Padding(padding: const EdgeInsets.fromLTRB(20, 26, 20, 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(width: 54, height: 54, decoration: BoxDecoration(color: const Color(0xFF21B6D7).withOpacity(.14), borderRadius: BorderRadius.circular(18)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF48D8F0), size: 34)),
+        const Click2RayBrandMark(size: 54),
         const SizedBox(height: 12),
         const Text('Click2Ray', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
         const Text('مدیریت اتصال و سرورها', style: TextStyle(color: Colors.white60, fontSize: 12)),
@@ -2982,11 +2983,11 @@ class _HomePageState extends State<HomePage> {
       ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
       ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
     ]))),
-    body: SafeArea(child: IndexedStack(index: selectedTab, children: [
+    body: SafeArea(child: Click2RayAmbientBackground(child: IndexedStack(index: selectedTab, children: [
       _buildDashboardPage(),
       _buildServersPage(),
       _buildSettingsPage(),
-    ])),
+    ]))),
     bottomNavigationBar: NavigationBar(
       selectedIndex: selectedTab,
       onDestinationSelected: (index) => setState(() => selectedTab = index),
