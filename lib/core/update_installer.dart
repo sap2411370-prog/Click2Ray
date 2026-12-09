@@ -43,7 +43,7 @@ class Click2RayUpdateInstaller {
         throw const FormatException('حجم فایل به‌روزرسانی از حد مجاز بیشتر است.');
       }
 
-      final directory = await getTemporaryDirectory();
+      final directory = await getApplicationSupportDirectory();
       final safeVersion = release.version.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
       output = File('${directory.path}/click2ray-update-$safeVersion.apk');
       if (await output.exists()) await output.delete();
