@@ -493,11 +493,11 @@ class _HomePageState extends State<HomePage> {
       if (mounted) setState(() => connectionInfo = 'سرور آماده‌ای ذخیره نشده؛ در حال پیدا کردن مسیرهای اولیه…');
       final hunter = InternetConfigHunter();
       try {
-        final report = await hunter.discoverDetailed(onProgress: (message) {
+        final report = await hunter.discoverQuick(onProgress: (message) {
           if (mounted && _quickConnectInProgress) {
             setState(() => connectionInfo = 'پیدا کردن مسیر اولیه: $message');
           }
-        }).timeout(const Duration(seconds: 7));
+        }).timeout(const Duration(seconds: 5));
         if (!mounted) return const <String>[];
         final group = personalGroups.putIfAbsent('شکار خودکار', () => <String>[]);
         for (final raw in report.configs) {
