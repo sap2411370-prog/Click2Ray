@@ -117,7 +117,7 @@ class InternetConfigHunter {
       .replaceAll('&#39;', "'")
       .replaceAll('&nbsp;', ' ');
 
-  bool _isPublicWebUri(Uri uri) {
+  bool isSafePublicUri(Uri uri) {
     if ((uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty) return false;
     final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
     if (host == 'localhost' || host.endsWith('.localhost') ||
@@ -148,7 +148,7 @@ class InternetConfigHunter {
     final allZeroPrefix = bytes.take(10).every((value) => value == 0);
     if (allZeroPrefix && bytes[10] == 0xff && bytes[11] == 0xff) {
       final mapped = InternetAddress.fromRawAddress(bytes.sublist(12));
-      return _isPublicWebUri(Uri(scheme: 'https', host: mapped.address, path: '/'));
+      return isSafePublicUri(Uri(scheme: 'https', host: mapped.address, path: '/'));
     }
     final unspecified = bytes.every((value) => value == 0);
     final loopback = bytes.take(15).every((value) => value == 0) && bytes[15] == 1;
@@ -196,7 +196,7 @@ class InternetConfigHunter {
         for (final match in RegExp(r'<link>([\s\S]*?)</link>', caseSensitive: false).allMatches(body)) {
           final raw = _htmlDecode(match.group(1) ?? '').trim();
           final uri = Uri.tryParse(raw);
-          if (uri != null && _isPublicWebUri(uri) &&
+          if (uri != null && isSafePublicUri(uri) &&
               !uri.host.contains('bing.com') && !uri.host.contains('microsoft.com')) {
             pageUris.add(uri);
           }
@@ -421,7 +421,7 @@ typedef GithubConfigHunter = InternetConfigHunter;
     final allZeroPrefix = bytes.take(10).every((value) => value == 0);
     if (allZeroPrefix && bytes[10] == 0xff && bytes[11] == 0xff) {
       final mapped = InternetAddress.fromRawAddress(bytes.sublist(12));
-      return _isPublicWebUri(Uri(scheme: 'https', host: mapped.address, path: '/'));
+      return isSafePublicUri(Uri(scheme: 'https', host: mapped.address, path: '/'));
     }
     final unspecified = bytes.every((value) => value == 0);
     final loopback = bytes.take(15).every((value) => value == 0) && bytes[15] == 1;
@@ -469,7 +469,7 @@ typedef GithubConfigHunter = InternetConfigHunter;
         for (final match in RegExp(r'<link>([\s\S]*?)</link>', caseSensitive: false).allMatches(body)) {
           final raw = _htmlDecode(match.group(1) ?? '').trim();
           final uri = Uri.tryParse(raw);
-          if (uri != null && _isPublicWebUri(uri) &&
+          if (uri != null && isSafePublicUri(uri) &&
               !uri.host.contains('bing.com') && !uri.host.contains('microsoft.com')) {
             pageUris.add(uri);
           }
