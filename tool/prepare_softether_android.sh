@@ -57,6 +57,17 @@ for abi in arm64-v8a armeabi-v7a x86 x86_64; do
   done
 done
 
+# Bundle the exact upstream license texts into the Flutter app's LICENSES asset.
+LICENSE_DIR="$ROOT/LICENSES"
+mkdir -p "$LICENSE_DIR"
+cp "$MODULE_DIR/LICENSE" "$LICENSE_DIR/SoftEther-Android-Module-Apache-2.0.txt"
+OPENSSL_LICENSE="$MODULE_DIR/src/main/cpp/openssl/LICENSE.txt"
+[[ -s "$OPENSSL_LICENSE" ]] || {
+  echo "Pinned OpenSSL LICENSE.txt is missing" >&2
+  exit 1
+}
+cp "$OPENSSL_LICENSE" "$LICENSE_DIR/OpenSSL-Apache-2.0.txt"
+
 echo "Prepared SoftEther Android module at $MODULE_DIR"
 echo "Pinned source: $UPSTREAM_COMMIT"
 echo "OpenSSL headers: initialized from the pinned submodule"
