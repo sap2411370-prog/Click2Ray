@@ -2238,6 +2238,8 @@ class _HomePageState extends State<HomePage> {
     var busy = false;
     var progress = 'شبکه فعلی: ${_networkTypeLabel()} · برای بررسی DNS و HTTPS آزمون را اجرا کنید.';
     List<EndpointProbeResult> results = [];
+    List<EndpointProbeResult> serviceResults = [];
+    bool serviceBusy = false;
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -2250,7 +2252,47 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Text(progress, style: const TextStyle(fontSize: 12, color: Colors.white70)),
                 const SizedBox(height: 10),
-                if (busy) const LinearProgressIndicator(minHeight: 3),
+                if (busy || serviceBusy) const LinearProgressIndicator(minHeight: 3),
+                const Text(
+                  'آزمون اختصاصی تلگرام و اینستاگرام فقط هنگام اتصال با موتور Xray و عبور خود برنامه از تونل قابل استفاده است. در حالت Aether، مسیر خود برنامه خارج از تونل است.',
+                  style: TextStyle(fontSize: 10, color: Colors.white60, height: 1.4),
+                ),
+                const SizedBox(height: 8),
+                if (serviceResults.isNotEmpty) ...[
+                  Card(
+                    color: const Color(0xFF123044),
+                    child: Padding(
+                      padding: const EdgeInsets.all(9),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('سازگاری مسیر سرویس‌ها', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 4),
+                          Text(
+                            'این نتیجه دسترسی DNS و HTTPS به مقصدهای منتخب را می‌سنجد؛ تست واقعی رابط کاربری یا بارگذاری محتوای اپ‌ها نیست.',
+                            style: const TextStyle(fontSize: 10, color: Colors.white70),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 300),
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: serviceResults.map((item) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(item.name, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+                        subtitle: Text(
+                          'DNS: ${item.dns}\nHTTPS: ${item.tlsHttp}',
+                          style: const TextStyle(fontSize: 10, color: Colors.white70),
+                        ),
+                        trailing: Text('${item.elapsed.inMilliseconds} ms', style: const TextStyle(fontSize: 10)),
+                      )).toList(),
+                    ),
+                  ),
+                ],
                 if (results.isNotEmpty) ...[
                   Card(
                     color: const Color(0xFF123044),
@@ -2293,7 +2335,35 @@ class _HomePageState extends State<HomePage> {
           ),
           actions: [
             TextButton(
-              onPressed: busy ? null : () async {
+              onPressed: busy || serviceBusy || !connected || useAetherEngine ? null : () async {
+                updateDialog(() {
+                  serviceBusy = true;
+                  serviceResults = [];
+                  progress = 'آزمون مقصدهای تلگرام و اینستاگرام از مسیر اتصال Xray…';
+                });
+                try {
+                  final found = await NetworkEndpointDiagnostics.run(
+                    targets: NetworkEndpointDiagnostics.serviceEndpoints,
+                    onProgress: (message) {
+                      if (dialogContext.mounted) updateDialog(() => progress = message);
+                    },
+                  );
+                  if (dialogContext.mounted) updateDialog(() {
+                    serviceResults = found;
+                    serviceBusy = false;
+                    progress = 'آزمون مسیر سرویس‌ها کامل شد؛ نتیجه را با بارگذاری واقعی برنامه مقایسه کنید.';
+                  });
+                } catch (error) {
+                  if (dialogContext.mounted) updateDialog(() {
+                    serviceBusy = false;
+                    progress = 'آزمون سرویس‌ها ناموفق بود: ${error.runtimeType}';
+                  });
+                }
+              },
+              child: Text(serviceBusy ? 'در حال بررسی سرویس‌ها…' : 'تست تلگرام و اینستاگرام'),
+            ),
+            TextButton(
+              onPressed: busy || serviceBusy ? null : () async {
                 updateDialog(() {
                   busy = true;
                   results = [];
@@ -2320,7 +2390,7 @@ class _HomePageState extends State<HomePage> {
               child: Text(busy ? 'در حال بررسی…' : 'شروع آزمون'),
             ),
             TextButton(
-              onPressed: busy || results.isEmpty ? null : () {
+              onPressed: busy || serviceBusy || (results.isEmpty && serviceResults.isEmpty) ? null : () {
                 final report = [
                   'Click2Ray DNS / HTTPS diagnostic',
                   'Time: ${DateTime.now().toIso8601String()}',
@@ -2338,7 +2408,7 @@ class _HomePageState extends State<HomePage> {
               child: const Text('کپی گزارش'),
             ),
             TextButton(
-              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              onPressed: busy || serviceBusy ? null : () => Navigator.pop(dialogContext),
               child: const Text('بستن'),
             ),
           ],
