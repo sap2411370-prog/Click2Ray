@@ -96,7 +96,7 @@ class ClickAiEngine {
         .clamp(0.0, 100.0)
         .toDouble();
     final eligible = hasPing && ageHours <= 72 && !age.isNegative;
-    final cost = hasPing
+    final cost = (hasPing
         ? item.pingMs +
             reliabilityPenalty +
             jitterPenalty +
@@ -104,7 +104,7 @@ class ClickAiEngine {
             speedPenalty +
             compatibilityPenalty +
             math.max(0.0, item.sourceQualityPenalty)
-        : double.infinity;
+        : double.infinity).toDouble();
 
     final reason = !hasPing
         ? 'پینگ موفق ثبت نشده'
