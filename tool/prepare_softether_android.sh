@@ -29,6 +29,8 @@ actual="$(git -C "$MODULE_DIR" rev-parse HEAD)"
 # SoftEtherVPN_Stable is retained upstream as a protocol reference submodule;
 # only the pinned OpenSSL headers are required for this Android build.
 git -C "$MODULE_DIR" submodule update --init --depth 1 src/main/cpp/openssl
+# OpenSSL's public headers are generated from .in templates at this pinned revision.
+bash "$MODULE_DIR/src/main/cpp/build-openssl-android.sh" --headers-only
 
 required=(
   "build.gradle"
