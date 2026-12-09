@@ -179,6 +179,18 @@ class _HomePageState extends State<HomePage> {
     return usable.join(',');
   }
 
+  String _networkTypeLabel() {
+    final types = _networkSignature.split(',').where((value) => value.isNotEmpty).toSet();
+    if (types.isEmpty) return 'نوع شبکه نامشخص';
+    final labels = <String>[];
+    if (types.contains('wifi')) labels.add('Wi‑Fi');
+    if (types.contains('mobile')) labels.add('اینترنت همراه');
+    if (types.contains('ethernet')) labels.add('Ethernet');
+    if (types.contains('bluetooth')) labels.add('Bluetooth');
+    if (types.contains('other')) labels.add('شبکه دیگر');
+    return labels.isEmpty ? types.join(' + ') : labels.join(' + ');
+  }
+
   void _onConnectivityChanged(List<ConnectivityResult> results) {
     final next = _usableNetworkSignature(results);
     if (next.isEmpty || next == _networkSignature) return;
@@ -2088,13 +2100,13 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _showEndpointDiagnostics() async {
     var busy = false;
-    var progress = 'برای بررسی مسیر دسترسی، آزمون را اجرا کنید.';
+    var progress = 'شبکه فعلی: ${_networkTypeLabel()} · برای بررسی DNS و HTTPS آزمون را اجرا کنید.';
     List<EndpointProbeResult> results = [];
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, updateDialog) => AlertDialog(
-          title: const Text('آزمون DNS و دسترسی HTTPS'),
+          title: const Text('آزمایشگاه سازگاری شبکه'),
           content: SizedBox(
             width: double.maxFinite,
             child: Column(
@@ -2103,7 +2115,26 @@ class _HomePageState extends State<HomePage> {
                 Text(progress, style: const TextStyle(fontSize: 12, color: Colors.white70)),
                 const SizedBox(height: 10),
                 if (busy) const LinearProgressIndicator(minHeight: 3),
-                if (results.isNotEmpty)
+                if (results.isNotEmpty) ...[
+                  Card(
+                    color: const Color(0xFF123044),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(NetworkDiagnosticSummary.from(results).title,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 5),
+                          Text(NetworkDiagnosticSummary.from(results).detail,
+                            style: const TextStyle(fontSize: 10, color: Colors.white70, height: 1.5)),
+                          const SizedBox(height: 5),
+                          Text('نوع شبکه هنگام اجرا: ${_networkTypeLabel()}',
+                            style: const TextStyle(fontSize: 10, color: Colors.cyanAccent)),
+                        ],
+                      ),
+                    ),
+                  ),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxHeight: 420),
                     child: ListView(
@@ -2113,13 +2144,14 @@ class _HomePageState extends State<HomePage> {
                         contentPadding: EdgeInsets.zero,
                         title: Text(item.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
                         subtitle: Text(
-                          'DNS: ${item.dns}\nHTTPS: ${item.tlsHttp}${item.detail.isEmpty ? '' : '\n${item.detail}'}',
+                          'DNS: ${item.dns}\nHTTPS: ${item.tlsHttp}\n${item.diagnosis}${item.detail.isEmpty ? '' : '\nجزئیات: ${item.detail}'}',
                           style: const TextStyle(fontSize: 10, color: Colors.white70),
                         ),
                         trailing: Text('${item.elapsed.inMilliseconds} ms', style: const TextStyle(fontSize: 10)),
                       )).toList(),
                     ),
                   ),
+                ],
               ],
             ),
           ),
@@ -2129,7 +2161,7 @@ class _HomePageState extends State<HomePage> {
                 updateDialog(() {
                   busy = true;
                   results = [];
-                  progress = 'آزمون DNS و TLS برای ۶ مقصد شروع شد…';
+                  progress = 'شبکه فعلی: ${_networkTypeLabel()} · آزمون DNS و TLS برای ۶ مقصد شروع شد…';
                 });
                 try {
                   final found = await NetworkEndpointDiagnostics.run(
@@ -2140,7 +2172,7 @@ class _HomePageState extends State<HomePage> {
                   if (dialogContext.mounted) updateDialog(() {
                     results = found;
                     busy = false;
-                    progress = 'آزمون کامل شد. HTTP 4xx/5xx نیز نشان می‌دهد TLS برقرار شده است.';
+                    progress = 'آزمون کامل شد. پاسخ HTTP حتی با کد 4xx/5xx نیز یعنی ارتباط TLS برقرار شده است.';
                   });
                 } catch (error) {
                   if (dialogContext.mounted) updateDialog(() {
@@ -2156,7 +2188,11 @@ class _HomePageState extends State<HomePage> {
                 final report = [
                   'Click2Ray DNS / HTTPS diagnostic',
                   'Time: ${DateTime.now().toIso8601String()}',
-                  'Network: ${results.map((item) => item.toReportLine()).join('\n')}',
+                  'Network type: ${_networkTypeLabel()}',
+                  'Summary: ${NetworkDiagnosticSummary.from(results).title}',
+                  NetworkDiagnosticSummary.from(results).detail,
+                  'Endpoints:',
+                  results.map((item) => item.toReportLine()).join('\n'),
                 ].join('\n\n');
                 Clipboard.setData(ClipboardData(text: report));
                 ScaffoldMessenger.of(this.context).showSnackBar(
