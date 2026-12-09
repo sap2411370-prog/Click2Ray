@@ -1620,9 +1620,11 @@ class _HomePageState extends State<HomePage> {
     });
     final hunter = GithubConfigHunter();
     try {
-      final discovered = await hunter.discover(onProgress: (message) {
+      final report = await hunter.discoverDetailed(onProgress: (message) {
         if (mounted) setState(() => githubHunterStatus = message);
       });
+      final discovered = report.configs;
+      if (mounted) setState(() => githubHunterStatus = report.summary);
       final existing = <String>{
         ...nodesByFeed.values.expand((items) => items),
         ...personalGroups.values.expand((items) => items),
@@ -1640,11 +1642,15 @@ class _HomePageState extends State<HomePage> {
       if (candidates.isEmpty) {
         if (mounted) {
           setState(() {
-            githubHunterStatus = 'کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد';
+            githubHunterStatus = report.hadNetworkErrors
+                ? 'جست‌وجو کامل نشد؛ ${report.summary}\\n${report.errors.take(3).join(' | ')}'
+                : 'کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد؛ ${report.summary}';
             info = githubHunterStatus;
           });
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد. بعداً دوباره امتحان کنید.')),
+            SnackBar(content: Text(report.hadNetworkErrors
+                ? 'برخی درخواست‌های GitHub ناموفق بود. گزارش شکارچی را بررسی کنید.'
+                : 'کانفیگ جدید و قابل‌استفاده‌ای پیدا نشد.')),
           );
         }
         return;
