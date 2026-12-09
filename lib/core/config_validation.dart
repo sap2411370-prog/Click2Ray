@@ -72,13 +72,6 @@ class ConfigPreflightValidator {
       );
     }
 
-    if (protocol == 'trojan' && uri.userInfo.isEmpty) {
-      return _invalid(protocol, 'رمز عبور Trojan وجود ندارد');
-    }
-    if ((protocol == 'hy2' || protocol == 'hysteria2') &&
-        uri.userInfo.isEmpty) {
-      return _invalid(protocol, 'رمز عبور Hysteria2 وجود ندارد');
-    }
     return ConfigPreflightResult(
       valid: true,
       protocol: protocol,
