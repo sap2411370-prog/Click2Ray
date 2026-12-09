@@ -56,6 +56,8 @@ class _HomePageState extends State<HomePage> {
   final Map<String, List<int>> latencyHistory = {};
   final Map<String, int> lastTestAtMs = {};
   final Map<String, double> serverDownloadMbps = {};
+  final Map<String, String> configSourceByLink = {};
+  final Map<String, List<int>> sourceQualityHistory = {};
   double? lastDownloadMbps;
   String? lastSpeedTestServer;
   DateTime? lastSpeedTestAt;
@@ -150,6 +152,7 @@ class _HomePageState extends State<HomePage> {
     _loadNetworkSettings();
     _loadSessionHistory();
     _loadLatencyHistory();
+    _loadHunterSourceQuality();
     _loadServerSpeeds();
     _startNetworkMonitoring();
   }
@@ -416,6 +419,56 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _loadHunterSourceQuality() async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final rawSources = prefs.getString('click2ray_config_sources');
+      final rawQuality = prefs.getString('click2ray_source_quality');
+      final sources = rawSources == null ? null : jsonDecode(rawSources);
+      final quality = rawQuality == null ? null : jsonDecode(rawQuality);
+      if (!mounted) return;
+      setState(() {
+        if (sources is Map) {
+          for (final entry in sources.entries) {
+            configSourceByLink[entry.key.toString()] = entry.value.toString();
+          }
+        }
+        if (quality is Map) {
+          for (final entry in quality.entries) {
+            if (entry.value is List) {
+              sourceQualityHistory[entry.key.toString()] =
+                  (entry.value as List).whereType<num>().map((v) => v.toInt()).toList();
+            }
+          }
+        }
+      });
+    } catch (_) {}
+  }
+
+  void _recordHunterSourceOutcome(String source, bool success) {
+    if (source.isEmpty) return;
+    final samples = sourceQualityHistory.putIfAbsent(source, () => <int>[]);
+    samples.add(success ? 1 : -1);
+    if (samples.length > 30) samples.removeAt(0);
+  }
+
+  double _sourceQualityPenalty(String link) {
+    final source = configSourceByLink[link];
+    if (source == null) return 0;
+    final samples = sourceQualityHistory[source] ?? const <int>[];
+    if (samples.isEmpty) return 0;
+    final successes = samples.where((value) => value > 0).length;
+    final rate = successes / samples.length;
+    // Keep source reputation a modest tie-breaker; local server tests dominate.
+    return ((1 - rate) * 35).clamp(0.0, 35.0).toDouble();
+  }
+
+  Future<void> _saveHunterSourceQuality() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('click2ray_config_sources', jsonEncode(configSourceByLink));
+    await prefs.setString('click2ray_source_quality', jsonEncode(sourceQualityHistory));
+  }
+
   void _recordLatencySample(String link, int delay) {
     final samples = latencyHistory.putIfAbsent(link, () => <int>[]);
     samples.add(delay);
@@ -479,7 +532,7 @@ class _HomePageState extends State<HomePage> {
         ? 20.0
         : (15.0 / measuredSpeed).clamp(0.0, 45.0).toDouble();
     return delay + reliabilityPenalty + jitterPenalty +
-        freshnessPenalty + speedPenalty;
+        freshnessPenalty + speedPenalty + _sourceQualityPenalty(link);
   }
 
   String _stabilityLabel(String link) {
@@ -1784,12 +1837,16 @@ class _HomePageState extends State<HomePage> {
         ...personalGroups.values.expand((items) => items),
       };
       final candidates = <String>[];
+      final candidateSources = <String, String>{};
       for (final link in discovered) {
         if (existing.contains(link)) continue;
         try {
           final parsed = V2ray.parseFromURL(link);
           parsed.getFullConfiguration();
           candidates.add(link);
+          final source = report.configSources[link] ?? 'منبع نامشخص';
+          candidateSources[link] = source;
+          configSourceByLink[link] = source;
         } catch (_) {}
         if (candidates.length >= 36) break;
       }
@@ -1829,10 +1886,13 @@ class _HomePageState extends State<HomePage> {
         for (final result in results) {
           delays[result.key] = result.value;
           _recordLatencySample(result.key, result.value);
+          final source = candidateSources[result.key] ?? '';
+          _recordHunterSourceOutcome(source, result.value > 0);
           if (result.value > 0) measured.add(result.key);
         }
       }
       await _saveLatencyHistory();
+      await _saveHunterSourceQuality();
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
@@ -1875,7 +1935,7 @@ class _HomePageState extends State<HomePage> {
                         title: Text(label(link, index), maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12)),
-                        subtitle: Text('${link.split('://').first.toUpperCase()} · ${delay} ms',
+                        subtitle: Text('${link.split('://').first.toUpperCase()} · ${delay} ms · ${candidateSources[link] ?? 'منبع نامشخص'}',
                           style: const TextStyle(fontSize: 10, color: Colors.white54)),
                         controlAffinity: ListTileControlAffinity.leading,
                       );
