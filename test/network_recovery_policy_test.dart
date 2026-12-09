@@ -3,6 +3,39 @@ import 'package:click2ray/core/network_recovery_policy.dart';
 
 void main() {
   group('NetworkRecoveryPolicy', () {
+    test('remembers outage when engine drops after an armed session', () {
+      expect(
+        NetworkRecoveryPolicy.shouldRememberOutage(
+          sessionRecoveryArmed: true,
+          tunnelConnected: false,
+          manualDisconnectRequested: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('does not arm recovery after user disconnect', () {
+      expect(
+        NetworkRecoveryPolicy.shouldRememberOutage(
+          sessionRecoveryArmed: true,
+          tunnelConnected: false,
+          manualDisconnectRequested: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('does not remember an outage without an active session', () {
+      expect(
+        NetworkRecoveryPolicy.shouldRememberOutage(
+          sessionRecoveryArmed: false,
+          tunnelConnected: false,
+          manualDisconnectRequested: false,
+        ),
+        isFalse,
+      );
+    });
+
     test('recovers when the same network returns after an outage', () {
       expect(
         NetworkRecoveryPolicy.shouldRecover(
