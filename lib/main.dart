@@ -20,6 +20,7 @@ import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
 import 'core/config_forge.dart';
+import 'core/connection_quality_monitor.dart';
 import 'core/config_validation.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
@@ -69,6 +70,9 @@ class _HomePageState extends State<HomePage> {
   bool _quickConnectInProgress = false;
   bool _backgroundHunterRunning = false;
   bool _instagramQuickProbeBusy = false;
+  bool _sessionQualityProbeBusy = false;
+  Timer? _qualityMonitorTimer;
+  final ConnectionQualityMonitor _connectionQualityMonitor = ConnectionQualityMonitor();
   bool _instagramFailoverRequested = false;
   bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
@@ -182,6 +186,9 @@ class _HomePageState extends State<HomePage> {
           !state.contains('disconnected');
       final isStopped = state.contains('disconnected') || state.contains('stopped');
       if (isStopped) {
+        _qualityMonitorTimer?.cancel();
+        _qualityMonitorTimer = null;
+        _connectionQualityMonitor.resetSession();
         _trafficProbeToken++;
         _aetherFallbackActive = false;
       }
@@ -220,6 +227,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _networkSubscription?.cancel();
+    _qualityMonitorTimer?.cancel();
     super.dispose();
   }
 
@@ -942,6 +950,95 @@ class _HomePageState extends State<HomePage> {
       // A diagnostic failure must never interrupt the active VPN session.
     } finally {
       _instagramQuickProbeBusy = false;
+    }
+  }
+
+  void _startSessionQualityMonitor() {
+    _qualityMonitorTimer?.cancel();
+    _connectionQualityMonitor.resetSession();
+    // A small two-endpoint probe runs only every 15 minutes while verified Xray
+    // traffic is active. It never runs in Aether mode or during user disconnect.
+    _qualityMonitorTimer = Timer.periodic(const Duration(minutes: 15), (_) {
+      unawaited(_runSessionQualityProbe());
+    });
+  }
+
+  Future<void> _runSessionQualityProbe() async {
+    final link = selectedConfig;
+    if (!mounted || link == null || !connected || !_tunnelTrafficVerified ||
+        _activeUsesAether || _sessionQualityProbeBusy || connectionBusy ||
+        manualDisconnectRequested || !autoSwitchEnabled ||
+        proxyChainConfigs.length > 1) return;
+
+    final networkKey = _activeNetworkProfile.storageKey;
+    _sessionQualityProbeBusy = true;
+    try {
+      final results = await InstagramDiagnostics.run();
+      if (!mounted || !connected || !_tunnelTrafficVerified ||
+          _activeUsesAether || selectedConfig != link ||
+          _activeNetworkProfile.storageKey != networkKey ||
+          manualDisconnectRequested || !autoSwitchEnabled) return;
+
+      final score = InstagramCompatibilityScore.from(results);
+      final compatibilityKey = _compatibilityKey(link);
+      final sample = Map<String, dynamic>.from(
+        serviceCompatibility[compatibilityKey] ?? <String, dynamic>{},
+      );
+      sample
+        ..['instagramAutoScore'] = score.score
+        ..['instagramAutoPassed'] = score.passed
+        ..['instagramAutoTotal'] = score.total
+        ..['instagramAutoMedianMs'] = score.medianLatencyMs ?? -1
+        ..['instagramAutoTestedAt'] = DateTime.now().millisecondsSinceEpoch
+        ..['networkProfile'] = networkKey;
+      serviceCompatibility[compatibilityKey] = sample;
+      if (mounted) setState(() {});
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'click2ray_service_compatibility',
+          jsonEncode(serviceCompatibility),
+        );
+      } catch (_) {}
+
+      final candidates = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      }..remove(link);
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final hasKnownGoodAlternative = candidates.any((candidate) {
+        final alternative = serviceCompatibility[_compatibilityKey(candidate)];
+        final alternativeScore = alternative?['instagramAutoScore'] as num?;
+        final testedAt = alternative?['instagramAutoTestedAt'] as int? ?? 0;
+        final age = nowMs - testedAt;
+        return alternativeScore != null && alternativeScore >= 60 &&
+            age >= 0 && age <= const Duration(hours: 72).inMilliseconds &&
+            (alternative?['networkProfile'] ?? '') == networkKey &&
+            (_medianLatency(candidate) ?? delays[candidate] ?? -1) > 0;
+      });
+
+      final shouldFailover = _connectionQualityMonitor.observe(
+        score: score.score,
+        hasKnownGoodAlternative: hasKnownGoodAlternative,
+        now: DateTime.now(),
+      );
+      if (!shouldFailover || !mounted || !connected ||
+          selectedConfig != link || manualDisconnectRequested ||
+          !autoSwitchEnabled || _activeUsesAether) return;
+
+      _instagramFailoverRequested = true;
+      await _toggleConnectionSingleAttempt();
+      if (mounted && !connected && manualDisconnectRequested) {
+        manualDisconnectRequested = false;
+        await _recoverWithNextServer();
+      } else {
+        _instagramFailoverRequested = false;
+        manualDisconnectRequested = false;
+      }
+    } catch (_) {
+      // A failed observation is not enough evidence to interrupt a live tunnel.
+    } finally {
+      _sessionQualityProbeBusy = false;
     }
   }
 
@@ -2570,6 +2667,7 @@ class _HomePageState extends State<HomePage> {
       if (successfulConfig != null) {
         unawaited(_rememberSuccessfulConfig(successfulConfig));
         unawaited(_runAutomaticInstagramProbe(successfulConfig));
+        _startSessionQualityMonitor();
       }
     } catch (error) {
       if (token != _trafficProbeToken || !mounted || !connected) return;
