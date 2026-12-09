@@ -905,6 +905,7 @@ class _HomePageState extends State<HomePage> {
       'smartRoutingEnabled': smartRoutingEnabled,
       'useAetherEngine': useAetherEngine,
       'autoSwitchEnabled': autoSwitchEnabled,
+      'autoReconnectOnNetworkChange': autoReconnectOnNetworkChange,
       'dnsMode': dnsMode,
       'customDns': customDns,
       'dnsQueryStrategy': dnsQueryStrategy,
@@ -941,7 +942,9 @@ class _HomePageState extends State<HomePage> {
           ? (data['excludedApps'] as List).whereType<String>().toSet()
           : <String>{};
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
-      final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
+      final restoredDns = [
+        'cloudflare', 'google', 'cloudflare_doh', 'google_doh', 'quad9_doh', 'custom',
+      ].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredDnsStrategy = ['UseIP', 'UseIPv4', 'UseIPv6'].contains(data['dnsQueryStrategy']) ? data['dnsQueryStrategy'] as String : 'UseIP';
       final restoredDomainStrategy = ['AsIs', 'IPIfNonMatch', 'IPOnDemand'].contains(data['domainStrategy']) ? data['domainStrategy'] as String : 'IPIfNonMatch';
@@ -951,6 +954,7 @@ class _HomePageState extends State<HomePage> {
       final restoredSmartRouting = data['smartRoutingEnabled'] != false;
       final restoredAether = data['useAetherEngine'] == true;
       final restoredAutoSwitch = data['autoSwitchEnabled'] != false;
+      final restoredAutoReconnect = data['autoReconnectOnNetworkChange'] != false;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
       await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
@@ -960,6 +964,7 @@ class _HomePageState extends State<HomePage> {
       await prefs.setBool('click2ray_smart_routing', restoredSmartRouting);
       await prefs.setBool('click2ray_use_aether', restoredAether);
       await prefs.setBool('click2ray_auto_switch', restoredAutoSwitch);
+      await prefs.setBool('click2ray_auto_reconnect_network', restoredAutoReconnect);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_dns_query_strategy', restoredDnsStrategy);
@@ -976,6 +981,7 @@ class _HomePageState extends State<HomePage> {
         smartRoutingEnabled = restoredSmartRouting;
         useAetherEngine = restoredAether;
         autoSwitchEnabled = restoredAutoSwitch;
+        autoReconnectOnNetworkChange = restoredAutoReconnect;
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         dnsQueryStrategy = restoredDnsStrategy;
