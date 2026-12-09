@@ -46,7 +46,8 @@ class InstagramDiagnostics {
         request.followRedirects = false;
         request.headers..set(HttpHeaders.userAgentHeader, 'Click2Ray-Diagnostic/1.0')..set(HttpHeaders.acceptHeader, target.accept)..set(HttpHeaders.rangeHeader, 'bytes=0-' + (_maxBytes - 1).toString())..set(HttpHeaders.cacheControlHeader, 'no-cache');
         final response = await request.close().timeout(const Duration(seconds: 6));
-        status = response.statusCode;
+        final responseStatus = response.statusCode;
+        status = responseStatus;
         contentType = response.headers.contentType?.mimeType ?? '';
         await for (final chunk in response.timeout(const Duration(seconds: 5))) {
           final remaining = _maxBytes - bytes;
@@ -54,7 +55,7 @@ class InstagramDiagnostics {
           bytes += chunk.length;
           if (bytes >= _maxBytes) break;
         }
-        if (status < 200 || status >= 300) { error = 'HTTP ' + status.toString(); }
+        if (responseStatus < 200 || responseStatus >= 300) { error = 'HTTP ' + responseStatus.toString(); }
         else if (bytes == 0) { error = 'پاسخ خالی بود'; }
         else if (target.name != 'Instagram web' && !contentType.toLowerCase().startsWith('image/')) { error = 'نوع محتوای تصویر معتبر نبود'; }
       } on TimeoutException { error = 'مهلت اتصال یا دریافت تمام شد'; }
