@@ -29,7 +29,7 @@ void main() {
       expect(server.openVpnTcpPort, 1768);
       expect(server.openVpnUdpPort, 1344);
       expect(server.softEtherTcpPort, 1768);
-      expect(server.softEtherUdpPort, 1768);
+      expect(server.softEtherUdpAdvertised, isTrue);
       expect(server.supportsSoftEther, isTrue);
       expect(server.l2tpSupported, isTrue);
       expect(server.sstpSupported, isTrue);
@@ -49,7 +49,7 @@ void main() {
 
       final server = VpnGateProtocolMetadata.parse(html)['9.9.9.9']!;
       expect(server.softEtherTcpPort, 0);
-      expect(server.softEtherUdpPort, 0);
+      expect(server.softEtherUdpAdvertised, isTrue);
       expect(server.supportsSoftEther, isFalse);
     });
 
@@ -68,6 +68,23 @@ void main() {
       final server = VpnGateProtocolMetadata.parse(html)['8.8.4.4']!;
       expect(server.supportsSstp, isTrue);
       expect(server.sstpPort, 443);
+    });
+
+    test('finds relay rows regardless of repeated table-id position', () {
+      const html = '''
+        <table id="vg_hosts_table_id"><tr><td>layout</td></tr></table>
+        <table id="vg_hosts_table_id">
+          <tr>
+            <td>Japan</td><td>relay.opengw.net 1.1.1.1</td><td>1</td><td>Ping: 30 ms</td>
+            <td>TCP: 443</td><td></td>
+            <td><a href="do_openvpn.aspx?ip=1.1.1.1&tcp=443&udp=1194">OpenVPN</a></td>
+            <td></td><td>Operator</td>
+          </tr>
+        </table>
+      ''';
+
+      final result = VpnGateProtocolMetadata.parse(html);
+      expect(result.keys, contains('1.1.1.1'));
     });
 
     test('returns an empty result when the live server table is absent', () {
