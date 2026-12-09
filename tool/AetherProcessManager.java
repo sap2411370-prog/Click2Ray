@@ -236,6 +236,6 @@ public final class AetherProcessManager {
         synchronized (outputBuffer) {
             processOutput = outputBuffer.toString();
         }
-        return processOutput + "\\n[SOCKS5 readiness] " + lastProbeError;
+        return processOutput + "\n[SOCKS5 readiness] " + lastProbeError;
     }
 }
