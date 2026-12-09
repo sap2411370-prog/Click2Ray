@@ -12,3 +12,14 @@ Click2Ray's optional experimental Android bridge builds the Aether command-line 
 The Android executable is built from that source in GitHub Actions and packaged as `libaether.so` for the supported ABIs. The Click2Ray Java process supervisor and Flutter method-channel adapter are separate integration code. No PattNG application source or prebuilt PattNG binary is copied into Click2Ray.
 
 Aether is experimental and disabled by default. Xray remains the default VPN engine. Before distributing an APK containing Aether, retain this notice and provide the corresponding Aether source and license materials in accordance with AGPL-3.0.
+
+## OpenVPN Flutter engine
+
+Click2Ray integrates the `openvpn_flutter` Flutter plugin for OpenVPN connectivity:
+
+- Package: https://pub.dev/packages/openvpn_flutter
+- Version constraint: `^2.0.2`
+- License: **GPL-3.0**
+- Android engine: ics-openvpn / OpenVPN 2.7.
+
+The plugin and its bundled native engine remain subject to their upstream licenses. Distribution must include the corresponding license texts and comply with GPL-3.0 source and notice requirements.
