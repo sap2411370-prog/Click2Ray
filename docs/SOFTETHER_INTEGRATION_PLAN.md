@@ -25,6 +25,18 @@ Research and integration design only. SoftEther is **not yet an available connec
 - TCP transport and SoftEther RUDP V1/V2 support according to its README and implementation plan.
 - A service manifest entry with `BIND_VPN_SERVICE`, foreground service declarations and Android 14 special-use metadata.
 
+## VPN Gate transport caveat discovered during review
+
+The upstream module's RUDP implementation notes report that UDP-only VPN Gate relays did not connect in repeated sweeps, including with the official SoftEther client; the same relays could still work through their separate OpenVPN listener. Therefore:
+
+- A VPN Gate row saying "UDP: Supported" is not sufficient evidence that a SoftEther UDP connection will work.
+- Do not infer a SoftEther UDP port from the SoftEther TCP port.
+- Prefer a relay with a published SoftEther TCP port for the first integration milestone.
+- Keep the validated OpenVPN profile as the fallback path when a relay has no usable SoftEther TCP listener.
+- Treat RUDP support in the Android module as a protocol capability, not proof of interoperability with every VPN Gate relay.
+
+Upstream reference: https://github.com/hoang-rio/SoftEther-Android-Module/blob/main/RUDP_IMPLEMENTATION_PLAN.md
+
 ## Required Click2Ray integration
 
 ### 1. Reproducible source acquisition
