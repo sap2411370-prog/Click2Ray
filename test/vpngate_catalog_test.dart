@@ -67,6 +67,7 @@ void main() {
       catalog.close();
 
       final server = report.servers.single;
+      expect(report.protocolMetadataAvailable, isTrue);
       expect(server.supportsOpenVpn, isTrue);
       expect(server.supportsSoftEther, isTrue);
       expect(server.softEtherTcpPort, 1768);
