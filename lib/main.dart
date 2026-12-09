@@ -1988,6 +1988,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
+      _trafficProbeToken++;
       manualDisconnectRequested = true;
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
