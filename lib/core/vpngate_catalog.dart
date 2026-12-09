@@ -49,6 +49,17 @@ class VpnGateServer {
   double get speedMbps => speedBytesPerSecond * 8 / 1000000;
 
   String get displayName => country.isEmpty ? hostName : '$country · $hostName';
+
+  String get connectionConfig {
+    final lines = openVpnConfig.split('\n');
+    return lines.map((line) {
+      final trimmed = line.trim();
+      if (!trimmed.toLowerCase().startsWith('remote ')) return line;
+      final parts = trimmed.split(RegExp(r'\s+'));
+      if (parts.length < 3) return line;
+      return 'remote ' + ip + ' ' + parts.skip(2).join(' ');
+    }).join('\n');
+  }
 }
 
 class VpnGateCatalogReport {
@@ -130,7 +141,7 @@ class VpnGateCatalog {
       if (row.isEmpty) continue;
       final host = field(row, 'HostName');
       final ip = field(row, 'IP');
-      if (host.isEmpty || ip.isEmpty || !seen.add('$host|$ip')) continue;
+      if (host.isEmpty || !_isPublicIpv4(ip) || !seen.add('$host|$ip')) continue;
       final config = _decodeProfile(field(row, 'OpenVPN_ConfigData_Base64'));
       servers.add(VpnGateServer(
         hostName: host,
@@ -162,10 +173,28 @@ class VpnGateCatalog {
     );
   }
 
+
+  static bool _isPublicIpv4(String value) {
+    final address = InternetAddress.tryParse(value);
+    if (address == null || address.type != InternetAddressType.IPv4) return false;
+    final octets = address.rawAddress;
+    final a = octets[0], b = octets[1], c = octets[2];
+    if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+    if (a == 100 && b >= 64 && b <= 127) return false;
+    if (a == 169 && b == 254) return false;
+    if (a == 172 && b >= 16 && b <= 31) return false;
+    if (a == 192 && b == 168) return false;
+    if (a == 192 && b == 0 && (c == 0 || c == 2)) return false;
+    if (a == 192 && b == 88 && c == 99) return false;
+    if (a == 198 && (b == 18 || b == 19 || b == 51)) return false;
+    if (a == 203 && b == 0 && c == 113) return false;
+    return true;
+  }
+
   static String _decodeProfile(String encoded) {
     if (encoded.isEmpty) return '';
     try {
-      final normalized = base64.normalize(encoded.replaceAll(RegExp(r'\\s+'), ''));
+      final normalized = base64.normalize(encoded.replaceAll(RegExp(r'\s+'), ''));
       final decoded = utf8.decode(base64.decode(normalized), allowMalformed: false);
       if (decoded.contains('client') && decoded.contains('remote ')) {
         return decoded;
