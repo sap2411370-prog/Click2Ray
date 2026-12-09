@@ -38,7 +38,7 @@ class ConfigPreflightValidator {
       return _invalid(protocol, 'پروتکل پشتیبانی نمی‌شود');
     }
 
-    if (protocol == 'vmess') return _validateVmess(uri);
+    if (protocol == 'vmess') return _validateVmess(value);
     if (protocol == 'ss') return _validateShadowsocks(uri);
 
     if (uri.host.isEmpty || uri.port < 1 || uri.port > 65535) {
@@ -89,8 +89,8 @@ class ConfigPreflightValidator {
     );
   }
 
-  ConfigPreflightResult _validateVmess(Uri uri) {
-    final encoded = uri.host.isNotEmpty ? uri.host : uri.path;
+  ConfigPreflightResult _validateVmess(String raw) {
+    final encoded = raw.substring(raw.indexOf('://') + 3).split('#').first.trim();
     try {
       final decoded = utf8.decode(base64.decode(base64.normalize(encoded)));
       final data = jsonDecode(decoded);
