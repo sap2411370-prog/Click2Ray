@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'core/xray_proxy_chain.dart';
@@ -2000,6 +2001,22 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _requestNotificationPermissionIfNeeded() async {
+    try {
+      final status = await Permission.notification.status;
+      if (status.isDenied) {
+        final requested = await Permission.notification.request();
+        if (!requested.isGranted && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('اعلان اتصال غیرفعال ماند؛ ممکن است اعلان دائمی VPN در نوار اعلان‌ها نمایش داده نشود.'),
+          ));
+        }
+      }
+    } catch (_) {
+      // Notification permission is optional; VPN connection must remain available.
+    }
+  }
+
   Future<void> _verifyTunnelTraffic() async {
     final token = ++_trafficProbeToken;
     if (useAetherEngine) {
@@ -2086,6 +2103,7 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
+      await _requestNotificationPermissionIfNeeded();
       if (useAetherEngine) {
         if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی پل Native Aether…');
         await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 100));
