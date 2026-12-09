@@ -216,6 +216,11 @@ class InternetConfigHunter {
       onProgress?.call('منابع عمومی: ${i + 1} از ${_publicFeeds.length} · ${found.length} کانفیگ');
     }
 
+    // Search public web pages and Telegram previews dynamically, in addition to fixed feeds.
+    final webDiscovery = await _discoverPublicWebPages(found, onProgress: onProgress);
+    errors.addAll(webDiscovery.errors);
+    if (webDiscovery.pages > 0) sourceSuccess++;
+
     // Keep GitHub repository discovery as one additional source, not the only source.
     final repositories = <String, String>{};
     const queries = [
@@ -329,7 +334,7 @@ class InternetConfigHunter {
       repositoriesFound: repositories.length,
       repositoriesScanned: scanned,
       filesScanned: filesScanned,
-      sourcesFound: _publicFeeds.length + 1,
+      sourcesFound: _publicFeeds.length + 2,
       sourcesSucceeded: sourceSuccess + (repositories.isNotEmpty ? 1 : 0),
       errors: errors.take(30).toList(),
     );
