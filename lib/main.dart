@@ -2188,7 +2188,7 @@ class _HomePageState extends State<HomePage> {
           ? 'مرحله ۳/۴ · راه‌اندازی Xray روی پل Aether…'
           : (_aetherFallbackActive ? 'مرحله ۳/۴ · راه‌اندازی Xray جایگزین…' : 'مرحله ۳/۴ · راه‌اندازی هسته VPN و تونل…'));
 
-      Future<bool> startEngine(Map<String, dynamic> config, String remark) {
+      Future<bool> startEngine(String config, String remark) {
         return coreEngine.start(
           remark: remark,
           config: config,
