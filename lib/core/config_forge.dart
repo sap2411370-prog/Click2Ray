@@ -82,8 +82,8 @@ class ClickConfigForge {
       for (final fingerprint in _fingerprints) {
         if (output.length >= limit) break;
         if (fingerprint == currentFingerprint) continue;
-        final params = Map<String, String>.from(uri.queryParameters)
-          ..['fp'] = fingerprint;
+        final params = Map<String, List<String>>.from(uri.queryParametersAll)
+          ..['fp'] = <String>[fingerprint];
         final variant = uri.replace(
           queryParameters: params,
           fragment: '${uri.fragment.isEmpty ? 'ClickForge' : uri.fragment} · fp-$fingerprint',
