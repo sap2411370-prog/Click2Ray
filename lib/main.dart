@@ -16,6 +16,7 @@ import 'core/xray_aether_router.dart';
 import 'core/core_engine.dart';
 import 'core/github_config_hunter.dart';
 import 'core/network_security_audit.dart';
+import 'core/network_endpoint_diagnostics.dart';
 import 'theme/click2ray_theme.dart';
 
 void main() async {
@@ -1929,6 +1930,94 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _showEndpointDiagnostics() async {
+    var busy = false;
+    var progress = 'برای بررسی مسیر دسترسی، آزمون را اجرا کنید.';
+    List<EndpointProbeResult> results = [];
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, updateDialog) => AlertDialog(
+          title: const Text('آزمون DNS و دسترسی HTTPS'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(progress, style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                const SizedBox(height: 10),
+                if (busy) const LinearProgressIndicator(minHeight: 3),
+                if (results.isNotEmpty)
+                  Flexible(
+                    child: ListView(
+                      shrinkWrap: true,
+                      children: results.map((item) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(item.name, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                        subtitle: Text(
+                          'DNS: ${item.dns}\\nHTTPS: ${item.tlsHttp}${item.detail.isEmpty ? '' : '\\n${item.detail}'}',
+                          style: const TextStyle(fontSize: 10, color: Colors.white70),
+                        ),
+                        trailing: Text('${item.elapsed.inMilliseconds} ms', style: const TextStyle(fontSize: 10)),
+                      )).toList(),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () async {
+                updateDialog(() {
+                  busy = true;
+                  results = [];
+                  progress = 'آزمون DNS و TLS برای ۶ مقصد شروع شد…';
+                });
+                try {
+                  final found = await NetworkEndpointDiagnostics.run(
+                    onProgress: (message) {
+                      if (dialogContext.mounted) updateDialog(() => progress = message);
+                    },
+                  );
+                  if (dialogContext.mounted) updateDialog(() {
+                    results = found;
+                    busy = false;
+                    progress = 'آزمون کامل شد. HTTP 4xx/5xx نیز نشان می‌دهد TLS برقرار شده است.';
+                  });
+                } catch (error) {
+                  if (dialogContext.mounted) updateDialog(() {
+                    busy = false;
+                    progress = 'اجرای آزمون ناموفق بود: ${error.runtimeType}';
+                  });
+                }
+              },
+              child: Text(busy ? 'در حال بررسی…' : 'شروع آزمون'),
+            ),
+            TextButton(
+              onPressed: busy || results.isEmpty ? null : () {
+                final report = [
+                  'Click2Ray DNS / HTTPS diagnostic',
+                  'Time: ${DateTime.now().toIso8601String()}',
+                  'Network: ${results.map((item) => item.toReportLine()).join('\\n')}',
+                ].join('\\n\\n');
+                Clipboard.setData(ClipboardData(text: report));
+                ScaffoldMessenger.of(this.context).showSnackBar(
+                  const SnackBar(content: Text('گزارش آزمون کپی شد')),
+                );
+              },
+              child: const Text('کپی گزارش'),
+            ),
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(dialogContext),
+              child: const Text('بستن'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> refreshFeeds() async {
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
     final grouped = <String, List<String>>{};
@@ -2221,6 +2310,11 @@ class _HomePageState extends State<HomePage> {
             label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ از GitHub',
               maxLines: 1, overflow: TextOverflow.ellipsis),
           )),
+          OutlinedButton.icon(
+            onPressed: loading ? null : _showEndpointDiagnostics,
+            icon: const Icon(Icons.travel_explore_rounded, size: 17),
+            label: const Text('آزمون دسترسی اینترنت و GitHub'),
+          ),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
               onPressed: loading ? null : refreshFeeds,
