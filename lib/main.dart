@@ -2792,6 +2792,10 @@ class _HomePageState extends State<HomePage> {
       try {
         if (_activeVpnEngine == 'openvpn') {
           await _openVpn.disconnect().timeout(const Duration(seconds: 12));
+          stopped = OpenVpnStagePolicy.isDefinitelyStopped(_openVpn.currentStage);
+          if (!stopped) {
+            throw StateError('OpenVPN did not confirm that the VPN service stopped');
+          }
         } else {
           await coreEngine.stop().timeout(const Duration(seconds: 12));
           if (useAetherEngine) await AetherBridge.stop().timeout(const Duration(seconds: 8));
@@ -4693,11 +4697,10 @@ class _HomePageState extends State<HomePage> {
       var engineReleased = false;
       try {
         await _openVpn.disconnect().timeout(const Duration(seconds: 8));
-        engineReleased = true;
       } catch (_) {
-        final stage = _openVpn.currentStage;
-        engineReleased = stage.isDisconnected || OpenVpnStagePolicy.isTerminal(stage);
+        // Keep ownership unless the plugin explicitly confirms disconnection.
       }
+      engineReleased = OpenVpnStagePolicy.isDefinitelyStopped(_openVpn.currentStage);
       if (mounted) setState(() {
         connected = !engineReleased;
         _tunnelTrafficVerified = false;
