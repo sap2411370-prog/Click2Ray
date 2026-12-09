@@ -173,6 +173,7 @@ class _HomePageState extends State<HomePage> {
   int _connectivityDebounceToken = 0;
   bool _networkRecoveryInProgress = false;
   bool _networkUnavailableDuringVpn = false;
+  bool _xraySessionRecoveryArmed = false;
   DateTime? _sessionStartedAt;
   Map<String, int>? _sessionTrafficStart;
   String? _sessionServerLabel;
@@ -281,8 +282,12 @@ class _HomePageState extends State<HomePage> {
           }
         });
       } else if (wasConnected && isStopped) {
+        if (_xraySessionRecoveryArmed && !manualDisconnectRequested) {
+          _networkUnavailableDuringVpn = true;
+        }
         unawaited(_finishSessionTracking());
       }
+      if (nowConnected) _xraySessionRecoveryArmed = true;
       if (wasConnected && isStopped && autoSwitchEnabled &&
           !_networkUnavailableDuringVpn && !_networkChangePending &&
           !manualDisconnectRequested && !_quickConnectInProgress &&
@@ -371,7 +376,11 @@ class _HomePageState extends State<HomePage> {
         // Remember that an established session lost its underlying network.
         // The same Wi-Fi/mobile signature may return after airplane mode or
         // a brief outage, so signature comparison alone is insufficient.
-        if (connected && !manualDisconnectRequested) {
+        if (NetworkRecoveryPolicy.shouldRememberOutage(
+          sessionRecoveryArmed: _xraySessionRecoveryArmed,
+          tunnelConnected: connected,
+          manualDisconnectRequested: manualDisconnectRequested,
+        )) {
           _networkUnavailableDuringVpn = true;
         }
         if (_activeVpnEngine == 'openvpn' && connected) {
@@ -2862,6 +2871,10 @@ class _HomePageState extends State<HomePage> {
       } finally {
         if (mounted) setState(() {
           if (stopped) {
+            if (!_networkRecoveryInProgress) {
+              _xraySessionRecoveryArmed = false;
+              _networkUnavailableDuringVpn = false;
+            }
             connected = false;
             _tunnelTrafficVerified = false;
             _aetherFallbackActive = false;
