@@ -25,6 +25,7 @@ import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
 import 'theme/click2ray_theme.dart';
 import 'widgets/brand_visuals.dart';
+import 'widgets/smart_tool_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -3219,6 +3220,42 @@ class _HomePageState extends State<HomePage> {
     body: SafeArea(child: Click2RayAmbientBackground(child: IndexedStack(index: selectedTab, children: [
       _buildDashboardPage(),
       _buildServersPage(),
+      SmartToolPage(
+        title: 'شکارچی هوشمند کانفیگ',
+        subtitle: 'CONFIG HUNTER · INTERNET DISCOVERY',
+        description: 'منابع عمومی اینترنت، فهرست‌های اشتراک و مخازن GitHub را به‌صورت دستی بررسی می‌کند؛ سپس کانفیگ‌های پیدا‌شده را از نظر ساختار و پاسخ‌گویی اولیه غربال می‌کند.',
+        icon: Icons.radar_rounded,
+        accent: const Color(0xFF62DDF0),
+        busy: githubHunterBusy,
+        status: githubHunterStatus,
+        actionLabel: 'شروع شکار هوشمند',
+        onRun: loading || testing || configForgeBusy || !engineReady ? null : runGithubHunter,
+        capabilities: const [
+          'جست‌وجو در چند منبع عمومی، نه فقط GitHub',
+          'حذف موارد تکراری و ورودی‌های با ساختار نامعتبر',
+          'آزمون تأخیر اولیه و مرتب‌سازی نتایج پاسخ‌گو',
+          'انتخاب دستی و ذخیره در گروه کانفیگ‌های برتر اینترنت',
+        ],
+        notice: 'این ابزار فقط با فشردن دکمه اجرا می‌شود. پاسخ‌گویی در آزمون تأخیر، تضمین اتصال کامل تونل یا عبور ترافیک نیست.',
+      ),
+      SmartToolPage(
+        title: 'سازنده هوشمند کانفیگ',
+        subtitle: 'CONFIG FORGE · PROFILE GENERATION',
+        description: 'از کانفیگ‌های موجود در اشتراک‌ها و گروه‌های شخصی، پروفایل‌های جایگزین TLS Fingerprint می‌سازد و پس از اعتبارسنجی، امکان انتخاب و ذخیره آن‌ها را می‌دهد.',
+        icon: Icons.auto_fix_high_rounded,
+        accent: const Color(0xFF54E0B0),
+        busy: configForgeBusy,
+        status: configForgeStatus,
+        actionLabel: 'ساخت پروفایل‌های جایگزین',
+        onRun: loading || testing || githubHunterBusy || !engineReady ? null : runConfigForge,
+        capabilities: const [
+          'استفاده از کانفیگ‌های واقعی ذخیره‌شده',
+          'ساخت پروفایل‌های TLS با fingerprintهای Chrome، Firefox و Safari',
+          'حفظ آدرس سرور، پورت و اطلاعات احراز هویت',
+          'اعتبارسنجی، انتخاب دستی و ذخیره در گروه مستقل',
+        ],
+        notice: 'سازنده سرور، UUID، کلید Reality یا اطلاعات ورود جعلی تولید نمی‌کند. تغییر fingerprint به‌تنهایی به معنی بهترشدن اتصال نیست.',
+      ),
       _buildSettingsPage(),
     ]))),
     bottomNavigationBar: NavigationBar(
@@ -3230,6 +3267,8 @@ class _HomePageState extends State<HomePage> {
       destinations: const [
         NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home_rounded), label: 'خانه'),
         NavigationDestination(icon: Icon(Icons.dns_outlined), selectedIcon: Icon(Icons.dns_rounded), label: 'سرورها'),
+        NavigationDestination(icon: Icon(Icons.radar_outlined), selectedIcon: Icon(Icons.radar_rounded), label: 'شکارچی'),
+        NavigationDestination(icon: Icon(Icons.auto_fix_high_outlined), selectedIcon: Icon(Icons.auto_fix_high_rounded), label: 'سازنده'),
         NavigationDestination(icon: Icon(Icons.tune_outlined), selectedIcon: Icon(Icons.tune_rounded), label: 'تنظیمات'),
       ],
     ),
