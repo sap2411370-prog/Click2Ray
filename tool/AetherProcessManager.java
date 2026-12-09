@@ -65,7 +65,7 @@ public final class AetherProcessManager {
         command.add("--masque");
         command.add("--scan");
         command.add("balanced");
-        // PattNG's Android transport uses MASQUE over HTTP/2; this avoids
+        // Aether's Android transport uses MASQUE over HTTP/2; this avoids
         // depending on UDP/QUIC availability on mobile and filtered networks.
         command.add("--h2");
         // Iran-focused fallback: split the TLS ClientHello over the HTTP/2 stream.
