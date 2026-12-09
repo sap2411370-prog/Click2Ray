@@ -4075,13 +4075,15 @@ class _HomePageState extends State<HomePage> {
         Row(children: [
           const Icon(Icons.memory_rounded, color: Click2RayTheme.cyanBright),
           const SizedBox(width: 8),
-          Expanded(child: Text(useAetherEngine ? 'Xray + Aether · ' + coreVersion : 'Xray · ' + coreVersion)),
-          Text(useAetherEngine ? 'آزمایشی' : 'پایدار', style: TextStyle(color: useAetherEngine ? Colors.amber : Click2RayTheme.mint, fontSize: 11, fontWeight: FontWeight.w800)),
+          Expanded(child: Text(_aetherFallbackActive ? 'Xray جایگزین · ' + coreVersion : (useAetherEngine ? 'Xray + Aether · ' + coreVersion : 'Xray · ' + coreVersion))),
+          Text(_aetherFallbackActive ? 'Xray جایگزین' : (useAetherEngine ? 'آزمایشی' : 'پایدار'), style: TextStyle(color: _aetherFallbackActive ? Click2RayTheme.mint : (useAetherEngine ? Colors.amber : Click2RayTheme.mint), fontSize: 11, fontWeight: FontWeight.w800)),
         ]),
         const SizedBox(height: 8),
-        Text(useAetherEngine
-          ? 'Aether به‌صورت Native و از طریق SOCKS5 به‌عنوان مسیر انتقال اتصال سرور Xray اجرا می‌شود؛ خروجی نهایی همچنان سرور Xray است. این مسیر آزمایشی است.'
-          : 'Xray موتور پایدار و پیش‌فرض Click2Ray است. Aether فقط با فعال‌کردن دستی گزینه آزمایشی اجرا می‌شود.',
+        Text(_aetherFallbackActive
+          ? 'Aether در راه‌اندازی یا اتصال موفق نبود؛ این نشست با موتور Xray ادامه پیدا کرده است. پس از بررسی گزارش می‌توانید دوباره Aether را امتحان کنید.'
+          : (useAetherEngine
+              ? 'Aether به‌صورت Native و از طریق SOCKS5 به‌عنوان مسیر انتقال اتصال سرور Xray اجرا می‌شود؛ خروجی نهایی همچنان سرور Xray است. این مسیر آزمایشی است.'
+              : 'Xray موتور پایدار و پیش‌فرض Click2Ray است. Aether فقط با فعال‌کردن دستی گزینه آزمایشی اجرا می‌شود.'),
           style: const TextStyle(fontSize: 12, color: Colors.white60, height: 1.5)),
       ]))),
       const SizedBox(height: 18),
