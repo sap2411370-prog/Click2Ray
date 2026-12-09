@@ -3047,8 +3047,16 @@ class _HomePageState extends State<HomePage> {
     return 'خطای دریافت (${error.runtimeType})';
   }
 
+  void _showAetherDirectProbeNotice() {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('در حالت Aether، این عملیات از مسیر مستقیم برنامه عبور می‌کند و به تونل قابل انتساب نیست؛ برای آزمون دقیق، موتور Xray را انتخاب کنید.'),
+    ));
+  }
+
   Future<void> refreshFeeds() async {
-    if (loading) return;
+    if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
+    if (loading || connectionBusy) return;
     setState(() {
       loading = true;
       info = 'در حال دریافت اشتراک‌ها؛ اطلاعات قبلی تا دریافت موفق حفظ می‌شوند…';
@@ -3199,7 +3207,8 @@ class _HomePageState extends State<HomePage> {
   }.length;
 
   Future<void> testAllConfigs() async {
-    if (testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || !engineReady) return;
+    if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
+    if (testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || connectionBusy || !engineReady) return;
     final all = <String>{
       ...nodesByFeed.values.expand((items) => items),
       ...personalGroups.values.expand((items) => items),
@@ -3256,7 +3265,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
   Future<void> testStabilityAllConfigs() async {
-    if (stabilityTestBusy || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || !engineReady || _uniqueNodeCount == 0) return;
+    if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
+    if (stabilityTestBusy || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || connectionBusy || !engineReady || _uniqueNodeCount == 0) return;
     setState(() => stabilityTestBusy = true);
     try {
       // Three quick rounds provide enough samples for a first reliability score.
@@ -3284,6 +3294,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _selectAndTestConfig(String link) async {
+    if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
     setState(() => selectedConfig = link);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_selected_config', link);
@@ -3331,7 +3342,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> testGroupConfigs(String title, List<String> nodes) async {
-    if (!engineReady || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty) return;
+    if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
+    if (!engineReady || connectionBusy || testing || testingGroups.isNotEmpty || testingSingleConfigs.isNotEmpty || nodes.isEmpty) return;
     setState(() => testingGroups.add(title));
     var tested = 0;
     try {
