@@ -69,6 +69,7 @@ class _HomePageState extends State<HomePage> {
   late final Future<void> _openVpnReady;
   bool _openVpnTrafficProbeBusy = false;
   String _activeVpnEngine = 'xray';
+  String? _activeVpnServerLabel;
   bool _vpnGateLoading = false;
   List<VpnGateServer> _vpnGateServers = <VpnGateServer>[];
   DateTime? _vpnGateFetchedAt;
@@ -1511,6 +1512,12 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _runDownloadSpeedTest() async {
     if (!connected || connectionBusy || speedTestBusy) return;
+    if (_activeVpnEngine == 'openvpn') {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('آزمون سرعت اختصاصی OpenVPN در مرحله بعد اضافه می‌شود.'),
+      ));
+      return;
+    }
     // Aether mode excludes the app UID from Android's VPN. A probe from this
     // process would bypass both Xray and Aether, so never report it as VPN speed.
     if (_activeUsesAether) {
@@ -1655,11 +1662,13 @@ class _HomePageState extends State<HomePage> {
     final link = selectedConfig;
     _sessionStartedAt = started;
     _sessionTrafficStart = null;
-    _sessionServerLabel = link == null
-        ? 'سرور نامشخص'
-        : proxyChainConfigs.length > 1
-            ? 'زنجیره ${proxyChainConfigs.length} مرحله‌ای'
-            : label(link, 0);
+    _sessionServerLabel = _activeVpnEngine == 'openvpn'
+        ? (_activeVpnServerLabel ?? 'VPN Gate · OpenVPN')
+        : link == null
+            ? 'سرور نامشخص'
+            : proxyChainConfigs.length > 1
+                ? 'زنجیره ${proxyChainConfigs.length} مرحله‌ای'
+                : label(link, 0);
     if (_activeUsesAether) {
       _sessionServerLabel = '$_sessionServerLabel · Aether';
     }
@@ -4509,7 +4518,7 @@ class _HomePageState extends State<HomePage> {
       connectionBusy = true;
       connectionInfo = 'در حال آماده‌سازی موتور مستقل OpenVPN…';
     });
-    manualDisconnectRequested = false;
+    manualDisconnectRequested = true;
     try {
       // Android permits one active VPN tunnel per user profile. Stop Xray or
       // Aether before handing the VPN slot to the OpenVPN service.
@@ -4530,9 +4539,11 @@ class _HomePageState extends State<HomePage> {
           _connectionQualityMonitor.resetSession();
         });
       }
+      manualDisconnectRequested = false;
       await _requestNotificationPermissionIfNeeded();
       await _openVpnReady.timeout(const Duration(seconds: 15));
       _activeVpnEngine = 'openvpn';
+      _activeVpnServerLabel = 'VPN Gate · ${server.displayName}';
       if (mounted) setState(() =>
           connectionInfo = 'در حال اتصال به ${server.country} · ${server.ip} با OpenVPN…');
       final started = await _openVpn.connect(
@@ -4567,6 +4578,8 @@ class _HomePageState extends State<HomePage> {
         connectionInfo = 'اتصال OpenVPN ناموفق بود: ${error.runtimeType}';
       });
       _activeVpnEngine = 'xray';
+      _activeVpnServerLabel = null;
+      manualDisconnectRequested = false;
     } finally {
       if (mounted) setState(() => connectionBusy = false);
     }
