@@ -127,7 +127,7 @@ class InternetConfigHunter {
     return true;
   }
 
-  Future<({int pages, int configs, List<String> errors})> _discoverPublicWebPages(
+  Future<({int pages, int configs, int searches, List<String> errors})> _discoverPublicWebPages(
     Set<String> found, {
     void Function(String)? onProgress,
   }) async {
@@ -138,6 +138,7 @@ class InternetConfigHunter {
     ];
     final pageUris = <Uri>{};
     final errors = <String>[];
+    var searchesSucceeded = 0;
     for (final query in queries) {
       onProgress?.call('جست‌وجوی وب و صفحات عمومی تلگرام…');
       try {
@@ -151,6 +152,7 @@ class InternetConfigHunter {
           errors.add('جست‌وجوی وب: HTTP ${response.statusCode}');
           continue;
         }
+        searchesSucceeded++;
         final body = _htmlDecode(response.body);
         for (final match in RegExp(
           r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"\x27]+',
@@ -195,7 +197,7 @@ class InternetConfigHunter {
       }
       if (found.length >= 5000) break;
     }
-    return (pages: pagesScanned, configs: found.length, errors: errors);
+    return (pages: pagesScanned, configs: found.length, searches: searchesSucceeded, errors: errors);
   }
 
   Future<InternetHunterReport> discoverDetailed({
@@ -219,7 +221,7 @@ class InternetConfigHunter {
     // Search public web pages and Telegram previews dynamically, in addition to fixed feeds.
     final webDiscovery = await _discoverPublicWebPages(found, onProgress: onProgress);
     errors.addAll(webDiscovery.errors);
-    if (webDiscovery.pages > 0) sourceSuccess++;
+    if (webDiscovery.searches > 0) sourceSuccess++;
 
     // Keep GitHub repository discovery as one additional source, not the only source.
     final repositories = <String, String>{};
