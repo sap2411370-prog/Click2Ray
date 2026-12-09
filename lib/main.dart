@@ -447,8 +447,14 @@ class _HomePageState extends State<HomePage> {
         _lastSuccessfulNetworkProfileKey != _activeNetworkProfile.storageKey) {
       return false;
     }
-    final age = DateTime.now().millisecondsSinceEpoch - _lastSuccessfulAtMs!;
-    return age >= 0 && age <= const Duration(hours: 12).inMilliseconds &&
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final age = now - _lastSuccessfulAtMs!;
+    final lastProbeAt = lastTestAtMs[_lastSuccessfulConfig!];
+    final latestProbeFailed = lastProbeAt != null &&
+        lastProbeAt > _lastSuccessfulAtMs! &&
+        (_medianLatency(_lastSuccessfulConfig!) ?? delays[_lastSuccessfulConfig!] ?? -1) <= 0;
+    return !latestProbeFailed && age >= 0 &&
+        age <= const Duration(hours: 12).inMilliseconds &&
         const ConfigPreflightValidator().validate(_lastSuccessfulConfig!).valid;
   }
 
