@@ -3347,7 +3347,7 @@ class _HomePageState extends State<HomePage> {
         status: githubHunterStatus,
         onStop: hunterStopAvailable ? stopGithubHunter : null,
         actionLabel: 'شروع شکار هوشمند',
-        onRun: loading || testing || configForgeBusy || !engineReady ? null : runGithubHunter,
+        onRun: loading || testing || configForgeBusy || useAetherEngine || !engineReady ? null : runGithubHunter,
         capabilities: const [
           'جست‌وجو در چند منبع عمومی، نه فقط GitHub',
           'حذف موارد تکراری و ورودی‌های با ساختار نامعتبر',
@@ -3503,7 +3503,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 9),
           const SizedBox(height: 8),
           SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: githubHunterBusy || configForgeBusy || loading || testing || !engineReady ? null : runGithubHunter,
+            onPressed: githubHunterBusy || configForgeBusy || loading || testing || useAetherEngine || !engineReady ? null : runGithubHunter,
             icon: githubHunterBusy
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.radar_rounded, size: 18),
@@ -3638,7 +3638,7 @@ class _HomePageState extends State<HomePage> {
       ),
       const SizedBox(height: 8),
       OutlinedButton.icon(
-        onPressed: githubHunterBusy || configForgeBusy || loading || testing || !engineReady ? null : runGithubHunter,
+        onPressed: githubHunterBusy || configForgeBusy || loading || testing || useAetherEngine || !engineReady ? null : runGithubHunter,
         icon: githubHunterBusy
           ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
           : const Icon(Icons.radar_rounded),
