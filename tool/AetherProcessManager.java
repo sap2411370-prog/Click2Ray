@@ -137,19 +137,25 @@ public final class AetherProcessManager {
         }
     }
 
+    private volatile String lastProbeError = "SOCKS5 readiness probe has not completed";
+
     private boolean isSocksReady() {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 1200);
-            socket.setSoTimeout(1800);
+            socket.setSoTimeout(2500);
+
             // Negotiate SOCKS5 without authentication.
             socket.getOutputStream().write(new byte[] {0x05, 0x01, 0x00});
             byte[] greeting = new byte[2];
             readFully(socket, greeting);
-            if (greeting[0] != 0x05 || greeting[1] != 0x00) return false;
+            if (greeting[0] != 0x05 || greeting[1] != 0x00) {
+                lastProbeError = "SOCKS5 greeting rejected (version=" +
+                        (greeting[0] & 0xff) + ", method=" + (greeting[1] & 0xff) + ")";
+                return false;
+            }
 
             // Require a real outbound TCP connection through Aether, not just
-            // an open local listener. Use a domain target so IPv6-only networks
-            // with DNS64/NAT64 are not rejected by a hard-coded IPv4 probe.
+            // an open local listener. Use a domain target for DNS64/NAT64 networks.
             socket.getOutputStream().write(new byte[] {
                 0x05, 0x01, 0x00, 0x03, 0x0b,
                 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm',
@@ -157,8 +163,20 @@ public final class AetherProcessManager {
             });
             byte[] connectReply = new byte[4];
             readFully(socket, connectReply);
-            return connectReply[0] == 0x05 && connectReply[1] == 0x00;
-        } catch (Exception ignored) {
+            if (connectReply[0] != 0x05) {
+                lastProbeError = "Invalid SOCKS5 CONNECT reply version: " + (connectReply[0] & 0xff);
+                return false;
+            }
+            if (connectReply[1] != 0x00) {
+                lastProbeError = "SOCKS5 CONNECT to example.com:443 failed (reply=" +
+                        (connectReply[1] & 0xff) + ")";
+                return false;
+            }
+            lastProbeError = "SOCKS5 CONNECT to example.com:443 succeeded";
+            return true;
+        } catch (Exception error) {
+            lastProbeError = "SOCKS5 readiness probe failed: " +
+                    error.getClass().getSimpleName() + ": " + error.getMessage();
             return false;
         }
     }
@@ -214,8 +232,10 @@ public final class AetherProcessManager {
     }
 
     public String getLastOutput() {
+        String processOutput;
         synchronized (outputBuffer) {
-            return outputBuffer.toString();
+            processOutput = outputBuffer.toString();
         }
+        return processOutput + "\\n[SOCKS5 readiness] " + lastProbeError;
     }
 }
