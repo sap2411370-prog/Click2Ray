@@ -104,7 +104,6 @@ class Click2RayQuickSettingsTile : TileService() {{
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(pending)
         } else {
-            @Suppress("DEPRECATION")
             startActivityAndCollapse(launch)
         }
     }}
