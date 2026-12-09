@@ -66,6 +66,8 @@ class _HomePageState extends State<HomePage> {
   final ClickAiEngine _clickAiEngine = const ClickAiEngine();
   final QuickConnectPlanner _quickConnectPlanner = const QuickConnectPlanner();
   late final OpenVPN _openVpn;
+  late final Future<void> _openVpnReady;
+  bool _openVpnTrafficProbeBusy = false;
   String _activeVpnEngine = 'xray';
   bool _vpnGateLoading = false;
   List<VpnGateServer> _vpnGateServers = <VpnGateServer>[];
@@ -204,7 +206,7 @@ class _HomePageState extends State<HomePage> {
         }
       },
     );
-    _openVpn.initialize();
+    _openVpnReady = _openVpn.initialize();
     v2ray = V2ray(onStatusChanged: (status) {
       if (!mounted || _activeVpnEngine == 'openvpn') return;
       final state = status.state.toString().toLowerCase();
@@ -4521,8 +4523,9 @@ class _HomePageState extends State<HomePage> {
         if (_activeVpnEngine == 'openvpn') {
           await _openVpn.disconnect().timeout(const Duration(seconds: 12));
         } else {
+          final wasAether = _activeUsesAether;
           await coreEngine.stop().timeout(const Duration(seconds: 12));
-          if (_activeUsesAether) {
+          if (wasAether) {
             await AetherBridge.stop().timeout(const Duration(seconds: 8));
           }
         }
@@ -4534,6 +4537,7 @@ class _HomePageState extends State<HomePage> {
         });
       }
       await _requestNotificationPermissionIfNeeded();
+      await _openVpnReady.timeout(const Duration(seconds: 15));
       _activeVpnEngine = 'openvpn';
       if (mounted) setState(() =>
           connectionInfo = 'در حال اتصال به ${server.country} · ${server.ip} با OpenVPN…');
@@ -4575,6 +4579,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _verifyOpenVpnTraffic() async {
+    if (_openVpnTrafficProbeBusy) return;
+    _openVpnTrafficProbeBusy = true;
     try {
       final response = await http.get(
         Uri.parse('https://api.ipify.org?format=json'),
@@ -4597,6 +4603,8 @@ class _HomePageState extends State<HomePage> {
         _tunnelTrafficVerified = false;
         connectionInfo = 'OpenVPN متصل گزارش شده؛ عبور واقعی ترافیک هنوز تأیید نشده است: ${error.runtimeType}';
       });
+    } finally {
+      _openVpnTrafficProbeBusy = false;
     }
   }
 
