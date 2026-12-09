@@ -110,6 +110,56 @@ class InternetConfigHunter {
     }
   }
 
+  static const _quickFeeds = <({String name, String url})>[
+    (name: 'HiddenIO · VLESS سریع', url: 'https://hiddenio.com/sub/vless?format=raw&limit=100'),
+    (name: 'HiddenIO · VMess سریع', url: 'https://hiddenio.com/sub/vmess?format=raw&limit=100'),
+    (name: 'Free Sub · فهرست عمومی', url: 'https://parsabrg.github.io/free_sub/sub.txt'),
+  ];
+
+  /// Short first-run discovery. Unlike the full Hunter this only checks a few
+  /// bounded public feeds in parallel and never crawls search engines.
+  Future<InternetHunterReport> discoverQuick({
+    void Function(String)? onProgress,
+  }) async {
+    onProgress?.call('دریافت چند منبع سریع و عمومی…');
+    final results = await Future.wait(_quickFeeds.map((feed) async {
+      try {
+        return await _fetchFeed(feed).timeout(const Duration(seconds: 4));
+      } on TimeoutException {
+        return (
+          configs: <String>[],
+          success: false,
+          error: '${feed.name}: مهلت جست‌وجوی سریع تمام شد',
+        );
+      }
+    }));
+    final found = <String>{};
+    final configSources = <String, String>{};
+    final errors = <String>[];
+    var succeeded = 0;
+    for (var index = 0; index < results.length; index++) {
+      final result = results[index];
+      if (result.success) succeeded++;
+      if (result.error != null) errors.add(result.error!);
+      for (final config in result.configs) {
+        if (found.length >= 24) break;
+        found.add(config);
+        configSources.putIfAbsent(config, () => _quickFeeds[index].name);
+      }
+    }
+    onProgress?.call('منابع سریع بررسی شدند · ${found.length} کانفیگ اولیه');
+    return InternetHunterReport(
+      configs: found.toList(),
+      configSources: configSources,
+      repositoriesFound: 0,
+      repositoriesScanned: 0,
+      filesScanned: 0,
+      sourcesFound: _quickFeeds.length,
+      sourcesSucceeded: succeeded,
+      errors: errors,
+    );
+  }
+
   String _htmlDecode(String value) => value
       .replaceAll('&amp;', '&')
       .replaceAll('&lt;', '<')
