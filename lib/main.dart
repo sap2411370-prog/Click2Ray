@@ -423,7 +423,10 @@ class _HomePageState extends State<HomePage> {
     return links.any((link) {
       final testedAt = lastTestAtMs[link];
       final ping = _medianLatency(link) ?? delays[link] ?? -1;
-      if (testedAt == null || ping <= 0) return false;
+      final latestProbe = latencyHistory[link]?.isNotEmpty == true
+          ? latencyHistory[link]!.last
+          : (delays[link] ?? ping);
+      if (testedAt == null || ping <= 0 || latestProbe <= 0) return false;
       final age = now.difference(DateTime.fromMillisecondsSinceEpoch(testedAt));
       return !age.isNegative && age <= const Duration(hours: 72);
     });
