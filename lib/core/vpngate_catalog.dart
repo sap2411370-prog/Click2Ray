@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import 'vpngate_html_protocols.dart';
+
 /// A public relay entry from the official VPN Gate CSV API.
 ///
 /// VPN Gate's iPhone API currently exposes OpenVPN profile data. The presence
@@ -25,6 +27,13 @@ class VpnGateServer {
     required this.operator,
     required this.message,
     required this.openVpnConfig,
+    this.openVpnTcpPort = 0,
+    this.openVpnUdpPort = 0,
+    this.softEtherTcpPort = 0,
+    this.softEtherUdpPort = 0,
+    this.l2tpSupported = false,
+    this.sstpSupported = false,
+    this.sstpPort = 0,
   });
 
   final String hostName;
@@ -42,8 +51,18 @@ class VpnGateServer {
   final String operator;
   final String message;
   final String openVpnConfig;
+  final int openVpnTcpPort;
+  final int openVpnUdpPort;
+  final int softEtherTcpPort;
+  final int softEtherUdpPort;
+  final bool l2tpSupported;
+  final bool sstpSupported;
+  final int sstpPort;
 
   bool get supportsOpenVpn => openVpnConfig.trim().isNotEmpty;
+  bool get supportsSoftEther => softEtherTcpPort > 0;
+  bool get supportsSstp => sstpSupported;
+  bool get supportsL2tp => l2tpSupported;
   String get id => '$hostName|$ip';
 
   double get speedMbps => speedBytesPerSecond * 8 / 1000000;
@@ -81,12 +100,49 @@ class VpnGateCatalog {
 
   static final Uri endpoint = Uri.parse('https://www.vpngate.net/api/iphone/');
   static const int maxResponseBytes = 4 * 1024 * 1024;
+  static const int maxHtmlBytes = 8 * 1024 * 1024;
+  static final Uri _serverTableEndpoint = Uri.parse('https://www.vpngate.net/en/');
   final http.Client _client;
+
+  Future<Map<String, VpnGateProtocolMetadata>> _fetchProtocolMetadata() async {
+    final request = http.Request('GET', _serverTableEndpoint)
+      ..followRedirects = false
+      ..headers.addAll(const {
+        'User-Agent': 'Click2Ray-VPNGate/1.0',
+        'Accept': 'text/html',
+        'Cache-Control': 'no-cache',
+      });
+    final response = await _client.send(request).timeout(
+      const Duration(seconds: 15),
+    );
+    if (response.statusCode != 200) return const {};
+    final finalUri = response.request?.url;
+    if (finalUri != null &&
+        (finalUri.scheme != 'https' || finalUri.host != 'www.vpngate.net')) {
+      return const {};
+    }
+    final bytes = <int>[];
+    await for (final chunk in response.stream.timeout(
+      const Duration(seconds: 12),
+    )) {
+      if (bytes.length + chunk.length > maxHtmlBytes) {
+        throw const FormatException('VPN Gate HTML table exceeded size limit');
+      }
+      bytes.addAll(chunk);
+    }
+    final source = utf8.decode(bytes, allowMalformed: true);
+    return VpnGateProtocolMetadata.parse(source);
+  }
 
   Future<VpnGateCatalogReport> fetch() async {
     if (endpoint.scheme != 'https' || endpoint.host != 'www.vpngate.net') {
       throw StateError('VPN Gate endpoint is not trusted');
     }
+    // Fetch the official HTML table in parallel: the CSV supplies OpenVPN
+    // profiles, while the table supplies SoftEther/SSTP/L2TP capabilities.
+    final metadataFuture = _fetchProtocolMetadata().catchError(
+      (_) => const <String, VpnGateProtocolMetadata>{},
+    );
     final request = http.Request('GET', endpoint)
       ..headers.addAll(const {
         'User-Agent': 'Click2Ray-VPNGate/1.0',
@@ -135,6 +191,7 @@ class VpnGateCatalog {
     int number(List<String> row, String name) =>
         int.tryParse(field(row, name)) ?? 0;
 
+    final protocolMetadata = await metadataFuture;
     final servers = <VpnGateServer>[];
     final seen = <String>{};
     for (final row in rows.skip(2)) {
@@ -159,6 +216,13 @@ class VpnGateCatalog {
         operator: field(row, 'Operator'),
         message: field(row, 'Message'),
         openVpnConfig: config,
+        openVpnTcpPort: protocolMetadata[ip]?.openVpnTcpPort ?? 0,
+        openVpnUdpPort: protocolMetadata[ip]?.openVpnUdpPort ?? 0,
+        softEtherTcpPort: protocolMetadata[ip]?.softEtherTcpPort ?? 0,
+        softEtherUdpPort: protocolMetadata[ip]?.softEtherUdpPort ?? 0,
+        l2tpSupported: protocolMetadata[ip]?.l2tpSupported ?? false,
+        sstpSupported: protocolMetadata[ip]?.sstpSupported ?? false,
+        sstpPort: protocolMetadata[ip]?.sstpPort ?? 0,
       ));
     }
     servers.sort((a, b) {
