@@ -1,4 +1,4 @@
-import 'package:html/parser.dart' show parse;
+import 'package:html/parser.dart' as html_parser;
 
 /// Protocol ports and capability flags read from VPN Gate's public server table.
 ///
@@ -28,7 +28,7 @@ class VpnGateProtocolMetadata {
   bool get supportsL2tp => l2tpSupported;
 
   static Map<String, VpnGateProtocolMetadata> parse(String source) {
-    final document = parseHtml(source);
+    final document = html_parser.parse(source);
     final tables = document.querySelectorAll('#vg_hosts_table_id');
     if (tables.isEmpty) return const {};
     // VPN Gate currently renders repeated header/layout tables with this ID;
@@ -95,5 +95,3 @@ class VpnGateProtocolMetadata {
   }
 }
 
-/// Keep the package import name distinct from this class's parse method.
-dynamic parseHtml(String source) => parse(source);
