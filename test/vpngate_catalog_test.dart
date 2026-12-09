@@ -32,7 +32,7 @@ void main() {
       expect(server.message, 'hello, world');
       expect(server.supportsOpenVpn, isTrue);
       expect(server.openVpnConfig, config);
-      expect(server.connectionConfig, 'client\\nremote 8.8.8.8 1194 udp\\n');
+      expect(server.connectionConfig, 'client\nremote 8.8.8.8 1194 udp\n');
       expect(server.speedMbps, closeTo(16, 0.001));
     });
 
@@ -41,7 +41,7 @@ void main() {
         '#vpn_servers',
         'HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64',
         'private-relay,192.168.1.10,100,10,2000000,Private,XX,1,100,2,100,2weeks,Operator,Message,',
-      ].join('\\n');
+      ].join('\n');
       final catalog = VpnGateCatalog(client: MockClient(
         (_) async => http.Response(body, 200),
       ));
