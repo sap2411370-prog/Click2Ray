@@ -1948,7 +1948,8 @@ class _HomePageState extends State<HomePage> {
                 const SizedBox(height: 10),
                 if (busy) const LinearProgressIndicator(minHeight: 3),
                 if (results.isNotEmpty)
-                  Flexible(
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 420),
                     child: ListView(
                       shrinkWrap: true,
                       children: results.map((item) => ListTile(
