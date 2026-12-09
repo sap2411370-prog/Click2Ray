@@ -12,6 +12,7 @@ void main() {
     int? ping = 80,
     DateTime? tested,
     DateTime? connected,
+    bool? lastProbeSucceeded,
   }) => QuickConnectCandidate(
     id: id,
     structurallyValid: valid,
@@ -19,6 +20,7 @@ void main() {
     pingMs: ping,
     lastTestAt: tested,
     lastConnectedAt: connected,
+    lastProbeSucceeded: lastProbeSucceeded ?? (ping == null ? null : ping > 0),
   );
 
   test('prefers a recently successful tunnel before lower-latency alternatives', () {
@@ -64,8 +66,8 @@ void main() {
   });
   test('does not prioritize a recent success when a newer probe failed', () {
     final result = planner.rank([
-      candidate('recently-broken', score: 1, ping: -1, tested: now,
-          connected: now.subtract(const Duration(hours: 1))),
+      candidate('recently-broken', score: 1, ping: 60, tested: now,
+          connected: now.subtract(const Duration(hours: 1)), lastProbeSucceeded: false),
       candidate('working', score: 20, ping: 45, tested: now),
     ], now: now, lastSuccessfulId: 'recently-broken');
 
