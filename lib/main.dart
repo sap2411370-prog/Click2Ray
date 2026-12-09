@@ -512,6 +512,12 @@ class _HomePageState extends State<HomePage> {
           } catch (_) {}
         }
         if (group.isNotEmpty) await _savePersonalConfigs();
+      } on TimeoutException {
+        if (mounted) {
+          setState(() => connectionInfo =
+              'جست‌وجوی اولیه طول کشید؛ برای اتصال سریع‌تر، ابتدا فهرست سرورها را دریافت کنید.');
+        }
+        return const <String>[];
       } finally {
         hunter.close();
       }
