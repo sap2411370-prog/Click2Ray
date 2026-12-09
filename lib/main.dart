@@ -2144,7 +2144,7 @@ class _HomePageState extends State<HomePage> {
       measured.sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
       if (!mounted) return;
       setState(() {
-        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو در آزمون تأخیر از ${candidates.length} مورد · ${forged.generatedVariants} پروفایل ساخته‌شده · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
+        githubHunterStatus = '${measured.length} کانفیگ پاسخ‌گو در آزمون تأخیر از ${candidates.length} مورد · ${forged.rejectedInputs} ورودی ناقص حذف‌شده · ${forged.generatedVariants} پروفایل جایگزین · ${report.sourcesSucceeded}/${report.sourcesFound} منبع موفق';
       });
       if (measured.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
