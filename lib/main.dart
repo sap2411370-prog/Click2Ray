@@ -205,6 +205,14 @@ class _HomePageState extends State<HomePage> {
     return labels.isEmpty ? types.join(' + ') : labels.join(' + ');
   }
 
+  int _networkProfileCode() {
+    final types = _networkSignature.split(',').toSet();
+    if (types.contains('mobile')) return 1;
+    if (types.contains('wifi')) return 2;
+    if (types.contains('ethernet')) return 3;
+    return 0;
+  }
+
   void _onConnectivityChanged(List<ConnectivityResult> results) {
     final next = _usableNetworkSignature(results);
     if (next.isEmpty || next == _networkSignature) return;
@@ -462,6 +470,7 @@ class _HomePageState extends State<HomePage> {
       'instagramTotal': instagram.length,
       'telegramPassed': telegram.where((item) => item.httpsSucceeded).length,
       'telegramTotal': telegram.length,
+      'networkProfile': _networkProfileCode(),
       'testedAt': now,
     };
     if (mounted) setState(() {});
@@ -480,6 +489,9 @@ class _HomePageState extends State<HomePage> {
   String _serviceCompatibilityLabel(String link) {
     final sample = serviceCompatibility[link];
     if (sample == null) return 'سازگاری سرویس تست نشده';
+    if ((sample['networkProfile'] ?? -1) != _networkProfileCode()) {
+      return 'برای این نوع شبکه آزمایش نشده';
+    }
     final testedAt = sample['testedAt'] ?? 0;
     final age = DateTime.now().millisecondsSinceEpoch - testedAt;
     if (age > const Duration(hours: 72).inMilliseconds) return 'نتیجه سازگاری قدیمی';
@@ -499,6 +511,7 @@ class _HomePageState extends State<HomePage> {
     // Unknown or stale compatibility is not treated as proven-good.
     // The small uncertainty penalty is equal for all untested profiles.
     if (sample == null) return 25.0;
+    if ((sample['networkProfile'] ?? -1) != _networkProfileCode()) return 25.0;
     final testedAt = sample['testedAt'] ?? 0;
     final age = DateTime.now().millisecondsSinceEpoch - testedAt;
     if (age > const Duration(hours: 72).inMilliseconds || age < 0) return 20.0;
@@ -688,7 +701,8 @@ class _HomePageState extends State<HomePage> {
   ClickAiObservation _clickAiObservation(String link) {
     final sample = serviceCompatibility[link];
     double? serviceScore;
-    if (sample != null) {
+    if (sample != null &&
+        (sample['networkProfile'] ?? -1) == _networkProfileCode()) {
       final testedAt = sample['testedAt'] ?? 0;
       final age = DateTime.now().millisecondsSinceEpoch - testedAt;
       final isFresh = age >= 0 && age <= const Duration(hours: 72).inMilliseconds;
