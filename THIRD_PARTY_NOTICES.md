@@ -33,3 +33,17 @@ Click2Ray uses the Dart `html` package to parse VPN Gate's public HTML server ta
 - Version constraint: `^0.15.7`
 - License: **MIT**
 - Purpose: parse published server protocol metadata; it does not execute scripts or load remote resources.
+
+
+## SoftEther Android engine
+
+Click2Ray vendors the Android SoftEther VPN module during the Android build from an immutable upstream revision:
+
+- Project: https://github.com/hoang-rio/SoftEther-Android-Module
+- Pinned source commit: 7310cb8af751b0ce176615b6d9ed61d8c2d0826d
+- License declared for original module code: **Apache-2.0**
+- The module includes a native SoftEther protocol implementation and Android VpnService; its TCP and RUDP support remain subject to independent Click2Ray interoperability and device testing.
+- OpenSSL source is fetched from the module's pinned Git submodule at src/main/cpp/openssl; the upstream README identifies OpenSSL 3.6.5 and Apache-2.0 licensing.
+- The module also references SoftEtherVPN_Stable under Apache-2.0 as a protocol reference. The current Android CMake build compiles the module's own softether-core sources.
+
+The pinned module and OpenSSL license texts must be retained with distributed source and binary releases. Click2Ray's integration bridge and build-preparation scripts are separate from the upstream module.
