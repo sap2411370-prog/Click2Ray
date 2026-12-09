@@ -112,6 +112,7 @@ class _HomePageState extends State<HomePage> {
   String coreVersion = 'در حال بررسی…';
   bool connected = false;
   bool connectionBusy = false;
+  bool _tunnelTrafficVerified = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   int _trafficProbeToken = 0;
   String? selectedConfig;
@@ -183,12 +184,11 @@ class _HomePageState extends State<HomePage> {
       }
       setState(() {
         connected = nowConnected;
+        if (!nowConnected || isStopped) _tunnelTrafficVerified = false;
         if (isStopped) connected = false;
         connectionInfo = status.state.toString();
       });
       if (!wasConnected && nowConnected) {
-        final successfulConfig = selectedConfig;
-        if (successfulConfig != null) unawaited(_rememberSuccessfulConfig(successfulConfig));
         unawaited(_beginSessionTracking());
         unawaited(_verifyTunnelTraffic());
         Future<void>.delayed(const Duration(seconds: 8), () {
@@ -566,21 +566,34 @@ class _HomePageState extends State<HomePage> {
             connectionInfo.contains('بیش از حد طول کشید')) {
           break;
         }
-        final deadline = DateTime.now().add(const Duration(seconds: 9));
-        while (mounted && !connected && DateTime.now().isBefore(deadline) &&
-            !manualDisconnectRequested) {
+        final deadline = DateTime.now().add(const Duration(seconds: 11));
+        while (mounted &&
+            (!connected || (!_activeUsesAether && !_tunnelTrafficVerified)) &&
+            DateTime.now().isBefore(deadline) && !manualDisconnectRequested) {
           await Future<void>.delayed(const Duration(milliseconds: 250));
         }
-        if (connected) {
-          if (mounted) setState(() => connectionInfo = 'اتصال برقرار شد؛ حالا می‌توانید از اینترنت استفاده کنید.');
+        if (connected && (_activeUsesAether || _tunnelTrafficVerified)) {
+          if (mounted && !_activeUsesAether) {
+            setState(() => connectionInfo = 'اتصال برقرار شد؛ حالا می‌توانید از اینترنت استفاده کنید.');
+          }
           return;
         }
 
-        // Clear any partial service state before trying the next cached profile.
+        // A core status alone is not enough: verify real tunnel traffic before
+        // accepting an Xray profile. Suppress the generic disconnect failover
+        // while this quick-connect loop selects its next candidate.
+        manualDisconnectRequested = true;
+        _trafficProbeToken++;
         try { await coreEngine.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
         if (useAetherEngine) {
           try { await AetherBridge.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
         }
+        if (mounted) setState(() {
+          connected = false;
+          _tunnelTrafficVerified = false;
+          _aetherFallbackActive = false;
+        });
+        manualDisconnectRequested = false;
       }
 
       if (mounted && !connected && !manualDisconnectRequested) {
@@ -2359,8 +2372,10 @@ class _HomePageState extends State<HomePage> {
   Future<void> _verifyTunnelTraffic() async {
     final token = ++_trafficProbeToken;
     if (_activeUsesAether) {
-      if (mounted) setState(() => connectionInfo =
-        'هسته اتصال فعال است؛ آزمون عبور ترافیک برنامه در حالت Aether قابل انتساب به تونل نیست.');
+      if (mounted) setState(() {
+        _tunnelTrafficVerified = false;
+        connectionInfo = 'هسته اتصال فعال است؛ آزمون عبور ترافیک برنامه در حالت Aether قابل انتساب به تونل نیست.';
+      });
       return;
     }
     if (mounted) setState(() => connectionInfo = 'مرحله ۴/۴ · بررسی درخواست واقعی از مسیر تونل…');
@@ -2378,12 +2393,20 @@ class _HomePageState extends State<HomePage> {
           InternetAddress.tryParse(decoded['ip'] as String) == null) {
         throw const FormatException('پاسخ IP معتبر نبود');
       }
-      setState(() => connectionInfo =
-        'تونل فعال است · درخواست واقعی HTTPS موفق شد · IP خروجی دریافت شد');
+      setState(() {
+        _tunnelTrafficVerified = true;
+        connectionInfo = 'تونل فعال است · درخواست واقعی HTTPS موفق شد · IP خروجی دریافت شد';
+      });
+      final successfulConfig = selectedConfig;
+      if (successfulConfig != null) {
+        unawaited(_rememberSuccessfulConfig(successfulConfig));
+      }
     } catch (error) {
       if (token != _trafficProbeToken || !mounted || !connected) return;
-      setState(() => connectionInfo =
-        'موتور VPN متصل گزارش شده، اما عبور ترافیک هنوز تأیید نشد: ${error.runtimeType}');
+      setState(() {
+        _tunnelTrafficVerified = false;
+        connectionInfo = 'موتور VPN متصل گزارش شده، اما عبور ترافیک هنوز تأیید نشد: ${error.runtimeType}';
+      });
     }
   }
 
