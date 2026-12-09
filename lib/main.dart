@@ -206,7 +206,7 @@ class _HomePageState extends State<HomePage> {
           wasRecovering: wasRecovering,
           stageIsConnecting: stage.isConnecting,
         );
-        final ended = stage.isDisconnected;
+        final ended = stage.isDisconnected || OpenVpnStagePolicy.isTerminal(stage);
         final recovered = stage.isConnected && _openVpnRecovering;
         setState(() {
           connected = nowConnected;
@@ -4660,15 +4660,32 @@ class _HomePageState extends State<HomePage> {
       unawaited(_beginSessionTracking());
       await _verifyOpenVpnTraffic();
     } catch (error) {
-      try { await _openVpn.disconnect().timeout(const Duration(seconds: 6)); } catch (_) {}
+      // Do not hand the Android VPN slot back to Xray unless OpenVPN confirms
+      // that its service has stopped. A timed-out disconnect is an uncertain
+      // ownership state, so keep OpenVPN as the active engine and let the user
+      // retry disconnect rather than starting a competing VPN service.
+      var engineReleased = false;
+      try {
+        await _openVpn.disconnect().timeout(const Duration(seconds: 8));
+        engineReleased = true;
+      } catch (_) {
+        final stage = _openVpn.currentStage;
+        engineReleased = stage.isDisconnected || OpenVpnStagePolicy.isTerminal(stage);
+      }
       if (mounted) setState(() {
-        connected = false;
+        connected = !engineReleased;
         _tunnelTrafficVerified = false;
-        connectionInfo = 'اتصال OpenVPN ناموفق بود: ${error.runtimeType}';
+        connectionInfo = engineReleased
+            ? 'اتصال OpenVPN ناموفق بود: ${error.runtimeType}'
+            : 'وضعیت موتور OpenVPN نامشخص است؛ برای جلوگیری از تداخل، موتور دیگری شروع نمی‌شود. ابتدا قطع اتصال را دوباره بزنید.';
       });
-      _activeVpnEngine = 'xray';
-      _activeVpnServerLabel = null;
-      _openVpnRecovering = false;
+      if (engineReleased) {
+        _activeVpnEngine = 'xray';
+        _activeVpnServerLabel = null;
+        _openVpnRecovering = false;
+      } else {
+        _activeVpnEngine = 'openvpn';
+      }
       manualDisconnectRequested = false;
     } finally {
       if (mounted) setState(() => connectionBusy = false);
