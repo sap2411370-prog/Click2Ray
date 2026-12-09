@@ -115,6 +115,7 @@ class _HomePageState extends State<HomePage> {
   List<String> proxyChainConfigs = [];
   bool githubHunterBusy = false;
   bool hunterStopRequested = false;
+  bool hunterStopAvailable = false;
   InternetConfigHunter? _activeHunter;
   bool configForgeBusy = false;
   bool autoSwitchEnabled = true;
@@ -2147,7 +2148,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void stopGithubHunter() {
-    if (!githubHunterBusy || hunterStopRequested) return;
+    if (!githubHunterBusy || !hunterStopAvailable || hunterStopRequested) return;
     hunterStopRequested = true;
     _activeHunter?.close();
     if (mounted) setState(() => githubHunterStatus = 'درخواست توقف ثبت شد؛ عملیات جاری در حال پایان است…');
@@ -2157,6 +2158,7 @@ class _HomePageState extends State<HomePage> {
     if (githubHunterBusy || loading || testing || !engineReady) return;
     setState(() {
       githubHunterBusy = true;
+      hunterStopAvailable = true;
       githubHunterStatus = 'در حال آماده‌سازی جست‌وجوی چندمنبعی…';
       info = 'شکارچی هوشمند در حال بررسی منابع عمومی اینترنت و GitHub است';
     });
@@ -2251,6 +2253,8 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
+      hunterStopAvailable = false;
+      if (mounted) setState(() {});
       final selected = <String>{};
       final chosen = await showDialog<List<String>>(
         context: context,
@@ -2334,6 +2338,7 @@ class _HomePageState extends State<HomePage> {
     } finally {
       hunter.close();
       if (identical(_activeHunter, hunter)) _activeHunter = null;
+      hunterStopAvailable = false;
       if (mounted) setState(() => githubHunterBusy = false);
     }
   }
@@ -3250,7 +3255,7 @@ class _HomePageState extends State<HomePage> {
         accent: const Color(0xFF62DDF0),
         busy: githubHunterBusy,
         status: githubHunterStatus,
-        onStop: stopGithubHunter,
+        onStop: hunterStopAvailable ? stopGithubHunter : null,
         actionLabel: 'شروع شکار هوشمند',
         onRun: loading || testing || configForgeBusy || !engineReady ? null : runGithubHunter,
         capabilities: const [
