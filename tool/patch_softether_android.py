@@ -96,7 +96,10 @@ activity_template = r'''package __PACKAGE__
 import android.app.Activity
 import android.content.Intent
 import android.net.VpnService
+import android.net.TrafficStats
 import android.os.Bundle
+import android.os.Process
+import android.provider.Settings
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -150,6 +153,56 @@ class MainActivity : FlutterActivity(), EventChannel.StreamHandler {
             flutterEngine.dartExecutor.binaryMessenger,
             EVENT_CHANNEL
         ).setStreamHandler(this)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.click2ray/system_vpn"
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getKillSwitchStatus" -> {
+                    try {
+                        val alwaysOnPackage = Settings.Secure.getString(
+                            contentResolver, "always_on_vpn_app"
+                        )
+                        val lockdownEnabled = Settings.Secure.getInt(
+                            contentResolver, "always_on_vpn_lockdown", 0
+                        ) == 1
+                        val alwaysOnForThisApp = alwaysOnPackage == packageName
+                        result.success(
+                            mapOf(
+                                "alwaysOnForThisApp" to alwaysOnForThisApp,
+                                "lockdownEnabled" to lockdownEnabled,
+                                "fullyEnabled" to (alwaysOnForThisApp && lockdownEnabled)
+                            )
+                        )
+                    } catch (error: Exception) {
+                        result.error("VPN_STATUS_UNAVAILABLE", error.message, null)
+                    }
+                }
+                "openVpnSettings" -> {
+                    try {
+                        startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
+                        result.success(true)
+                    } catch (error: Exception) {
+                        result.error("VPN_SETTINGS_UNAVAILABLE", error.message, null)
+                    }
+                }
+                "readUidTrafficStats" -> {
+                    try {
+                        val uid = Process.myUid()
+                        result.success(
+                            mapOf(
+                                "rxBytes" to TrafficStats.getUidRxBytes(uid),
+                                "txBytes" to TrafficStats.getUidTxBytes(uid)
+                            )
+                        )
+                    } catch (error: Exception) {
+                        result.error("TRAFFIC_STATS_UNAVAILABLE", error.message, null)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
     }
 
     private fun handleSoftEtherStart(arguments: Any?, result: MethodChannel.Result) {
