@@ -3349,7 +3349,12 @@ class _HomePageState extends State<HomePage> {
   Widget _settingsAction(IconData icon, String title, String subtitle, Future<void> Function() action) => Card(
     margin: const EdgeInsets.only(bottom: 9),
     child: ListTile(
-      leading: Container(width: 42, height: 42, decoration: BoxDecoration(color: Click2RayTheme.cyan.withOpacity(.12), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: Click2RayTheme.cyanBright)),
+      leading: Container(width: 42, height: 42, decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0x2221B6D7), Color(0x1054E0B0)]),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: const Color(0x3348D8F0)),
+        boxShadow: const [BoxShadow(color: Color(0x1421B6D7), blurRadius: 10)],
+      ), child: Icon(icon, color: Click2RayTheme.cyanBright)),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
       subtitle: Text(subtitle, style: const TextStyle(fontSize: 11, color: Colors.white60)),
       trailing: const Icon(Icons.chevron_left_rounded),
@@ -3380,7 +3385,12 @@ class _HomePageState extends State<HomePage> {
       borderRadius: BorderRadius.circular(17),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-        decoration: BoxDecoration(color: const Color(0xFF102536), borderRadius: BorderRadius.circular(17), border: Border.all(color: Colors.white10)),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF142E42), Color(0xFF0C1D2B)]),
+          borderRadius: BorderRadius.circular(17),
+          border: Border.all(color: const Color(0x3348D8F0)),
+          boxShadow: const [BoxShadow(color: Color(0x1421B6D7), blurRadius: 12, offset: Offset(0, 4))],
+        ),
         child: Column(children: [Icon(icon, color: tint, size: 19), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), const SizedBox(height: 2), Text(title, style: const TextStyle(fontSize: 10, color: Colors.white60))]),
       ),
     ),
@@ -3396,9 +3406,11 @@ class _HomePageState extends State<HomePage> {
       child: Card(
         margin: const EdgeInsets.only(left: 5, right: 5, bottom: 8, top: 2),
         color: const Color(0xFF102536),
+        shadowColor: color.withOpacity(.12),
+        elevation: 1,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: Colors.white10),
+          side: BorderSide(color: color.withOpacity(.24)),
         ),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
