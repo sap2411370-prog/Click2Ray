@@ -2410,7 +2410,7 @@ class _HomePageState extends State<HomePage> {
               candidateIp = decoded['ip'] as String;
             }
           } else {
-            for (final line in response.body.split(RegExp(r'\\r?\\n'))) {
+            for (final line in response.body.split(RegExp(r'\r?\n'))) {
               if (line.startsWith('ip=')) {
                 candidateIp = line.substring(3).trim();
                 break;
