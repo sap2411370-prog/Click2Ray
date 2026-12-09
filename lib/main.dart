@@ -1126,7 +1126,8 @@ class _HomePageState extends State<HomePage> {
   void _stopInternetReachabilityMonitor() {
     _reachabilityMonitorTimer?.cancel();
     _reachabilityMonitorTimer = null;
-    _reachabilityProbeBusy = false;
+    // Keep an in-flight probe marked busy until its finally block completes;
+    // this prevents overlapping requests across a fast reconnect/handoff.
     _consecutiveReachabilityFailures = 0;
   }
 
