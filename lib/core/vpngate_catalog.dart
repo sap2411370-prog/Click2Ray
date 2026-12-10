@@ -64,6 +64,71 @@ class VpnGateServer {
   bool get supportsL2tp => l2tpSupported;
   String get id => '$hostName|$ip';
 
+  Map<String, Object?> toJson() => {
+    'hostName': hostName,
+    'ip': ip,
+    'score': score,
+    'pingMs': pingMs,
+    'speedBytesPerSecond': speedBytesPerSecond,
+    'country': country,
+    'countryCode': countryCode,
+    'sessions': sessions,
+    'uptimeSeconds': uptimeSeconds,
+    'totalUsers': totalUsers,
+    'totalTrafficBytes': totalTrafficBytes,
+    'logPolicy': logPolicy,
+    'operator': operator,
+    'message': message,
+    'openVpnConfig': openVpnConfig,
+    'openVpnTcpPort': openVpnTcpPort,
+    'openVpnUdpPort': openVpnUdpPort,
+    'softEtherTcpPort': softEtherTcpPort,
+    'softEtherUdpAdvertised': softEtherUdpAdvertised,
+    'l2tpSupported': l2tpSupported,
+    'sstpSupported': sstpSupported,
+    'sstpPort': sstpPort,
+  };
+
+  factory VpnGateServer.fromJson(Map<String, dynamic> json) {
+    int integer(String key) => (json[key] as num?)?.toInt() ?? 0;
+    String string(String key) => json[key] as String? ?? '';
+    bool boolean(String key) => json[key] as bool? ?? false;
+    final server = VpnGateServer(
+      hostName: string('hostName'),
+      ip: string('ip'),
+      score: integer('score'),
+      pingMs: integer('pingMs'),
+      speedBytesPerSecond: integer('speedBytesPerSecond'),
+      country: string('country'),
+      countryCode: string('countryCode'),
+      sessions: integer('sessions'),
+      uptimeSeconds: integer('uptimeSeconds'),
+      totalUsers: integer('totalUsers'),
+      totalTrafficBytes: integer('totalTrafficBytes'),
+      logPolicy: string('logPolicy'),
+      operator: string('operator'),
+      message: string('message'),
+      openVpnConfig: string('openVpnConfig'),
+      openVpnTcpPort: integer('openVpnTcpPort'),
+      openVpnUdpPort: integer('openVpnUdpPort'),
+      softEtherTcpPort: integer('softEtherTcpPort'),
+      softEtherUdpAdvertised: boolean('softEtherUdpAdvertised'),
+      l2tpSupported: boolean('l2tpSupported'),
+      sstpSupported: boolean('sstpSupported'),
+      sstpPort: integer('sstpPort'),
+    );
+    if (server.hostName.isEmpty || !_isValidCachedIpv4(server.ip) ||
+        !server.supportsOpenVpn) {
+      throw const FormatException('Invalid cached VPN Gate server');
+    }
+    return server;
+  }
+
+  static bool _isValidCachedIpv4(String value) {
+    final address = InternetAddress.tryParse(value);
+    return address != null && address.type == InternetAddressType.IPv4;
+  }
+
   double get speedMbps => speedBytesPerSecond * 8 / 1000000;
 
   String get displayName => country.isEmpty ? hostName : '$country · $hostName';
