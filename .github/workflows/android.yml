@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main, 'feature/smart-config-engine', 'feature/click2ray-gold-logo', 'fix/vpngate-cache-and-diagnostics' ]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Build and publish an APK release'
+        required: true
+        type: boolean
+        default: false
 
 concurrency:
   group: click2ray-android-aether-${{ github.ref }}
@@ -140,8 +146,10 @@ jobs:
       - name: Run unit tests
         run: flutter test --reporter expanded
       - name: Build release APK
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
         run: flutter build apk --release
       - name: Upload APK artifact
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true
         uses: actions/upload-artifact@v4
         with:
           name: Click2Ray-APK
@@ -149,7 +157,7 @@ jobs:
           if-no-files-found: error
 
       - name: Read app version
-        if: github.ref == 'refs/heads/fix/vpngate-cache-and-diagnostics'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && github.ref == 'refs/heads/fix/vpngate-cache-and-diagnostics'
         id: app_version
         shell: bash
         run: |
@@ -160,7 +168,7 @@ jobs:
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Publish official GitHub Release
-        if: github.ref == 'refs/heads/fix/vpngate-cache-and-diagnostics'
+        if: github.event_name == 'workflow_dispatch' && inputs.publish_release == true && github.ref == 'refs/heads/fix/vpngate-cache-and-diagnostics'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.app_version.outputs.tag }}
