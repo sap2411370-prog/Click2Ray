@@ -162,6 +162,7 @@ class _HomePageState extends State<HomePage> {
   bool ipv6Enabled = true;
   bool smartRoutingEnabled = true;
   bool useAetherEngine = false;
+  bool usePsiphonBackend = false;
   bool _aetherFallbackActive = false;
   bool get _activeUsesAether => connected && useAetherEngine && !_aetherFallbackActive;
   String dnsMode = 'cloudflare';
@@ -2332,6 +2333,7 @@ class _HomePageState extends State<HomePage> {
       ipv6Enabled = prefs.getBool('click2ray_ipv6_enabled') ?? true;
       smartRoutingEnabled = prefs.getBool('click2ray_smart_routing') ?? true;
       useAetherEngine = prefs.getBool('click2ray_use_aether') ?? false;
+      usePsiphonBackend = prefs.getBool('click2ray_use_psiphon') ?? false;
       autoSwitchEnabled = prefs.getBool('click2ray_auto_switch') ?? true;
       clickAiEnabled = prefs.getBool('click2ray_ai_enabled') ?? true;
       autoReconnectOnNetworkChange = prefs.getBool('click2ray_auto_reconnect_network') ?? true;
@@ -2350,6 +2352,7 @@ class _HomePageState extends State<HomePage> {
     await prefs.setBool('click2ray_ipv6_enabled', ipv6Enabled);
     await prefs.setBool('click2ray_smart_routing', smartRoutingEnabled);
     await prefs.setBool('click2ray_use_aether', useAetherEngine);
+    await prefs.setBool('click2ray_use_psiphon', usePsiphonBackend);
     await prefs.setBool('click2ray_auto_switch', autoSwitchEnabled);
     await prefs.setBool('click2ray_ai_enabled', clickAiEnabled);
     await prefs.setBool('click2ray_auto_reconnect_network', autoReconnectOnNetworkChange);
@@ -2439,6 +2442,7 @@ class _HomePageState extends State<HomePage> {
       'ipv6Enabled': ipv6Enabled,
       'smartRoutingEnabled': smartRoutingEnabled,
       'useAetherEngine': useAetherEngine,
+      'usePsiphonBackend': usePsiphonBackend,
       'autoSwitchEnabled': autoSwitchEnabled,
       'autoReconnectOnNetworkChange': autoReconnectOnNetworkChange,
       'dnsMode': dnsMode,
@@ -2488,6 +2492,7 @@ class _HomePageState extends State<HomePage> {
       final restoredIpv6 = data['ipv6Enabled'] != false;
       final restoredSmartRouting = data['smartRoutingEnabled'] != false;
       final restoredAether = data['useAetherEngine'] == true;
+      final restoredPsiphon = data['usePsiphonBackend'] == true;
       final restoredAutoSwitch = data['autoSwitchEnabled'] != false;
       final restoredAutoReconnect = data['autoReconnectOnNetworkChange'] != false;
       final prefs = await SharedPreferences.getInstance();
@@ -2498,6 +2503,7 @@ class _HomePageState extends State<HomePage> {
       await prefs.setBool('click2ray_ipv6_enabled', restoredIpv6);
       await prefs.setBool('click2ray_smart_routing', restoredSmartRouting);
       await prefs.setBool('click2ray_use_aether', restoredAether);
+      await prefs.setBool('click2ray_use_psiphon', restoredPsiphon);
       await prefs.setBool('click2ray_auto_switch', restoredAutoSwitch);
       await prefs.setBool('click2ray_auto_reconnect_network', restoredAutoReconnect);
       await prefs.setString('click2ray_dns_mode', restoredDns);
@@ -2515,6 +2521,7 @@ class _HomePageState extends State<HomePage> {
         ipv6Enabled = restoredIpv6;
         smartRoutingEnabled = restoredSmartRouting;
         useAetherEngine = restoredAether;
+        usePsiphonBackend = restoredPsiphon;
         autoSwitchEnabled = restoredAutoSwitch;
         autoReconnectOnNetworkChange = restoredAutoReconnect;
         dnsMode = restoredDns;
@@ -3181,7 +3188,10 @@ class _HomePageState extends State<HomePage> {
         try {
           effectiveConfig = XrayAetherRouter.attach(xrayConfig);
           if (mounted) setState(() => connectionInfo = 'مرحله ۳/۴ · راه‌اندازی پل Native Aether…');
-          await AetherBridge.start(ipv6Enabled: ipv6Enabled).timeout(const Duration(seconds: 18));
+          await AetherBridge.start(
+            ipv6Enabled: ipv6Enabled,
+            psiphonEnabled: usePsiphonBackend,
+          ).timeout(Duration(seconds: usePsiphonBackend ? 170 : 18));
           aetherStarted = true;
         } catch (aetherError) {
           try { await AetherBridge.stop().timeout(const Duration(seconds: 8)); } catch (_) {}
@@ -5686,6 +5696,16 @@ class _HomePageState extends State<HomePage> {
         secondary: const Icon(Icons.hub_rounded, color: Click2RayTheme.cyanBright),
         title: const Text('مسیر انتقال Aether (آزمایشی)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
         subtitle: const Text('Xray رابط VPN را نگه می‌دارد و اتصال شبکه‌ای سرورهای Xray را از SOCKS5 موتور Aether عبور می‌دهد. خروجی نهایی همچنان سرور انتخابی Xray است.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+      )),
+      Card(child: SwitchListTile(
+        value: usePsiphonBackend,
+        onChanged: !useAetherEngine || connected || connectionBusy ? null : (value) async {
+          setState(() => usePsiphonBackend = value);
+          await _saveNetworkSettings();
+        },
+        secondary: const Icon(Icons.public_rounded, color: Click2RayTheme.cyanBright),
+        title: const Text('موتور Psiphon روی Aether (آزمایشی)', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+        subtitle: const Text('در حالت Aether، به‌جای تونل WARP از Psiphon استفاده می‌کند. شروع اتصال ممکن است تا چند دقیقه طول بکشد؛ Xray همچنان سرور خروجی انتخابی را مدیریت می‌کند.', style: TextStyle(fontSize: 11, color: Colors.white60)),
       )),
       _settingsAction(Icons.account_tree_rounded, 'پروکسی زنجیره‌ای', proxyChainConfigs.length > 1 ? proxyChainConfigs.length.toString() + ' مرحله فعال' : 'ساخت اتصال چندمرحله‌ای', () async { await _showProxyChainSettings(); }),
       _settingsAction(Icons.apps_rounded, 'تونل برنامه‌ها', excludedApps.length.toString() + ' برنامه مستثنا از VPN', _showAppExclusions),
