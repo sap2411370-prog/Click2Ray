@@ -86,12 +86,18 @@ class VpnGateCatalogReport {
     required this.fetchedAt,
     this.errors = const [],
     this.protocolMetadataAvailable = false,
+    this.rawRows = 0,
+    this.rejectedRows = 0,
+    this.source = 'https://www.vpngate.net/api/iphone/',
   });
 
   final List<VpnGateServer> servers;
   final DateTime fetchedAt;
   final List<String> errors;
   final bool protocolMetadataAvailable;
+  final int rawRows;
+  final int rejectedRows;
+  final String source;
 }
 
 /// Fetches the public relay list from VPN Gate over HTTPS with a strict
@@ -172,11 +178,21 @@ class VpnGateCatalog {
       bytes.addAll(chunk);
     }
     final body = utf8.decode(bytes, allowMalformed: false);
-    final rows = _parseCsv(body);
-    if (rows.length < 3 || rows.first.isEmpty || rows[1].isEmpty) {
-      throw const FormatException('VPN Gate CSV header is missing');
+    if (bytes.isEmpty) {
+      throw const FormatException('VPN Gate returned an empty response body');
     }
-    final header = rows[1].map((value) => value.trim()).toList();
+    final rows = _parseCsv(body);
+    // VPN Gate has used both a marker line + header and a header-only layout.
+    // Locate the real header instead of assuming it is always CSV row #2.
+    final headerRowIndex = rows.indexWhere((row) => row.isNotEmpty &&
+        row.first.trim().replaceFirst(RegExp(r'^\\*?#+'), '') == 'HostName');
+    if (headerRowIndex < 0) {
+      final preview = body.length > 180 ? body.substring(0, 180) : body;
+      throw FormatException('VPN Gate CSV header not found; response preview: $preview');
+    }
+    final header = rows[headerRowIndex]
+        .map((value) => value.trim().replaceFirst(RegExp(r'^#+'), ''))
+        .toList();
     final index = <String, int>{
       for (var i = 0; i < header.length; i++) header[i]: i,
     };
@@ -201,12 +217,19 @@ class VpnGateCatalog {
     final protocolMetadata = await metadataFuture;
     final servers = <VpnGateServer>[];
     final seen = <String>{};
-    for (final row in rows.skip(2)) {
+    var rawRows = 0;
+    var rejectedRows = 0;
+    for (final row in rows.skip(headerRowIndex + 1)) {
       if (row.isEmpty) continue;
+      rawRows++;
       final host = field(row, 'HostName');
       final ip = field(row, 'IP');
-      if (host.isEmpty || !_isPublicIpv4(ip) || !seen.add('$host|$ip')) continue;
       final config = _decodeProfile(field(row, 'OpenVPN_ConfigData_Base64'));
+      if (host.isEmpty || !_isPublicIpv4(ip) || config.isEmpty ||
+          !seen.add('$host|$ip')) {
+        rejectedRows++;
+        continue;
+      }
       servers.add(VpnGateServer(
         hostName: host,
         ip: ip,
@@ -242,6 +265,8 @@ class VpnGateCatalog {
       servers: servers,
       fetchedAt: DateTime.now(),
       protocolMetadataAvailable: protocolMetadata.isNotEmpty,
+      rawRows: rawRows,
+      rejectedRows: rejectedRows,
     );
   }
 
@@ -268,7 +293,8 @@ class VpnGateCatalog {
     try {
       final normalized = base64.normalize(encoded.replaceAll(RegExp(r'\s+'), ''));
       final decoded = utf8.decode(base64.decode(normalized), allowMalformed: false);
-      if (decoded.contains('client') && decoded.contains('remote ')) {
+      final lower = decoded.toLowerCase();
+      if (lower.contains('remote ') && (lower.contains('client') || lower.contains('dev tun'))) {
         return decoded;
       }
     } catch (_) {}
