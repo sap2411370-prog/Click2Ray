@@ -1489,6 +1489,9 @@ class _HomePageState extends State<HomePage> {
   String _serviceCompatibilityLabel(String link) {
     final sample = serviceCompatibility[_compatibilityKey(link)];
     if (sample == null) return 'سازگاری سرویس تست نشده';
+    if (sample['probeRoute'] != 'tunnel-proxy') {
+      return 'آزمون شبکه دستگاه؛ تونل سرور تأیید نشده';
+    }
     if ((sample['networkProfile'] ?? '') != _activeNetworkProfile.storageKey) {
       return 'برای این نوع شبکه آزمایش نشده';
     }
@@ -4243,7 +4246,10 @@ class _HomePageState extends State<HomePage> {
           if (!mounted) return;
           setState(() {
             nodesByFeed[name] = sourceNodes.toList();
-            feedStatus[name] = 'به‌روزرسانی موفق · ${sourceNodes.length} کانفیگ جدید';
+            for (final link in sourceNodes) {
+              configSourceByLink.putIfAbsent(link, () => name);
+            }
+            feedStatus[name] = 'به‌روزرسانی موفق · ${sourceNodes.length} کانفیگ دریافت شد';
           });
           successCount++;
           completed = true;
