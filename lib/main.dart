@@ -486,13 +486,21 @@ class _HomePageState extends State<HomePage> {
       manualDisconnectRequested = false;
       await _toggleConnectionSingleAttempt();
       final deadline = DateTime.now().add(const Duration(seconds: 18));
-      while (mounted && DateTime.now().isBefore(deadline) && !connected) {
+      while (mounted && DateTime.now().isBefore(deadline) &&
+          (!connected || (!_tunnelTrafficVerified && !_activeUsesAether))) {
         await Future<void>.delayed(const Duration(milliseconds: 300));
       }
-      if (mounted && !connected) {
+      if (!mounted) return;
+      if (!connected) {
         setState(() => connectionInfo = 'شبکه تغییر کرد؛ اتصال خودکار برقرار نشد. سرور انتخابی حفظ شد.');
-      } else if (mounted) {
-        setState(() => connectionInfo = 'اتصال پس از تغییر شبکه بازیابی شد');
+      } else if (_tunnelTrafficVerified) {
+        setState(() => connectionInfo = 'اتصال پس از تغییر شبکه بازیابی و عبور ترافیک تأیید شد');
+      } else if (_activeUsesAether) {
+        setState(() => connectionInfo =
+            'موتور پس از تغییر شبکه فعال شد؛ اما عبور ترافیک در حالت Aether مستقلاً قابل تأیید نیست.');
+      } else {
+        setState(() => connectionInfo =
+            'موتور پس از تغییر شبکه متصل است؛ اما عبور ترافیک تأیید نشد. وضعیت اتصال را بررسی کنید.');
       }
     } catch (error) {
       manualDisconnectRequested = false;
