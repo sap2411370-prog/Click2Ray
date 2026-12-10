@@ -142,36 +142,41 @@ class VpnGateCatalog {
   }
 
   Future<(String, Uri)> _fetchCsvBody() async {
-    final endpoints = <Uri>[
-      endpoint,
-      Uri.parse('http://www.vpngate.net/api/iphone/'),
-    ];
     Object? lastError;
-    for (final uri in endpoints) {
+    // Never downgrade the relay catalog to plain HTTP: it contains executable
+    // VPN profiles and must remain protected by certificate-validated TLS.
+    for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final request = http.Request('GET', uri)
+        final request = http.Request('GET', endpoint)
           ..followRedirects = false
           ..headers.addAll(const {
             'User-Agent': 'Mozilla/5.0 (compatible; Click2Ray-VPNGate/1.0)',
             'Accept': 'text/plain,text/csv,*/*',
             'Cache-Control': 'no-cache',
           });
-        final response = await _client.send(request).timeout(const Duration(seconds: 14));
+        final response = await _client.send(request).timeout(
+          const Duration(seconds: 14),
+        );
         if (response.statusCode != 200) {
-          throw HttpException('VPN Gate HTTP ${response.statusCode} at ${uri.scheme}');
+          throw HttpException('VPN Gate HTTPS HTTP ${response.statusCode}');
         }
         final finalUri = response.request?.url;
-        if (finalUri != null && (finalUri.host != 'www.vpngate.net' || finalUri.scheme != uri.scheme)) {
+        if (finalUri != null &&
+            (finalUri.host != 'www.vpngate.net' || finalUri.scheme != 'https')) {
           throw const FormatException('VPN Gate response came from an unexpected host');
         }
         final bytes = <int>[];
-        await for (final chunk in response.stream.timeout(const Duration(seconds: 12))) {
+        await for (final chunk in response.stream.timeout(
+          const Duration(seconds: 12),
+        )) {
           if (bytes.length + chunk.length > maxResponseBytes) {
             throw const FormatException('VPN Gate response exceeded size limit');
           }
           bytes.addAll(chunk);
         }
-        if (bytes.isEmpty) throw const FormatException('VPN Gate returned an empty response body');
+        if (bytes.isEmpty) {
+          throw const FormatException('VPN Gate returned an empty response body');
+        }
         final body = utf8.decode(bytes, allowMalformed: false);
         final rows = _parseCsv(body);
         final hasHeader = rows.any((row) => row.isNotEmpty &&
@@ -180,12 +185,12 @@ class VpnGateCatalog {
         if (!hasHeader) {
           throw const FormatException('VPN Gate returned HTTP 200 without a valid CSV header');
         }
-        return (body, uri);
+        return (body, endpoint);
       } catch (error) {
         lastError = error;
       }
     }
-    throw HttpException('VPN Gate HTTPS and official HTTP fallback failed: $lastError');
+    throw HttpException('VPN Gate HTTPS catalog request failed after retry: $lastError');
   }
 
   Future<VpnGateCatalogReport> fetch() async {
