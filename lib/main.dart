@@ -37,6 +37,7 @@ import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
 import 'core/quick_connect_planner.dart';
 import 'core/public_ip_probe.dart';
+import 'core/app_exclusion_policy.dart';
 import 'core/update_checker.dart';
 import 'core/update_installer.dart';
 import 'theme/click2ray_theme.dart';
@@ -2473,9 +2474,11 @@ class _HomePageState extends State<HomePage> {
           if (entry.value is List) restoredPersonal[entry.key.toString()] = (entry.value as List).whereType<String>().toList();
         }
       }
-      final restoredApps = data['excludedApps'] is List
+      final restoredAppsRaw = data['excludedApps'] is List
           ? (data['excludedApps'] as List).whereType<String>().toSet()
           : <String>{};
+      final restoredApps = safeVpnExcludedApps(
+        restoredAppsRaw, (await PackageInfo.fromPlatform()).packageName);
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
       final restoredDns = [
         'cloudflare', 'google', 'cloudflare_doh', 'google_doh', 'quad9_doh', 'custom',
@@ -2711,7 +2714,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> _loadExcludedApps() async {
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList('click2ray_excluded_apps') ?? <String>[];
-    if (mounted) setState(() => excludedApps = saved.toSet());
+    final ownPackage = (await PackageInfo.fromPlatform()).packageName;
+    final safeSaved = safeVpnExcludedApps(saved, ownPackage);
+    if (safeSaved.length != saved.toSet().length) {
+      await prefs.setStringList('click2ray_excluded_apps', safeSaved.toList()..sort());
+    }
+    if (mounted) setState(() => excludedApps = safeSaved);
   }
 
   Future<void> _showAppExclusions() async {
@@ -2719,12 +2727,14 @@ class _HomePageState extends State<HomePage> {
     if (installedApps.isEmpty) {
       setState(() => appsLoading = true);
       try {
+        final ownPackage = (await PackageInfo.fromPlatform()).packageName;
         final apps = await InstalledApps.getInstalledApps(
           excludeSystemApps: false,
           excludeNonLaunchableApps: true,
           withIcon: false,
           detectPlatformType: false,
         );
+        apps.removeWhere((app) => app.packageName == ownPackage);
         apps.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
         if (mounted) setState(() => installedApps = apps);
       } catch (e) {
@@ -2736,7 +2746,8 @@ class _HomePageState extends State<HomePage> {
       }
     }
     if (!mounted) return;
-    final draft = Set<String>.from(excludedApps);
+    final ownPackage = (await PackageInfo.fromPlatform()).packageName;
+    final draft = safeVpnExcludedApps(excludedApps, ownPackage);
     final result = await showDialog<Set<String>>(
       context: context,
       builder: (ctx) {
@@ -3199,7 +3210,8 @@ class _HomePageState extends State<HomePage> {
         await coreEngine.start(
           remark: remark,
           config: config,
-          blockedApps: excludedApps.toList(),
+          blockedApps: safeVpnExcludedApps(
+            excludedApps, (await PackageInfo.fromPlatform()).packageName).toList(),
         ).timeout(const Duration(seconds: 15));
         return true;
       }
