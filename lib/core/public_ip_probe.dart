@@ -33,9 +33,8 @@ class PublicIpProbe {
         ).timeout(const Duration(seconds: 4));
         if (response.statusCode != 200) continue;
         final body = response.body.trim();
-        final value = provider.json
-            ? (jsonDecode(body) is Map ? (jsonDecode(body) as Map)['ip'] : null)
-            : body;
+        final decoded = provider.json ? jsonDecode(body) : body;
+        final value = decoded is Map ? decoded['ip'] : decoded;
         if (value is! String || !_isPublicIp(value.trim())) continue;
         return PublicIpObservation(provider: provider.id, ip: value.trim());
       } catch (_) {
@@ -63,9 +62,11 @@ class PublicIpProbe {
       return true;
     }
     if (address.type == InternetAddressType.IPv6) {
-      // Reject unspecified, multicast, unique-local and IPv4-mapped addresses.
-      if (bytes.every((byte) => byte == 0)) return false;
-      if (bytes[0] == 0xff || (bytes[0] & 0xfe) == 0xfc) return false;
+      // Public IPv6 unicast currently belongs to 2000::/3. Reject special,
+      // local, multicast, mapped and documentation-only ranges.
+      if (bytes[0] < 0x20 || bytes[0] > 0x3f) return false;
+      if (bytes[0] == 0x20 && bytes[1] == 0x01 &&
+          bytes[2] == 0x0d && bytes[3] == 0xb8) return false;
       if (bytes.take(10).every((byte) => byte == 0) &&
           bytes[10] == 0xff && bytes[11] == 0xff) return false;
       return true;
