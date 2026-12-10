@@ -76,29 +76,33 @@ jobs:
           import re
 
           pub_cache = Path(os.environ.get("PUB_CACHE", Path.home() / ".pub-cache"))
-          candidates = sorted(
-              p for p in pub_cache.glob("hosted/pub.dev/*/android/build.gradle*")
-              if p.is_file() and p.suffix in {".gradle", ".kts"}
-          )
+          gradle_files = [p for p in pub_cache.rglob("build.gradle*") if p.is_file()]
           changed = []
-          unresolved = []
-          for gradle in candidates:
+          connectivity_files = [p for p in gradle_files if "connectivity_plus-" in str(p) and "android" in p.parts]
+          if not connectivity_files:
+              raise SystemExit("Could not locate connectivity_plus Android Gradle file under " + str(pub_cache))
+
+          for gradle in gradle_files:
+              if "android" not in gradle.parts:
+                  continue
               text = gradle.read_text(encoding="utf-8")
-              updated = re.sub(r"(compileSdkVersion\s+)(34)\b", r"\g<1>36", text)
-              updated = re.sub(r"(compileSdk\s*=\s*)(34)\b", r"\g<1>36", updated)
+              updated = re.sub(r"(?m)^(\s*compileSdkVersion\s+).+$", r"\g<1>36", text)
+              updated = re.sub(r"(?m)^(\s*compileSdk\s*=\s*).+$", r"\g<1>36", updated)
               if updated != text:
                   gradle.write_text(updated, encoding="utf-8")
                   changed.append(str(gradle))
-              if re.search(r"(?:compileSdkVersion\s+|compileSdk\s*=\s*)34\b", updated):
-                  unresolved.append(str(gradle))
-          connectivity = [p for p in changed if "connectivity_plus-" in p]
-          if unresolved:
-              raise SystemExit("Android plugins still declare compileSdk 34: " + ", ".join(unresolved))
-          if not connectivity:
-              raise SystemExit("connectivity_plus compile SDK 34 was not patched; refusing unverified build")
-          print("Updated plugin compile SDK to 36:")
+
+          still_old = []
+          for gradle in connectivity_files:
+              text = gradle.read_text(encoding="utf-8")
+              if re.search(r"(?m)^\s*compileSdkVersion\s+34\b|^\s*compileSdk\s*=\s*34\b", text):
+                  still_old.append(str(gradle))
+          if still_old:
+              raise SystemExit("connectivity_plus still declares compileSdk 34: " + ", ".join(still_old))
+          if not any("connectivity_plus-" in p for p in changed):
+              raise SystemExit("Located connectivity_plus but did not change its compile SDK declaration: " + ", ".join(map(str, connectivity_files)))
+          print("Patched Android Gradle plugin compile SDK declarations:")
           print("\n".join(changed))
-          print(f"Patched connectivity_plus: {len(connectivity)}")
           PY
       - name: Build pinned Aether Android binaries
         run: bash tool/build_aether_android.sh
