@@ -196,13 +196,13 @@ class VpnGateCatalog {
     // VPN Gate has used both a marker line + header and a header-only layout.
     // Locate the real header instead of assuming it is always CSV row #2.
     final headerRowIndex = rows.indexWhere((row) => row.isNotEmpty &&
-        row.first.trim().replaceFirst(RegExp(r'^\\*?#+'), '') == 'HostName');
+        row.first.replaceFirst('\\uFEFF', '').trim().replaceFirst(RegExp(r'^\\*?#+'), '') == 'HostName');
     if (headerRowIndex < 0) {
       final preview = body.length > 180 ? body.substring(0, 180) : body;
       throw FormatException('VPN Gate CSV header not found; response preview: $preview');
     }
     final header = rows[headerRowIndex]
-        .map((value) => value.trim().replaceFirst(RegExp(r'^#+'), ''))
+        .map((value) => value.replaceFirst('\\uFEFF', '').trim().replaceFirst(RegExp(r'^\\*?#+'), ''))
         .toList();
     final index = <String, int>{
       for (var i = 0; i < header.length; i++) header[i]: i,
