@@ -2650,8 +2650,11 @@ class _HomePageState extends State<HomePage> {
     if (old != null && old != best) previousConfig = old;
     setState(() {
       selectedConfig = best;
+      _manualServerPinned = false;
       connectionInfo = 'بهترین سرور هوشمند · ${delays[best]} ms · Jitter ${_jitterMs(best).toStringAsFixed(0)} ms · ${_stabilityLabel(best)}';
     });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('click2ray_manual_server_pinned', false);
     await _saveAllConfigs();
     await _toggleConnectionSingleAttempt();
   }
@@ -2667,8 +2670,11 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       selectedConfig = previousConfig;
       previousConfig = current;
+      _manualServerPinned = true;
       connectionInfo = 'سرور قبلی بازیابی شد';
     });
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('click2ray_manual_server_pinned', true);
     await _saveAllConfigs();
   }
 
