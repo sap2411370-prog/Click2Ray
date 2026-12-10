@@ -141,6 +141,45 @@ class VpnGateCatalog {
     return VpnGateProtocolMetadata.parse(source);
   }
 
+  Future<(String, Uri)> _fetchCsvBody() async {
+    final endpoints = <Uri>[
+      endpoint,
+      Uri.parse('http://www.vpngate.net/api/iphone/'),
+    ];
+    Object? lastError;
+    for (final uri in endpoints) {
+      try {
+        final request = http.Request('GET', uri)
+          ..followRedirects = false
+          ..headers.addAll(const {
+            'User-Agent': 'Mozilla/5.0 (compatible; Click2Ray-VPNGate/1.0)',
+            'Accept': 'text/plain,text/csv,*/*',
+            'Cache-Control': 'no-cache',
+          });
+        final response = await _client.send(request).timeout(const Duration(seconds: 14));
+        if (response.statusCode != 200) {
+          throw HttpException('VPN Gate HTTP ${response.statusCode} at ${uri.scheme}');
+        }
+        final finalUri = response.request?.url;
+        if (finalUri != null && (finalUri.host != 'www.vpngate.net' || finalUri.scheme != uri.scheme)) {
+          throw const FormatException('VPN Gate response came from an unexpected host');
+        }
+        final bytes = <int>[];
+        await for (final chunk in response.stream.timeout(const Duration(seconds: 12))) {
+          if (bytes.length + chunk.length > maxResponseBytes) {
+            throw const FormatException('VPN Gate response exceeded size limit');
+          }
+          bytes.addAll(chunk);
+        }
+        if (bytes.isEmpty) throw const FormatException('VPN Gate returned an empty response body');
+        return (utf8.decode(bytes, allowMalformed: false), uri);
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw HttpException('VPN Gate HTTPS and official HTTP fallback failed: $lastError');
+  }
+
   Future<VpnGateCatalogReport> fetch() async {
     if (endpoint.scheme != 'https' || endpoint.host != 'www.vpngate.net') {
       throw StateError('VPN Gate endpoint is not trusted');
@@ -150,37 +189,9 @@ class VpnGateCatalog {
     final metadataFuture = _fetchProtocolMetadata()
         .timeout(const Duration(seconds: 10))
         .catchError((_) => const <String, VpnGateProtocolMetadata>{});
-    final request = http.Request('GET', endpoint)
-      ..followRedirects = false
-      ..headers.addAll(const {
-        'User-Agent': 'Click2Ray-VPNGate/1.0',
-        'Accept': 'text/plain',
-        'Cache-Control': 'no-cache',
-      });
-    final response = await _client.send(request).timeout(
-      const Duration(seconds: 12),
-    );
-    if (response.statusCode != 200) {
-      throw HttpException('VPN Gate HTTP ${response.statusCode}');
-    }
-    final finalUri = response.request?.url;
-    if (finalUri != null &&
-        (finalUri.scheme != 'https' || finalUri.host != 'www.vpngate.net')) {
-      throw const FormatException('VPN Gate response came from an unexpected host');
-    }
-    final bytes = <int>[];
-    await for (final chunk in response.stream.timeout(
-      const Duration(seconds: 12),
-    )) {
-      if (bytes.length + chunk.length > maxResponseBytes) {
-        throw const FormatException('VPN Gate response exceeded size limit');
-      }
-      bytes.addAll(chunk);
-    }
-    final body = utf8.decode(bytes, allowMalformed: false);
-    if (bytes.isEmpty) {
-      throw const FormatException('VPN Gate returned an empty response body');
-    }
+    final csv = await _fetchCsvBody();
+    final body = csv.$1;
+    final sourceUrl = csv.$2.toString();
     final rows = _parseCsv(body);
     // VPN Gate has used both a marker line + header and a header-only layout.
     // Locate the real header instead of assuming it is always CSV row #2.
@@ -267,6 +278,7 @@ class VpnGateCatalog {
       protocolMetadataAvailable: protocolMetadata.isNotEmpty,
       rawRows: rawRows,
       rejectedRows: rejectedRows,
+      source: sourceUrl,
     );
   }
 
