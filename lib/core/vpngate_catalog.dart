@@ -716,22 +716,45 @@ class VpnGateCatalog {
   }
 
   Future<http.Response> _getMirrorBytes(Uri uri, int maxBytes) async {
-    if (uri.scheme != 'https' ||
-        (! _mirrorHosts.contains(uri.host) && uri.host != 'raw.githubusercontent.com')) {
+    bool trustedHost(String host) =>
+        _mirrorHosts.contains(host) || host == 'raw.githubusercontent.com';
+    if (uri.scheme != 'https' || !trustedHost(uri.host)) {
       throw const FormatException('Untrusted community mirror URL');
     }
-    final response = await _client.get(
-      uri,
-      headers: const {
+    final request = http.Request('GET', uri)
+      ..followRedirects = true
+      ..maxRedirects = 3
+      ..headers.addAll(const {
         'User-Agent': 'Click2Ray-VPNGate/1.0',
         'Accept': 'application/json',
         'Cache-Control': 'no-cache',
-      },
-    ).timeout(const Duration(seconds: 14));
-    if (response.bodyBytes.length > maxBytes) {
-      throw const FormatException('Community mirror response exceeded size limit');
+      });
+    final streamed = await _client.send(request).timeout(
+      const Duration(seconds: 14),
+    );
+    final finalUri = streamed.request?.url;
+    if (finalUri != null &&
+        (finalUri.scheme != 'https' || !trustedHost(finalUri.host))) {
+      throw const FormatException('Community mirror redirected to an untrusted host');
     }
-    return response;
+    final bytes = <int>[];
+    await for (final chunk in streamed.stream.timeout(
+      const Duration(seconds: 12),
+    )) {
+      if (bytes.length + chunk.length > maxBytes) {
+        throw const FormatException('Community mirror response exceeded size limit');
+      }
+      bytes.addAll(chunk);
+    }
+    return http.Response.bytes(
+      bytes,
+      streamed.statusCode,
+      request: streamed.request,
+      headers: streamed.headers,
+      isRedirect: streamed.isRedirect,
+      persistentConnection: streamed.persistentConnection,
+      reasonPhrase: streamed.reasonPhrase,
+    );
   }
 
   static bool _isPublicIpv4(String value) {
