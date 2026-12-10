@@ -67,7 +67,7 @@ done
 # Package it as an Android asset; AetherProcessManager copies it to app-private
 # storage and marks it executable before launching Aether in Psiphon-only mode.
 PSIPHON_SCRIPT="$SOURCE_DIR/psiphon-build.sh"
-[[ -x "$PSIPHON_SCRIPT" ]] || { echo "Pinned Aether psiphon-build.sh is missing or not executable" >&2; exit 1; }
+[[ -f "$PSIPHON_SCRIPT" ]] || { echo "Pinned Aether psiphon-build.sh is missing" >&2; exit 1; }
 ASSET_ROOT="$ROOT/android/app/src/main/assets/click2ray/psiphon"
 mkdir -p "$ASSET_ROOT"
 for abi in armeabi-v7a arm64-v8a x86_64; do
