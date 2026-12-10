@@ -915,7 +915,10 @@ class _HomePageState extends State<HomePage> {
         manualDisconnectRequested = true;
         _trafficProbeToken++;
         final stopped = await _stopXrayForAutomaticRetry();
-        if (!stopped) break;
+        if (!stopped) {
+          manualDisconnectRequested = false;
+          break;
+        }
         manualDisconnectRequested = false;
       }
 
@@ -966,7 +969,10 @@ class _HomePageState extends State<HomePage> {
           manualDisconnectRequested = true;
           _trafficProbeToken++;
           final stopped = await _stopXrayForAutomaticRetry();
-          if (!stopped) break;
+          if (!stopped) {
+            manualDisconnectRequested = false;
+            break;
+          }
           manualDisconnectRequested = false;
         }
       }
