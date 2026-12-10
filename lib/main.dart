@@ -36,6 +36,7 @@ import 'core/internet_reachability_monitor.dart';
 import 'core/click_ai_engine.dart';
 import 'core/latency_aggregate.dart';
 import 'core/quick_connect_planner.dart';
+import 'core/public_ip_probe.dart';
 import 'core/update_checker.dart';
 import 'core/update_installer.dart';
 import 'theme/click2ray_theme.dart';
@@ -73,7 +74,10 @@ class _HomePageState extends State<HomePage> {
   late final Future<void> _openVpnReady;
   bool _openVpnTrafficProbeBusy = false;
   String? _openVpnBaselinePublicIp;
+  String? _openVpnBaselinePublicIpProvider;
   String? _xrayBaselinePublicIp;
+  String? _xrayBaselinePublicIpProvider;
+  final PublicIpProbe _publicIpProbe = PublicIpProbe();
   bool _openVpnRecovering = false;
   bool _openVpnShutdownPending = false;
   String _activeVpnEngine = 'xray';
@@ -322,6 +326,7 @@ class _HomePageState extends State<HomePage> {
     _qualityMonitorTimer?.cancel();
     _stopInternetReachabilityMonitor();
     _openVpn.dispose();
+    _publicIpProbe.close();
     super.dispose();
   }
 
@@ -3050,7 +3055,9 @@ class _HomePageState extends State<HomePage> {
     if (mounted) setState(() => connectionInfo = 'مرحله ۴/۴ · مقایسه IP مستقیم و IP خروجی تونل…');
     try {
       final baselineIp = _xrayBaselinePublicIp;
-      final tunnelIp = await _fetchPublicIp().timeout(const Duration(seconds: 7), onTimeout: () => null);
+      final tunnelObservation = await _fetchPublicIp(preferredProvider: _xrayBaselinePublicIpProvider)
+          .timeout(const Duration(seconds: 7), onTimeout: () => null);
+      final tunnelIp = tunnelObservation?.ip;
       if (token != _trafficProbeToken || !mounted || !connected) return;
       if (baselineIp == null || tunnelIp == null) throw const FormatException('IP مستقیم یا IP خروجی برای مقایسه در دسترس نیست');
       if (baselineIp == tunnelIp) {
@@ -3166,7 +3173,10 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       await _requestNotificationPermissionIfNeeded();
-      _xrayBaselinePublicIp = await _fetchPublicIp().timeout(const Duration(seconds: 7), onTimeout: () => null);
+      final baselineObservation = await _fetchPublicIp()
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      _xrayBaselinePublicIp = baselineObservation?.ip;
+      _xrayBaselinePublicIpProvider = baselineObservation?.provider;
       if (useAetherEngine) {
         try {
           effectiveConfig = XrayAetherRouter.attach(xrayConfig);
@@ -5044,8 +5054,10 @@ class _HomePageState extends State<HomePage> {
       // Capture the direct-route IP after the previous VPN has stopped. A
       // successful HTTPS response alone does not prove that the new tunnel
       // carries traffic; compare the exit IP against this baseline.
-      _openVpnBaselinePublicIp = await _fetchPublicIp()
-          .timeout(const Duration(seconds: 7), onTimeout: () => null);
+      final baselineObservation = await _fetchPublicIp()
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      _openVpnBaselinePublicIp = baselineObservation?.ip;
+      _openVpnBaselinePublicIpProvider = baselineObservation?.provider;
       await _requestNotificationPermissionIfNeeded();
       await _openVpnReady.timeout(const Duration(seconds: 15));
       // Claim the VPN engine before clearing the Xray recovery guard. This
@@ -5125,20 +5137,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<String?> _fetchPublicIp() async {
-    // Shared diagnostic for Xray and OpenVPN; failure never blocks startup.
-    try {
-      final response = await http.get(
-        Uri.parse('https://api.ipify.org?format=json'),
-        headers: const {'Cache-Control': 'no-cache'},
-      ).timeout(const Duration(seconds: 7));
-      if (response.statusCode != 200) return null;
-      final decoded = jsonDecode(response.body);
-      final ip = decoded is Map ? decoded['ip'] : null;
-      if (ip is! String || InternetAddress.tryParse(ip) == null) return null;
-      return ip;
-    } catch (_) { return null; }
-  }
+  Future<PublicIpObservation?> _fetchPublicIp({String? preferredProvider}) =>
+      _publicIpProbe.fetch(preferredProvider: preferredProvider);
   Future<void> _confirmOpenVpnShutdownAfterFailure() async {
     if (_openVpnShutdownPending || _activeVpnEngine != 'openvpn') return;
     _openVpnShutdownPending = true;
@@ -5171,8 +5171,10 @@ class _HomePageState extends State<HomePage> {
     if (_openVpnTrafficProbeBusy) return;
     _openVpnTrafficProbeBusy = true;
     try {
-      final ip = await _fetchPublicIp();
-      if (ip == null) throw const FormatException('پاسخ IP معتبر دریافت نشد');
+      final observation = await _fetchPublicIp(
+          preferredProvider: _openVpnBaselinePublicIpProvider);
+      final ip = observation?.ip;
+      if (ip == null) throw const FormatException('پاسخ IP معتبر از همان سرویس ثبت‌کننده IP مستقیم دریافت نشد');
       if (!mounted || !connected || _activeVpnEngine != 'openvpn') return;
       final baseline = _openVpnBaselinePublicIp;
       if (baseline == null) {
