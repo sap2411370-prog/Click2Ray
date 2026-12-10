@@ -83,24 +83,27 @@ jobs:
 
           gradle = targets[0]
           text = gradle.read_text(encoding="utf-8")
-          lines = text.splitlines(keepends=True)
-          patched = []
+          lines = text.splitlines()
+          output = []
+          found = False
           for line in lines:
-              if re.match(r"^\\s*compileSdkVersion\\b", line):
-                  patched.append(re.sub(r"^\\s*compileSdkVersion\\b.*$", "    compileSdkVersion 36", line.rstrip("\\r\\n")) + ("\\r\\n" if line.endswith("\\r\\n") else "\\n" if line.endswith("\\n") else ""))
-              elif re.match(r"^\\s*compileSdk\\s*(?:=|\\()", line):
-                  patched.append(re.sub(r"^\\s*compileSdk\\s*(?:=|\\().*$", "    compileSdk = 36", line.rstrip("\\r\\n")) + ("\\r\\n" if line.endswith("\\r\\n") else "\\n" if line.endswith("\\n") else ""))
+              if re.match(r"^\s*compileSdkVersion\b", line):
+                  output.append(re.sub(r"^(\s*compileSdkVersion)\b.*$", r"\1 36", line))
+                  found = True
+              elif re.match(r"^\s*compileSdk\s*(=|\()", line):
+                  output.append(re.sub(r"^(\s*compileSdk)\s*(=|\().*$", r"\1 = 36", line))
+                  found = True
               else:
-                  patched.append(line)
-          updated = "".join(patched)
-          if updated == text:
-              print("No direct compileSdk declaration found in connectivity_plus main Gradle file:")
-              print("\\n".join(f"{i+1}: {line}" for i, line in enumerate(lines) if "compileSdk" in line))
-              raise SystemExit("Could not patch connectivity_plus compileSdk declaration")
+                  output.append(line)
+          if not found:
+              print("Gradle file contents mentioning SDK:")
+              print("\n".join(f"{i+1}: {line}" for i, line in enumerate(lines) if "sdk" in line.lower()))
+              raise SystemExit("No compileSdk declaration found in connectivity_plus main Gradle file")
+          updated = "\n".join(output) + ("\n" if text.endswith("\n") else "")
           gradle.write_text(updated, encoding="utf-8")
           print(f"Patched {gradle}")
-          print("\\n".join(line.rstrip() for line in updated.splitlines() if "compileSdk" in line))
-          if not re.search(r"(?m)^\\s*compileSdkVersion\\s+36\\b|^\\s*compileSdk\\s*=\\s*36\\b", updated):
+          print("\n".join(line for line in output if "compileSdk" in line))
+          if not re.search(r"^\s*compileSdkVersion\s+36\b|^\s*compileSdk\s*=\s*36\b", updated, re.M):
               raise SystemExit("connectivity_plus compileSdk is not 36 after patch")
           PY
       - name: Build pinned Aether Android binaries
