@@ -172,7 +172,15 @@ class VpnGateCatalog {
           bytes.addAll(chunk);
         }
         if (bytes.isEmpty) throw const FormatException('VPN Gate returned an empty response body');
-        return (utf8.decode(bytes, allowMalformed: false), uri);
+        final body = utf8.decode(bytes, allowMalformed: false);
+        final rows = _parseCsv(body);
+        final hasHeader = rows.any((row) => row.isNotEmpty &&
+            row.first.replaceAll(String.fromCharCode(0xFEFF), '').trim()
+                .replaceFirst(RegExp(r'^[#*]+'), '') == 'HostName');
+        if (!hasHeader) {
+          throw const FormatException('VPN Gate returned HTTP 200 without a valid CSV header');
+        }
+        return (body, uri);
       } catch (error) {
         lastError = error;
       }
