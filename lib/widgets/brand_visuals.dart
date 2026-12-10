@@ -15,12 +15,12 @@ class Click2RayBrandMark extends StatelessWidget {
       gradient: const LinearGradient(
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-        colors: [Color(0xFF17465D), Color(0xFF0B2436), Color(0xFF071522)],
+        colors: [Color(0xFF24201A), Color(0xFF101012), Color(0xFF050608)],
       ),
-      border: Border.all(color: const Color(0x9948D8F0), width: 1.15),
+      border: Border.all(color: const Color(0x99FFC21A), width: 1.15),
       boxShadow: glow ? const [
-        BoxShadow(color: Color(0x3348D8F0), blurRadius: 18, spreadRadius: 1),
-        BoxShadow(color: Color(0x1854E0B0), blurRadius: 24, offset: Offset(0, 5)),
+        BoxShadow(color: Color(0x33FFC21A), blurRadius: 18, spreadRadius: 1),
+        BoxShadow(color: Color(0x18FFC21A), blurRadius: 24, offset: Offset(0, 5)),
       ] : const [],
     ),
     child: CustomPaint(painter: _BrandMarkPainter()),
