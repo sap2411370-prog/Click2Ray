@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart';
 
 import 'vpngate_html_protocols.dart';
 
@@ -259,6 +260,34 @@ class VpnGateCatalog {
   }
 
   Future<VpnGateCatalogReport> fetch() async {
+    Object? officialError;
+    try {
+      final report = await _fetchOfficial();
+      if (report.servers.isNotEmpty) return report;
+      officialError = const FormatException('Official VPN Gate catalog contained no usable servers');
+    } catch (error) {
+      officialError = error;
+    }
+
+    try {
+      final mirrorReport = await _fetchCommunityMirror();
+      return VpnGateCatalogReport(
+        servers: mirrorReport.servers,
+        fetchedAt: mirrorReport.fetchedAt,
+        errors: ['Official VPN Gate source unavailable: $officialError'],
+        protocolMetadataAvailable: false,
+        rawRows: mirrorReport.rawRows,
+        rejectedRows: mirrorReport.rejectedRows,
+        source: mirrorReport.source,
+      );
+    } catch (mirrorError) {
+      throw HttpException(
+        'Official VPN Gate source failed: $officialError; community mirror failed: $mirrorError',
+      );
+    }
+  }
+
+  Future<VpnGateCatalogReport> _fetchOfficial() async {
     if (endpoint.scheme != 'https' || endpoint.host != 'www.vpngate.net') {
       throw StateError('VPN Gate endpoint is not trusted');
     }
@@ -360,6 +389,350 @@ class VpnGateCatalog {
     );
   }
 
+
+  static const List<String> _mirrorHosts = [
+    'cdn.jsdelivr.net',
+    'fastly.jsdelivr.net',
+    'gcore.jsdelivr.net',
+    'testingcf.jsdelivr.net',
+  ];
+  static const String _mirrorRepository = 'GeorgeXie2333/vpngate-list-mirror';
+  static const int _maxMirrorIndexBytes = 64 * 1024;
+  static const int _maxMirrorServersBytes = 8 * 1024 * 1024;
+
+  Future<VpnGateCatalogReport> _fetchCommunityMirror() async {
+    Object? lastError;
+    Map<String, dynamic>? index;
+    String? indexHost;
+
+    for (final host in _mirrorHosts) {
+      try {
+        final uri = Uri.https(
+          host,
+          '/gh/$_mirrorRepository@latest/latest.json',
+        );
+        final response = await _getMirrorBytes(uri, _maxMirrorIndexBytes);
+        if (response.statusCode != 200) {
+          throw HttpException('Mirror index HTTP ${response.statusCode}');
+        }
+        final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+        if (decoded is! Map<String, dynamic> ||
+            decoded['schema_version'] != 1) {
+          throw const FormatException('Unsupported community mirror index schema');
+        }
+        final commit = decoded['data_commit'];
+        final files = decoded['files'];
+        if (commit is! String ||
+            !RegExp(r'^[0-9a-f]{40}    final address = InternetAddress.tryParse(value);
+    if (address == null || address.type != InternetAddressType.IPv4) return false;
+    final octets = address.rawAddress;
+    final a = octets[0], b = octets[1], c = octets[2];
+    if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+    if (a == 100 && b >= 64 && b <= 127) return false;
+    if (a == 169 && b == 254) return false;
+    if (a == 172 && b >= 16 && b <= 31) return false;
+    if (a == 192 && b == 168) return false;
+    if (a == 192 && b == 0 && (c == 0 || c == 2)) return false;
+    if (a == 192 && b == 88 && c == 99) return false;
+    if (a == 198 && (b == 18 || b == 19 || b == 51)) return false;
+    if (a == 203 && b == 0 && c == 113) return false;
+    return true;
+  }
+
+  static String _decodeProfile(String encoded) {
+    if (encoded.isEmpty) return '';
+    try {
+      final normalized = base64.normalize(encoded.replaceAll(RegExp(r'\s+'), ''));
+      final decoded = utf8.decode(base64.decode(normalized), allowMalformed: false);
+      final lower = decoded.toLowerCase();
+      if (lower.contains('remote ') && (lower.contains('client') || lower.contains('dev tun'))) {
+        return decoded;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  /// RFC 4180-compatible CSV reader, including quoted commas and newlines.
+  static List<List<String>> _parseCsv(String input) {
+    final rows = <List<String>>[];
+    var row = <String>[];
+    final cell = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < input.length; i++) {
+      final char = input[i];
+      if (quoted) {
+        if (char == '"') {
+          if (i + 1 < input.length && input[i + 1] == '"') {
+            cell.write('"');
+            i++;
+          } else {
+            quoted = false;
+          }
+        } else {
+          cell.write(char);
+        }
+      } else if (char == '"' && cell.isEmpty) {
+        quoted = true;
+      } else if (char == ',') {
+        row.add(cell.toString());
+        cell.clear();
+      } else if (char == '\n' || char == '\r') {
+        if (char == '\r' && i + 1 < input.length && input[i + 1] == '\n') {
+          i++;
+        }
+        row.add(cell.toString());
+        cell.clear();
+        if (row.any((value) => value.isNotEmpty)) rows.add(row);
+        row = <String>[];
+      } else {
+        cell.write(char);
+      }
+    }
+    if (cell.isNotEmpty || row.isNotEmpty) {
+      row.add(cell.toString());
+      rows.add(row);
+    }
+    return rows;
+  }
+
+  void close() => _client.close();
+}
+).hasMatch(commit) ||
+            files is! Map<String, dynamic> ||
+            files['data/servers.json'] is! Map<String, dynamic>) {
+          throw const FormatException('Invalid community mirror snapshot index');
+        }
+        index = decoded;
+        indexHost = host;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    if (index == null) {
+      throw HttpException('Could not retrieve a valid community mirror index: $lastError');
+    }
+
+    final commit = index['data_commit'] as String;
+    final fileInfo = (index['files'] as Map<String, dynamic>)['data/servers.json']
+        as Map<String, dynamic>;
+    final expectedBytes = fileInfo['bytes'];
+    final expectedHash = fileInfo['sha256'];
+    final expectedCount = fileInfo['server_count'];
+    if (expectedBytes is! int ||
+        expectedBytes <= 0 ||
+        expectedBytes > _maxMirrorServersBytes ||
+        expectedHash is! String ||
+        !RegExp(r'^[0-9a-f]{64}    final address = InternetAddress.tryParse(value);
+    if (address == null || address.type != InternetAddressType.IPv4) return false;
+    final octets = address.rawAddress;
+    final a = octets[0], b = octets[1], c = octets[2];
+    if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+    if (a == 100 && b >= 64 && b <= 127) return false;
+    if (a == 169 && b == 254) return false;
+    if (a == 172 && b >= 16 && b <= 31) return false;
+    if (a == 192 && b == 168) return false;
+    if (a == 192 && b == 0 && (c == 0 || c == 2)) return false;
+    if (a == 192 && b == 88 && c == 99) return false;
+    if (a == 198 && (b == 18 || b == 19 || b == 51)) return false;
+    if (a == 203 && b == 0 && c == 113) return false;
+    return true;
+  }
+
+  static String _decodeProfile(String encoded) {
+    if (encoded.isEmpty) return '';
+    try {
+      final normalized = base64.normalize(encoded.replaceAll(RegExp(r'\s+'), ''));
+      final decoded = utf8.decode(base64.decode(normalized), allowMalformed: false);
+      final lower = decoded.toLowerCase();
+      if (lower.contains('remote ') && (lower.contains('client') || lower.contains('dev tun'))) {
+        return decoded;
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  /// RFC 4180-compatible CSV reader, including quoted commas and newlines.
+  static List<List<String>> _parseCsv(String input) {
+    final rows = <List<String>>[];
+    var row = <String>[];
+    final cell = StringBuffer();
+    var quoted = false;
+    for (var i = 0; i < input.length; i++) {
+      final char = input[i];
+      if (quoted) {
+        if (char == '"') {
+          if (i + 1 < input.length && input[i + 1] == '"') {
+            cell.write('"');
+            i++;
+          } else {
+            quoted = false;
+          }
+        } else {
+          cell.write(char);
+        }
+      } else if (char == '"' && cell.isEmpty) {
+        quoted = true;
+      } else if (char == ',') {
+        row.add(cell.toString());
+        cell.clear();
+      } else if (char == '\n' || char == '\r') {
+        if (char == '\r' && i + 1 < input.length && input[i + 1] == '\n') {
+          i++;
+        }
+        row.add(cell.toString());
+        cell.clear();
+        if (row.any((value) => value.isNotEmpty)) rows.add(row);
+        row = <String>[];
+      } else {
+        cell.write(char);
+      }
+    }
+    if (cell.isNotEmpty || row.isNotEmpty) {
+      row.add(cell.toString());
+      rows.add(row);
+    }
+    return rows;
+  }
+
+  void close() => _client.close();
+}
+).hasMatch(expectedHash) ||
+        expectedCount is! int ||
+        expectedCount <= 0 ||
+        expectedCount > 5000) {
+      throw const FormatException('Invalid community mirror file metadata');
+    }
+
+    final downloadHosts = <String>[indexHost!, ..._mirrorHosts.where((h) => h != indexHost)];
+    List<int>? payload;
+    for (final host in downloadHosts) {
+      try {
+        final uri = Uri.https(
+          host,
+          '/gh/$_mirrorRepository@$commit/data/servers.json',
+        );
+        final response = await _getMirrorBytes(uri, _maxMirrorServersBytes);
+        if (response.statusCode != 200) {
+          throw HttpException('Mirror server list HTTP ${response.statusCode}');
+        }
+        if (response.bodyBytes.length != expectedBytes) {
+          throw const FormatException('Community mirror byte length mismatch');
+        }
+        final digest = sha256.convert(response.bodyBytes).toString();
+        if (digest != expectedHash) {
+          throw const FormatException('Community mirror SHA-256 mismatch');
+        }
+        payload = response.bodyBytes;
+        break;
+      } catch (error) {
+        lastError = error;
+      }
+    }
+
+    if (payload == null) {
+      final rawUri = Uri.https(
+        'raw.githubusercontent.com',
+        '/$_mirrorRepository/$commit/data/servers.json',
+      );
+      try {
+        final response = await _getMirrorBytes(rawUri, _maxMirrorServersBytes);
+        if (response.statusCode != 200 ||
+            response.bodyBytes.length != expectedBytes ||
+            sha256.convert(response.bodyBytes).toString() != expectedHash) {
+          throw const FormatException('GitHub Raw mirror snapshot verification failed');
+        }
+        payload = response.bodyBytes;
+      } catch (error) {
+        throw HttpException('Could not download verified mirror data: $error; CDN error: $lastError');
+      }
+    }
+
+    final decoded = jsonDecode(utf8.decode(payload));
+    if (decoded is! Map<String, dynamic> || decoded['servers'] is! List) {
+      throw const FormatException('Community mirror server list has an invalid structure');
+    }
+    final rawServers = decoded['servers'] as List;
+    if (rawServers.length != expectedCount ||
+        index['server_count'] != expectedCount) {
+      throw const FormatException('Community mirror server count mismatch');
+    }
+
+    final servers = <VpnGateServer>[];
+    final seen = <String>{};
+    var rejected = 0;
+    for (final item in rawServers) {
+      try {
+        if (item is! Map<String, dynamic>) {
+          throw const FormatException('Invalid mirror server row');
+        }
+        final hostName = item['hostname'] as String? ?? '';
+        final ip = item['ip'] as String? ?? '';
+        final encoded = item['openvpn_config_base64'] as String? ?? '';
+        final config = _decodeProfile(encoded);
+        if (hostName.isEmpty || !_isPublicIpv4(ip) || config.isEmpty ||
+            !seen.add('$hostName|$ip')) {
+          throw const FormatException('Rejected mirror server row');
+        }
+        int number(String key) => (item[key] as num?)?.toInt() ?? 0;
+        servers.add(VpnGateServer(
+          hostName: hostName,
+          ip: ip,
+          score: number('score'),
+          pingMs: number('ping_ms'),
+          speedBytesPerSecond: number('speed_bps'),
+          country: item['country_name'] as String? ?? '',
+          countryCode: item['country_code'] as String? ?? '',
+          sessions: number('num_vpn_sessions'),
+          uptimeSeconds: 0,
+          totalUsers: 0,
+          totalTrafficBytes: 0,
+          logPolicy: '',
+          operator: '',
+          message: '',
+          openVpnConfig: config,
+        ));
+      } catch (_) {
+        rejected++;
+      }
+    }
+    if (servers.isEmpty) {
+      throw const FormatException('Community mirror contained no valid OpenVPN servers');
+    }
+    servers.sort((a, b) {
+      final aPing = a.pingMs > 0 ? a.pingMs : 1 << 30;
+      final bPing = b.pingMs > 0 ? b.pingMs : 1 << 30;
+      final pingOrder = aPing.compareTo(bPing);
+      return pingOrder != 0 ? pingOrder : b.score.compareTo(a.score);
+    });
+    return VpnGateCatalogReport(
+      servers: servers,
+      fetchedAt: DateTime.tryParse(index['fetched_at'] as String? ?? '') ??
+          DateTime.now(),
+      rawRows: rawServers.length,
+      rejectedRows: rejected,
+      source: 'Community mirror (snapshot $commit)',
+    );
+  }
+
+  Future<http.Response> _getMirrorBytes(Uri uri, int maxBytes) async {
+    if (uri.scheme != 'https' ||
+        (! _mirrorHosts.contains(uri.host) && uri.host != 'raw.githubusercontent.com')) {
+      throw const FormatException('Untrusted community mirror URL');
+    }
+    final response = await _client.get(
+      uri,
+      headers: const {
+        'User-Agent': 'Click2Ray-VPNGate/1.0',
+        'Accept': 'application/json',
+        'Cache-Control': 'no-cache',
+      },
+    ).timeout(const Duration(seconds: 14));
+    if (response.bodyBytes.length > maxBytes) {
+      throw const FormatException('Community mirror response exceeded size limit');
+    }
+    return response;
+  }
 
   static bool _isPublicIpv4(String value) {
     final address = InternetAddress.tryParse(value);
