@@ -79,7 +79,8 @@ for abi in armeabi-v7a arm64-v8a x86_64; do
   target="$ASSET_ROOT/$abi"
   mkdir -p "$target"
   echo "[Psiphon] building Android $abi"
-  bash "$PSIPHON_SCRIPT" android "$goarch" "$target" "$goarm" "$target/licenses"
+  # Build a static Linux/Android-compatible Go binary: Aether maps Android to linux in its own platform detection.
+  bash "$PSIPHON_SCRIPT" linux "$goarch" "$target" "$goarm" "$target/licenses"
   test -s "$target/psiphon-tunnel-core"
   chmod 755 "$target/psiphon-tunnel-core"
 done
