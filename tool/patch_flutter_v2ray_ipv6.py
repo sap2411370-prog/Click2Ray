@@ -80,7 +80,9 @@ replacement = r'''    private boolean establishVpnInterface() {
         }
         Builder builder = new Builder();
         builder.setSession(v2rayConfig.REMARK != null ? v2rayConfig.REMARK : "Click2Ray");
-        builder.setMtu(VPN_MTU);
+        // Conservative inner MTU reduces fragmentation/black-hole issues on
+        // mobile carriers and restrictive paths; keep a lower upstream value.
+        builder.setMtu(Math.min(VPN_MTU, 1280));
         builder.addAddress("26.26.26.1", 30);
         builder.addRoute("0.0.0.0", 0);
 
