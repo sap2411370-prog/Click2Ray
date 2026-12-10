@@ -474,10 +474,14 @@ class _HomePageState extends State<HomePage> {
     try {
       if (mounted) setState(() => connectionInfo = 'تغییر شبکه شناسایی شد؛ در حال بازیابی همان سرور…');
       manualDisconnectRequested = true;
-      await coreEngine.stop().timeout(const Duration(seconds: 10));
-      if (useAetherEngine) await AetherBridge.stop().timeout(const Duration(seconds: 6));
+      final stopped = await _stopXrayForAutomaticRetry();
+      if (!stopped) {
+        // Keep the current connection state conservative: an unconfirmed
+        // shutdown must never be followed by another engine start.
+        manualDisconnectRequested = false;
+        return;
+      }
       if (!mounted) return;
-      setState(() => connected = false);
       selectedConfig = keepConfig;
       manualDisconnectRequested = false;
       await _toggleConnectionSingleAttempt();
