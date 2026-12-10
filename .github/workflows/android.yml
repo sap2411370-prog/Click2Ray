@@ -151,7 +151,7 @@ jobs:
         id: app_version
         shell: bash
         run: |
-          VERSION="$(sed -n 's/^version: *//p' pubspec.yaml | tr -d '\''"'\'')"
+          VERSION="$(sed -n 's/^version: *//p' pubspec.yaml | tr -d "\"'")"
           VERSION="${VERSION%%+*}"
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
