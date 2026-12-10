@@ -79,6 +79,7 @@ class _HomePageState extends State<HomePage> {
   String? _activeVpnServerLabel;
   bool _vpnGateLoading = false;
   bool _vpnGateProtocolMetadataAvailable = false;
+  bool _vpnGateCacheLoaded = false;
   List<VpnGateServer> _vpnGateServers = <VpnGateServer>[];
   DateTime? _vpnGateFetchedAt;
   String _vpnGateStatus = 'برای دریافت فهرست عمومی VPN Gate آماده است';
@@ -206,6 +207,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    unawaited(_restoreVpnGateCatalogCache());
     _openVpn = OpenVPN(
       onVpnStageChanged: (stage, raw) {
         if (!mounted || _activeVpnEngine != 'openvpn') return;
@@ -4687,28 +4689,114 @@ class _HomePageState extends State<HomePage> {
   );
 
 
+  static const String _vpnGateCacheKey = 'click2ray_vpngate_servers_v1';
+  static const String _vpnGateCacheFetchedAtKey = 'click2ray_vpngate_fetched_at_v1';
+  static const String _vpnGateCacheMetadataKey = 'click2ray_vpngate_metadata_v1';
+
+  Future<void> _restoreVpnGateCatalogCache() async {
+    if (_vpnGateCacheLoaded) return;
+    _vpnGateCacheLoaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_vpnGateCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return;
+      final restored = <VpnGateServer>[];
+      for (final item in decoded) {
+        if (item is Map) {
+          try {
+            restored.add(VpnGateServer.fromJson(
+              Map<String, dynamic>.from(item),
+            ));
+          } catch (_) {
+            // Ignore a malformed individual row; keep the rest of the cache.
+          }
+        }
+      }
+      if (restored.isEmpty || !mounted) return;
+      final savedAt = prefs.getInt(_vpnGateCacheFetchedAtKey);
+      setState(() {
+        _vpnGateServers = restored;
+        _vpnGateFetchedAt = savedAt == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(savedAt);
+        _vpnGateProtocolMetadataAvailable =
+            prefs.getBool(_vpnGateCacheMetadataKey) ?? false;
+        final stamp = _vpnGateFetchedAt == null
+            ? ''
+            : ' · آخرین دریافت: ${_vpnGateFetchedAt!.toLocal()}';
+        _vpnGateStatus =
+            '${restored.length} سرور از حافظه گوشی بارگذاری شد؛ ممکن است اطلاعات آن‌ها قدیمی باشد$stamp';
+      });
+    } catch (_) {
+      // A damaged or unavailable cache must never prevent a fresh fetch.
+    }
+  }
+
+  Future<void> _saveVpnGateCatalogCache(VpnGateCatalogReport report) async {
+    if (report.servers.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _vpnGateCacheKey,
+        jsonEncode(report.servers.map((server) => server.toJson()).toList()),
+      );
+      await prefs.setInt(
+        _vpnGateCacheFetchedAtKey,
+        report.fetchedAt.millisecondsSinceEpoch,
+      );
+      await prefs.setBool(
+        _vpnGateCacheMetadataKey,
+        report.protocolMetadataAvailable,
+      );
+    } catch (_) {
+      // VPN Gate connectivity must not depend on local cache availability.
+    }
+  }
+
   Future<void> _loadVpnGateCatalog() async {
     if (_vpnGateLoading || connectionBusy) return;
+    await _restoreVpnGateCatalogCache();
+    if (!mounted) return;
     setState(() {
       _vpnGateLoading = true;
-      _vpnGateStatus = 'در حال دریافت فهرست رسمی VPN Gate…';
+      _vpnGateStatus = _vpnGateServers.isEmpty
+          ? 'در حال دریافت فهرست رسمی VPN Gate…'
+          : 'در حال به‌روزرسانی فهرست؛ نسخه ذخیره‌شده حفظ می‌شود…';
     });
     final catalog = VpnGateCatalog();
     try {
       final report = await catalog.fetch();
       if (!mounted) return;
-      setState(() {
-        _vpnGateServers = report.servers;
-        _vpnGateFetchedAt = report.fetchedAt;
-        _vpnGateProtocolMetadataAvailable = report.protocolMetadataAvailable;
-        _vpnGateStatus = report.servers.isEmpty
-            ? 'فهرست خالی بود: ${report.rawRows} ردیف بررسی شد و ${report.rejectedRows} ردیف نامعتبر/تکراری رد شد · منبع: ${report.source}'
-            : '${report.servers.length} سرور معتبر از ${report.rawRows} ردیف · ${report.rejectedRows} رد شد · مرتب‌شده بر اساس پینگ · منبع: ${report.source}';
-      });
-      if (report.servers.isNotEmpty) _showVpnGateServers();
+      if (report.servers.isNotEmpty) {
+        setState(() {
+          _vpnGateServers = report.servers;
+          _vpnGateFetchedAt = report.fetchedAt;
+          _vpnGateProtocolMetadataAvailable = report.protocolMetadataAvailable;
+          _vpnGateStatus =
+              '${report.servers.length} سرور معتبر از ${report.rawRows} ردیف · ${report.rejectedRows} رد شد · مرتب‌شده بر اساس پینگ · منبع: ${report.source}';
+        });
+        unawaited(_saveVpnGateCatalogCache(report));
+        _showVpnGateServers();
+      } else {
+        setState(() {
+          _vpnGateStatus = _vpnGateServers.isEmpty
+              ? 'فهرست رسمی خالی بود؛ هیچ سرور معتبری دریافت نشد.'
+              : 'فهرست جدید خالی بود؛ فهرست ذخیره‌شده قبلی حفظ شد.';
+        });
+        if (_vpnGateServers.isNotEmpty) _showVpnGateServers();
+      }
     } catch (error) {
-      if (mounted) setState(() =>
-          _vpnGateStatus = 'دریافت فهرست ناموفق بود: $error');
+      if (mounted) {
+        final hasCache = _vpnGateServers.isNotEmpty;
+        setState(() {
+          _vpnGateStatus = hasCache
+              ? 'دریافت فهرست جدید ناموفق بود؛ ${_vpnGateServers.length} سرور ذخیره‌شده حفظ شد. خطا: $error'
+              : 'دریافت فهرست ناموفق بود: $error';
+        });
+        if (hasCache) _showVpnGateServers();
+      }
     } finally {
       catalog.close();
       if (mounted) setState(() => _vpnGateLoading = false);
