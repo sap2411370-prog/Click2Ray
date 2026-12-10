@@ -24,6 +24,7 @@ import 'core/config_forge.dart';
 import 'core/connection_quality_monitor.dart';
 import 'core/vpngate_catalog.dart';
 import 'core/openvpn_stage_policy.dart';
+import 'core/openvpn_mtu_policy.dart';
 import 'core/config_validation.dart';
 import 'core/network_security_audit.dart';
 import 'core/network_endpoint_diagnostics.dart';
@@ -4765,7 +4766,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   String _vpnGateOpenVpnConfig(VpnGateServer server) =>
-      server.connectionConfig;
+      OpenVpnMtuPolicy.apply(server.connectionConfig);
 
   Future<void> _connectVpnGateServer(VpnGateServer server) async {
     if (connectionBusy || _vpnGateLoading || _backgroundHunterRunning || !server.supportsOpenVpn) return;
