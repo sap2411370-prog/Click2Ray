@@ -2,7 +2,7 @@ name: Build Click2Ray APK
 
 on:
   push:
-    branches: [ main, 'feature/smart-config-engine', 'feature/click2ray-gold-logo' ]
+    branches: [ main, 'feature/smart-config-engine', 'feature/click2ray-gold-logo', 'fix/vpngate-cache-and-diagnostics' ]
   workflow_dispatch:
 
 concurrency:
