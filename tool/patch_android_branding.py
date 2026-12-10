@@ -24,6 +24,15 @@ mark = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
 </vector>
 """
 (res / "drawable" / "click2ray_mark.xml").write_text(mark, encoding="utf-8")
+(res / "drawable" / "click2ray_monochrome.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="13" android:strokeLineCap="square" android:strokeLineJoin="round"
+        android:pathData="M78,15 C67,7 54,5 42,9 C19,15 7,33 7,54 C7,76 21,94 42,100 C55,104 69,101 80,94"/>
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M48,40 L87,53 L73,61 L85,76 L77,83 L65,67 L56,80 Z"/>
+</vector>
+""", encoding="utf-8")
 (res / "drawable" / "click2ray_notification.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
     <path android:fillColor="#00000000" android:pathData="M78,15 C67,7 54,5 42,9 C19,15 7,33 7,54 C7,76 21,94 42,100 C55,104 69,101 80,94"
@@ -40,6 +49,7 @@ mark = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
 (res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text("""<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/click2ray_brand_background"/>
     <foreground android:drawable="@drawable/click2ray_mark"/>
+    <monochrome android:drawable="@drawable/click2ray_monochrome"/>
 </adaptive-icon>
 """, encoding="utf-8")
 (res / "mipmap-anydpi" / "ic_launcher.xml").write_text(mark, encoding="utf-8")
