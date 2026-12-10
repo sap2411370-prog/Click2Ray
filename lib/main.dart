@@ -4694,12 +4694,14 @@ class _HomePageState extends State<HomePage> {
         _vpnGateServers = report.servers;
         _vpnGateFetchedAt = report.fetchedAt;
         _vpnGateProtocolMetadataAvailable = report.protocolMetadataAvailable;
-        _vpnGateStatus = '${report.servers.length} سرور دریافت شد · مرتب‌شده بر اساس پینگ · اطلاعات پروتکل‌های جانبی: ${report.protocolMetadataAvailable ? 'دریافت شد' : 'در دسترس نبود'}';
+        _vpnGateStatus = report.servers.isEmpty
+            ? 'فهرست خالی بود: ${report.rawRows} ردیف بررسی شد و ${report.rejectedRows} ردیف نامعتبر/تکراری رد شد · منبع: ${report.source}'
+            : '${report.servers.length} سرور معتبر از ${report.rawRows} ردیف · ${report.rejectedRows} رد شد · مرتب‌شده بر اساس پینگ · منبع: ${report.source}';
       });
       if (report.servers.isNotEmpty) _showVpnGateServers();
     } catch (error) {
       if (mounted) setState(() =>
-          _vpnGateStatus = 'دریافت فهرست ناموفق بود: ${error.runtimeType}');
+          _vpnGateStatus = 'دریافت فهرست ناموفق بود: $error');
     } finally {
       catalog.close();
       if (mounted) setState(() => _vpnGateLoading = false);
@@ -4990,7 +4992,7 @@ class _HomePageState extends State<HomePage> {
             ]),
             Text(_vpnGateStatus, style: const TextStyle(fontSize: 10, color: Colors.white60)),
             const SizedBox(height: 4),
-            const Text('اطلاعات پشتیبانی SoftEther، SSTP و L2TP/IPsec نیز از جدول رسمی سرورها خوانده می‌شود؛ اتصال فعلاً فقط با OpenVPN فعال است و موتورهای دیگر در حال توسعه‌اند.',
+            const Text('این فهرست از VPN Gate رسمی دریافت می‌شود. در نسخه فعلی فقط پروفایل OpenVPN قابل اتصال است؛ نمایش مشخصات پروتکل‌های دیگر به معنی آماده بودن موتور اتصال آن‌ها نیست.',
               style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
             if (_vpnGateServers.isNotEmpty)
               Align(alignment: Alignment.centerLeft, child: TextButton(
