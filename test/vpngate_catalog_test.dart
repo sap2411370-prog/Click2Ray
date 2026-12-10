@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:crypto/crypto.dart';
 import 'package:http/testing.dart';
 import 'package:click2ray/core/vpngate_catalog.dart';
 
@@ -133,6 +134,64 @@ void main() {
 
       await expectLater(catalog.fetch(), throwsException);
       catalog.close();
+    });
+
+    test('falls back to the verified community mirror when official VPN Gate is unavailable', () async {
+      const config = 'client\\nremote 8.8.8.8 1194 udp\\n';
+      final serversBytes = utf8.encode(jsonEncode({
+        'servers': [
+          {
+            'hostname': 'mirror-relay',
+            'ip': '8.8.8.8',
+            'country_name': 'Japan',
+            'country_code': 'JP',
+            'score': 100,
+            'ping_ms': 25,
+            'speed_bps': 2000000,
+            'num_vpn_sessions': 3,
+            'openvpn_config_base64': base64Encode(utf8.encode(config)),
+          }
+        ]
+      }));
+      const commit = '0123456789abcdef0123456789abcdef01234567';
+      final index = {
+        'schema_version': 1,
+        'data_commit': commit,
+        'fetched_at': '2026-12-10T09:29:45.505Z',
+        'server_count': 1,
+        'files': {
+          'data/servers.json': {
+            'bytes': serversBytes.length,
+            'server_count': 1,
+            'sha256': sha256.convert(serversBytes).toString(),
+          }
+        }
+      };
+      final client = MockClient((request) async {
+        if (request.url.host == 'www.vpngate.net') {
+          return http.Response('unavailable', 503);
+        }
+        if (request.url.host == 'cdn.jsdelivr.net' &&
+            request.url.path.endsWith('/latest.json')) {
+          return http.Response(jsonEncode(index), 200);
+        }
+        if (request.url.host == 'cdn.jsdelivr.net' &&
+            request.url.path.endsWith('/data/servers.json')) {
+          return http.Response.bytes(serversBytes, 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final catalog = VpnGateCatalog(client: client);
+
+      final report = await catalog.fetch();
+      catalog.close();
+
+      expect(report.servers, hasLength(1));
+      expect(report.servers.single.hostName, 'mirror-relay');
+      expect(report.servers.single.countryCode, 'JP');
+      expect(report.servers.single.connectionConfig, config);
+      expect(report.source, contains('Community mirror'));
+      expect(report.errors, isNotEmpty);
     });
 
     test('round-trips VPN Gate server data through the persistent cache format', () {
