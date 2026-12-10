@@ -45,13 +45,13 @@ class _AmbientPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final blue = Paint()..shader = const RadialGradient(
-      colors: [Color(0x1D21B6D7), Color(0x0021B6D7)],
+      colors: [Color(0x20FFC21A), Color(0x00FFC21A)],
     ).createShader(Rect.fromCircle(
       center: Offset(size.width * .94, size.height * .06),
       radius: size.width * .78,
     ));
     final mint = Paint()..shader = const RadialGradient(
-      colors: [Color(0x1454E0B0), Color(0x0054E0B0)],
+      colors: [Color(0x12FFE0A0), Color(0x00FFE0A0)],
     ).createShader(Rect.fromCircle(
       center: Offset(size.width * .02, size.height * .70),
       radius: size.width * .66,
@@ -78,6 +78,17 @@ class _BrandMarkPainter extends CustomPainter {
       ..cubicTo(19, 15, 7, 33, 7, 54)
       ..cubicTo(7, 76, 21, 94, 42, 100)
       ..cubicTo(55, 104, 69, 101, 80, 94);
+    final innerC = Path()
+      ..moveTo(65, 35)
+      ..cubicTo(58, 29, 48, 28, 40, 34)
+      ..cubicTo(30, 41, 29, 56, 36, 66)
+      ..cubicTo(43, 76, 56, 78, 66, 70);
+    canvas.drawPath(innerC, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..color = Colors.white);
     canvas.drawPath(c, Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 13
