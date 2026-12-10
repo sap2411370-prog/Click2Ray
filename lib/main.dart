@@ -736,7 +736,8 @@ class _HomePageState extends State<HomePage> {
     // Important: saved profiles can be structurally valid but all be offline.
     // In that case, discover fresh public profiles once and test them before
     // returning an empty candidate list to the quick-connect UI.
-    if (candidates.isEmpty && mounted && !manualDisconnectRequested) {
+    if ((candidates.isEmpty || !_hasFreshQuickProbe(candidates)) &&
+        mounted && !manualDisconnectRequested) {
       final previousCount = allConfigs.length;
       await discoverFreshConfigs();
       if (allConfigs.length > previousCount) {
