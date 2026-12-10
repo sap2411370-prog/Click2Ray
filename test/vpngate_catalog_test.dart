@@ -99,19 +99,28 @@ void main() {
     });
 
     test('filters non-public relay addresses', () async {
+      final encoded = base64Encode(
+        utf8.encode('client\nremote 8.8.8.8 1194 udp\n'),
+      );
       final body = [
         '#vpn_servers',
         'HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64',
         'private-relay,192.168.1.10,100,10,2000000,Private,XX,1,100,2,100,2weeks,Operator,Message,',
+        'public-relay,8.8.8.8,100,10,2000000,Public,US,1,100,2,100,2weeks,Operator,Message,$encoded',
       ].join('\n');
-      final catalog = VpnGateCatalog(client: MockClient(
-        (_) async => http.Response(body, 200),
-      ));
+      final catalog = VpnGateCatalog(client: MockClient((request) async {
+        if (request.url.path == '/en/') {
+          return http.Response('<html><body></body></html>', 200);
+        }
+        return http.Response(body, 200);
+      }));
 
       final report = await catalog.fetch();
       catalog.close();
 
-      expect(report.servers, isEmpty);
+      expect(report.servers, hasLength(1));
+      expect(report.servers.single.ip, '8.8.8.8');
+      expect(report.servers.any((server) => server.ip == '192.168.1.10'), isFalse);
     });
 
     test('rejects an unrecognized CSV schema', () async {
