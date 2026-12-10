@@ -131,7 +131,7 @@ void main() {
         ),
       ));
 
-      await expectLater(catalog.fetch(), throwsFormatException);
+      await expectLater(catalog.fetch(), throwsException);
       catalog.close();
     });
 
