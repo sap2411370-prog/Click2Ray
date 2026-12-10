@@ -74,6 +74,7 @@ void main() {
       '::1',
       'fc00::1',
       'ff02::1',
+      '2001:db8::1',
     ]) {
       final client = MockClient((_) async => http.Response(value, 200));
       final probe = PublicIpProbe(client: client);
