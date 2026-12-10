@@ -4290,9 +4290,9 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     setState(() {
       loading = false;
-      final total = nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length);
+      final visibleClickRayCount = clickRayNodes.length;
       final cachedCount = feedStatus.values.where((status) => status.contains('حفظ شد')).length;
-      info = '$successCount منبع به‌روز شد · $failedCount منبع ناموفق · $total کانفیگ در دسترس';
+      info = '$successCount منبع به‌روز شد · $failedCount منبع ناموفق · $visibleClickRayCount کانفیگ در گروه ClickRay';
       if (cachedCount > 0) info += ' · داده قبلی $cachedCount منبع حفظ شد';
       final allAvailable = <String>{
         ...nodesByFeed.values.expand((items) => items),
@@ -4334,12 +4334,14 @@ class _HomePageState extends State<HomePage> {
   }
 
   int get healthyNodeCount => <String>{
-    ...nodesByFeed.values.expand((items) => items),
+    ...clickRayNodes,
     ...personalGroups.values.expand((items) => items),
   }.where((link) => (delays[link] ?? -1) > 0).length;
 
-  int get totalNodes => clickRayNodes.length +
-    personalGroups.values.fold<int>(0, (sum, list) => sum + list.length);
+  int get totalNodes => <String>{
+    ...clickRayNodes,
+    ...personalGroups.values.expand((items) => items),
+  }.length;
 
   int get _uniqueNodeCount => <String>{
     ...nodesByFeed.values.expand((items) => items),
