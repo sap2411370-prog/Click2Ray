@@ -5117,12 +5117,22 @@ class _HomePageState extends State<HomePage> {
         // Keep ownership unless the plugin explicitly confirms disconnection.
       }
       engineReleased = OpenVpnStagePolicy.isDefinitelyStopped(_openVpn.currentStage);
+      var errorDetail = error.toString();
+      try {
+        final nativeReason = await _openVpn.lastError();
+        if (nativeReason.toString().trim().isNotEmpty &&
+            nativeReason.toString().trim() != 'null') {
+          errorDetail = '$errorDetail · $nativeReason';
+        }
+      } catch (_) {
+        // Preserve the original exception if the native diagnostic is unavailable.
+      }
       if (mounted) setState(() {
         connected = !engineReleased;
         _tunnelTrafficVerified = false;
         connectionInfo = engineReleased
-            ? 'اتصال OpenVPN ناموفق بود: ${error.runtimeType}'
-            : 'وضعیت موتور OpenVPN نامشخص است؛ برای جلوگیری از تداخل، موتور دیگری شروع نمی‌شود. ابتدا قطع اتصال را دوباره بزنید.';
+            ? 'اتصال OpenVPN ناموفق بود: $errorDetail'
+            : 'وضعیت موتور OpenVPN نامشخص است؛ برای جلوگیری از تداخل، موتور دیگری شروع نمی‌شود. ابتدا قطع اتصال را دوباره بزنید. خطا: $errorDetail';
       });
       if (engineReleased) {
         _activeVpnEngine = 'xray';
