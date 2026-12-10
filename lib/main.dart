@@ -661,7 +661,10 @@ class _HomePageState extends State<HomePage> {
     allConfigs.removeWhere((link) =>
         !const ConfigPreflightValidator().validate(link).valid);
 
+    var discoveryAttempted = false;
     Future<void> discoverFreshConfigs() async {
+      if (discoveryAttempted) return;
+      discoveryAttempted = true;
       if (mounted) {
         setState(() => connectionInfo =
             'سرورهای آماده پاسخ ندادند؛ در حال جست‌وجوی منابع تازه…');
@@ -737,7 +740,7 @@ class _HomePageState extends State<HomePage> {
     // In that case, discover fresh public profiles once and test them before
     // returning an empty candidate list to the quick-connect UI.
     if ((candidates.isEmpty || !_hasFreshQuickProbe(candidates)) &&
-        mounted && !manualDisconnectRequested) {
+        mounted && !manualDisconnectRequested && !discoveryAttempted) {
       final previousCount = allConfigs.length;
       await discoverFreshConfigs();
       if (allConfigs.length > previousCount) {
