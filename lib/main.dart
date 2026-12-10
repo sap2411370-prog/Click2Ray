@@ -4216,7 +4216,6 @@ class _HomePageState extends State<HomePage> {
           }
 
           final sourceNodes = <String>{};
-          final sourceIndex = feeds.indexOf(feed);
           for (final line in decodedText.split(RegExp(r'\r?\n'))) {
             final item = line.trim();
             if (!RegExp(
@@ -4225,6 +4224,7 @@ class _HomePageState extends State<HomePage> {
             ).hasMatch(item)) continue;
             // Keep a balanced candidate pool: at most 100 per public feed.
             // The visible ClickRay group is ranked and capped at 100 overall.
+            if (sourceNodes.length >= 100) break;
             sourceNodes.add(item);
           }
 
