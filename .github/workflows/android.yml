@@ -42,6 +42,8 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Create Android platform scaffolding
         run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
+      - name: Enable OpenVPN native-library extraction for Android release
+        run: python3 tool/patch_openvpn_native_packaging.py
       - name: Prepare pinned SoftEther Android module
         run: bash tool/prepare_softether_android.sh
       - name: Integrate SoftEther Android service and Flutter bridge
