@@ -71,54 +71,47 @@ class _BrandMarkPainter extends CustomPainter {
     canvas.save();
     canvas.scale(scale);
 
-    final shield = Path()
-      ..moveTo(54, 6)
-      ..cubicTo(69, 14, 82, 18, 96, 21)
-      ..lineTo(94, 54)
-      ..cubicTo(92, 76, 76, 94, 54, 103)
-      ..cubicTo(32, 94, 16, 76, 14, 54)
-      ..lineTo(12, 21)
-      ..cubicTo(26, 18, 39, 14, 54, 6)
-      ..close();
-
-    canvas.drawPath(shield, Paint()..color = const Color(0xFF081B2A));
-    canvas.drawPath(shield, Paint()
+    // The approved Click2Ray identity: a gold open C and a click pointer.
+    final c = Path()
+      ..moveTo(78, 15)
+      ..cubicTo(67, 7, 54, 5, 42, 9)
+      ..cubicTo(19, 15, 7, 33, 7, 54)
+      ..cubicTo(7, 76, 21, 94, 42, 100)
+      ..cubicTo(55, 104, 69, 101, 80, 94);
+    canvas.drawPath(c, Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 13
+      ..strokeCap = StrokeCap.square
+      ..strokeJoin = StrokeJoin.round
       ..shader = const LinearGradient(
-        colors: [Color(0xFF72E6F3), Color(0xFF21B6D7), Color(0xFF54E0B0)],
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
-      ).createShader(const Rect.fromLTWH(12, 6, 84, 98)));
+        colors: [Color(0xFFFFD54A), Color(0xFFFFB800), Color(0xFFE99A00)],
+      ).createShader(const Rect.fromLTWH(4, 4, 82, 100)));
 
-    // Orbit ring and latitude/longitude lines form a compact network globe.
-    final globe = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.2
-      ..color = const Color(0xFF35C5E1);
-    canvas.drawCircle(const Offset(54, 53), 24, globe);
-    canvas.drawOval(Rect.fromCenter(center: const Offset(54, 53), width: 12, height: 47), globe);
-    canvas.drawLine(const Offset(31, 45), const Offset(77, 45), globe);
-    canvas.drawLine(const Offset(31, 61), const Offset(77, 61), globe);
-
-    // A mint-colored forward ray cuts through the globe: the Click2Ray signature.
-    final ray = Path()
-      ..moveTo(51, 35)
-      ..lineTo(76, 49)
-      ..lineTo(54, 68)
-      ..lineTo(58, 55)
-      ..lineTo(42, 51)
+    // Small dark inset gives the pointer a crisp silhouette at launcher size.
+    final pointer = Path()
+      ..moveTo(48, 40)
+      ..lineTo(87, 53)
+      ..lineTo(73, 61)
+      ..lineTo(85, 76)
+      ..lineTo(77, 83)
+      ..lineTo(65, 67)
+      ..lineTo(56, 80)
       ..close();
-    canvas.drawPath(ray, Paint()..color = const Color(0xFF54E0B0));
-    canvas.drawPath(ray, Paint()
+    canvas.drawPath(pointer, Paint()..color = const Color(0xFF080A0D));
+    canvas.drawPath(pointer, Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.2
-      ..color = const Color(0xFFB7FFE6));
-
-    // Tiny endpoint nodes make the emblem read as a connected route.
-    final node = Paint()..color = const Color(0xFFB7F5FA);
-    canvas.drawCircle(const Offset(29, 30), 2.2, node);
-    canvas.drawCircle(const Offset(79, 78), 2.2, Paint()..color = const Color(0xFF54E0B0));
+      ..strokeWidth = 2.4
+      ..strokeJoin = StrokeJoin.round
+      ..color = const Color(0xFFFFC21A));
+    final spark = Paint()
+      ..color = const Color(0xFFFFC21A)
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(44, 34), const Offset(40, 27), spark);
+    canvas.drawLine(const Offset(36, 45), const Offset(28, 42), spark);
+    canvas.drawLine(const Offset(52, 28), const Offset(54, 20), spark);
 
     canvas.restore();
   }
