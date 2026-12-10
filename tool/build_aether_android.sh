@@ -8,6 +8,7 @@ AETHER_COMMIT="d58f9d568083129ce2c767c85054021eb3ee6a38"
 API_LEVEL=29
 if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "$ANDROID_NDK_HOME" ]]; then echo "ANDROID_NDK_HOME must point to an installed Android NDK" >&2; exit 1; fi
 command -v cargo >/dev/null 2>&1 || { echo "Rust/Cargo is required" >&2; exit 1; }
+command -v go >/dev/null 2>&1 || { echo "Go is required to build the optional Psiphon backend" >&2; exit 1; }
 if [[ ! -d "$SOURCE_DIR/.git" ]]; then mkdir -p "$(dirname "$SOURCE_DIR")"; git clone https://github.com/patterniha/Aether.git "$SOURCE_DIR"; fi
 git -C "$SOURCE_DIR" fetch --depth 1 origin "$AETHER_COMMIT"
 git -C "$SOURCE_DIR" checkout --detach "$AETHER_COMMIT"
@@ -61,4 +62,26 @@ for abi in armeabi-v7a arm64-v8a x86_64; do
   if grep -qx 'libc++_shared.so' <<< "$needed"; then echo "Unexpected libc++_shared.so dependency for $abi" >&2; exit 1; fi
   mkdir -p "$OUT/$abi"; cp "$produced" "$OUT/$abi/libaether.so"; chmod 755 "$OUT/$abi/libaether.so"
 done
-echo "Aether Android binaries staged under $OUT"
+
+# Psiphon is a separate Go executable, not a Rust feature of libaether.so.
+# Package it as an Android asset; AetherProcessManager copies it to app-private
+# storage and marks it executable before launching Aether in Psiphon-only mode.
+PSIPHON_SCRIPT="$SOURCE_DIR/psiphon-build.sh"
+[[ -x "$PSIPHON_SCRIPT" ]] || { echo "Pinned Aether psiphon-build.sh is missing or not executable" >&2; exit 1; }
+ASSET_ROOT="$ROOT/android/app/src/main/assets/click2ray/psiphon"
+mkdir -p "$ASSET_ROOT"
+for abi in armeabi-v7a arm64-v8a x86_64; do
+  case "$abi" in
+    armeabi-v7a) goarch=arm; goarm=7 ;;
+    arm64-v8a) goarch=arm64; goarm="" ;;
+    x86_64) goarch=amd64; goarm="" ;;
+  esac
+  target="$ASSET_ROOT/$abi"
+  mkdir -p "$target"
+  echo "[Psiphon] building Android $abi"
+  bash "$PSIPHON_SCRIPT" android "$goarch" "$target" "$goarm" "$target/licenses"
+  test -s "$target/psiphon-tunnel-core"
+  chmod 755 "$target/psiphon-tunnel-core"
+done
+echo "Aether binaries staged under $OUT"
+echo "Psiphon Android executables staged under $ASSET_ROOT"
