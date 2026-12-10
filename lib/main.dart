@@ -4223,8 +4223,8 @@ class _HomePageState extends State<HomePage> {
               r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://',
               caseSensitive: false,
             ).hasMatch(item)) continue;
-            if ((sourceIndex == 1 || sourceIndex == 2) &&
-                sourceNodes.length >= 100) break;
+            // Keep a balanced candidate pool: at most 100 per public feed.
+            // The visible ClickRay group is ranked and capped at 100 overall.
             sourceNodes.add(item);
           }
 
@@ -4292,12 +4292,39 @@ class _HomePageState extends State<HomePage> {
     if (totalNodes > 0) await testAllConfigs();
   }
 
+  /// The three public subscriptions are one logical pool. Healthy, recently
+  /// tested entries rank first; untested entries fill any remaining slots.
+  /// Failed entries stay in nodesByFeed for future retests but are not shown.
+  List<String> get clickRayNodes {
+    final candidates = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+    }.toList();
+    candidates.sort((a, b) {
+      final aDelay = delays[a] ?? -1;
+      final bDelay = delays[b] ?? -1;
+      final aHealthy = aDelay > 0;
+      final bHealthy = bDelay > 0;
+      if (aHealthy != bHealthy) return aHealthy ? -1 : 1;
+      if (aHealthy && bHealthy) return _serverRankCost(a).compareTo(_serverRankCost(b));
+      final aUntested = !delays.containsKey(a);
+      final bUntested = !delays.containsKey(b);
+      if (aUntested != bUntested) return aUntested ? -1 : 1;
+      // Preserve source order for untested candidates to avoid arbitrary
+      // alphabetical bias before the first quality test.
+      return 0;
+    });
+    return candidates
+        .where((link) => (delays[link] ?? 0) > 0 || !delays.containsKey(link))
+        .take(100)
+        .toList();
+  }
+
   int get healthyNodeCount => <String>{
     ...nodesByFeed.values.expand((items) => items),
     ...personalGroups.values.expand((items) => items),
   }.where((link) => (delays[link] ?? -1) > 0).length;
 
-  int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length) +
+  int get totalNodes => clickRayNodes.length +
     personalGroups.values.fold<int>(0, (sum, list) => sum + list.length);
 
   int get _uniqueNodeCount => <String>{
@@ -5388,16 +5415,13 @@ class _HomePageState extends State<HomePage> {
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.only(bottom: 6),
           children: [
-            for (final feed in feeds)
-              if (serverListMode != 'healthy' || (nodesByFeed[feed['name']!] ?? const <String>[]).any((node) => (delays[node] ?? -1) > 0))
-                _sourceCard(
-                  title: feed['name']!,
-                  icon: Icons.cloud_download_rounded,
-                  nodes: serverListMode == 'healthy'
-                      ? (nodesByFeed[feed['name']!] ?? const <String>[]).where((node) => (delays[node] ?? -1) > 0).toList()
-                      : nodesByFeed[feed['name']!] ?? const <String>[],
-                  color: const Color(0xFF45BCEB),
-                ),
+            if (serverListMode != 'healthy' || clickRayNodes.isNotEmpty)
+              _sourceCard(
+                title: 'ClickRay',
+                icon: Icons.hub_rounded,
+                nodes: clickRayNodes,
+                color: const Color(0xFF45BCEB),
+              ),
             for (final entry in personalGroups.entries)
               if (serverListMode != 'healthy' || entry.value.any((node) => (delays[node] ?? -1) > 0))
                 _sourceCard(
