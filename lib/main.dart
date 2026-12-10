@@ -761,6 +761,70 @@ class _HomePageState extends State<HomePage> {
     return candidates;
   }
 
+  Future<List<String>> _discoverQuickFallbackCandidates(
+      Set<String> excluded) async {
+    final hunter = InternetConfigHunter();
+    try {
+      if (mounted) {
+        setState(() => connectionInfo =
+            'سرورهای آزمایش‌شده وصل نشدند؛ در حال یافتن مسیرهای تازه…');
+      }
+      final report = await hunter.discoverQuick(onProgress: (message) {
+        if (mounted && _quickConnectInProgress) {
+          setState(() => connectionInfo = 'جست‌وجوی مسیر جایگزین: $message');
+        }
+      }).timeout(const Duration(seconds: 8));
+      if (!mounted || manualDisconnectRequested) return const <String>[];
+
+      final group = personalGroups.putIfAbsent(
+          'شکار خودکار', () => <String>[]);
+      final fresh = <String>[];
+      for (final raw in report.configs) {
+        final link = raw.trim();
+        if (link.isEmpty || excluded.contains(link) ||
+            group.contains(link) ||
+            nodesByFeed.values.any((items) => items.contains(link)) ||
+            personalGroups.values.any((items) => items.contains(link)) ||
+            fresh.length >= 12) {
+          continue;
+        }
+        if (!const ConfigPreflightValidator().validate(link).valid) continue;
+        try {
+          V2ray.parseFromURL(link).getFullConfiguration();
+          fresh.add(link);
+          group.add(link);
+          configSourceByLink[link] =
+              report.configSources[link] ?? 'منبع عمومی';
+        } catch (_) {}
+      }
+      if (fresh.isEmpty) return const <String>[];
+      await _savePersonalConfigs();
+      if (mounted) {
+        setState(() => connectionInfo =
+            'در حال آزمایش ${fresh.length} مسیر جایگزین…');
+      }
+      await _probeQuickConnectCandidates(fresh);
+      return _planQuickConnectCandidates()
+          .where((link) => !excluded.contains(link))
+          .take(2)
+          .toList();
+    } on TimeoutException {
+      if (mounted) {
+        setState(() => connectionInfo =
+            'جست‌وجوی مسیر جایگزین بیش از زمان مجاز طول کشید.');
+      }
+      return const <String>[];
+    } catch (error) {
+      if (mounted) {
+        setState(() => connectionInfo =
+            'جست‌وجوی مسیر جایگزین ناموفق بود: $error');
+      }
+      return const <String>[];
+    } finally {
+      hunter.close();
+    }
+  }
+
   Future<void> _quickConnectAndConnect() async {
     if (!mounted || connectionBusy || connected || _quickConnectInProgress) return;
     _quickConnectInProgress = true;
@@ -782,12 +846,15 @@ class _HomePageState extends State<HomePage> {
         return;
       }
 
+      final attemptedConfigs = <String>{};
+      var permissionBlocked = false;
       final attemptOrder = autoSwitchEnabled
           ? candidates.take(2).toList()
           : candidates.take(1).toList();
       for (var candidateIndex = 0; candidateIndex < attemptOrder.length; candidateIndex++) {
         if (!mounted || manualDisconnectRequested || connected) break;
         final candidate = attemptOrder[candidateIndex];
+        attemptedConfigs.add(candidate);
         selectedConfig = candidate;
         await _saveAllConfigs();
         if (mounted) {
@@ -799,6 +866,7 @@ class _HomePageState extends State<HomePage> {
         await _toggleConnectionSingleAttempt();
         if (connectionInfo.contains('مجوز VPN داده نشد') ||
             connectionInfo.contains('بیش از حد طول کشید')) {
+          permissionBlocked = true;
           break;
         }
         final statusDeadline = DateTime.now().add(const Duration(seconds: 3));
@@ -836,9 +904,75 @@ class _HomePageState extends State<HomePage> {
         manualDisconnectRequested = false;
       }
 
+      // A positive core ping is not proof that a public profile can carry
+      // real traffic. If all saved candidates fail the tunnel verification,
+      // discover a small fresh batch and try it once before giving up.
+      if (!connected && autoSwitchEnabled && !permissionBlocked &&
+          mounted && !manualDisconnectRequested) {
+        final fallbackCandidates =
+            await _discoverQuickFallbackCandidates(attemptedConfigs);
+        for (final candidate in fallbackCandidates) {
+          if (!mounted || connected || manualDisconnectRequested) break;
+          attemptedConfigs.add(candidate);
+          selectedConfig = candidate;
+          await _saveAllConfigs();
+          if (mounted) {
+            setState(() => connectionInfo =
+                'سرورهای قبلی ناموفق بودند؛ در حال آزمایش مسیر جایگزین…');
+          }
+          await _toggleConnectionSingleAttempt();
+          if (connectionInfo.contains('مجوز VPN داده نشد') ||
+              connectionInfo.contains('بیش از حد طول کشید')) {
+            permissionBlocked = true;
+            break;
+          }
+          final statusDeadline =
+              DateTime.now().add(const Duration(seconds: 3));
+          while (mounted && !connected &&
+              DateTime.now().isBefore(statusDeadline) &&
+              !manualDisconnectRequested) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+          final verificationDeadline =
+              DateTime.now().add(const Duration(seconds: 11));
+          while (mounted && connected && !_activeUsesAether &&
+              !_tunnelTrafficVerified &&
+              DateTime.now().isBefore(verificationDeadline) &&
+              !manualDisconnectRequested) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          }
+          if (connected && (_activeUsesAether || _tunnelTrafficVerified)) {
+            if (mounted && !_activeUsesAether) {
+              setState(() => connectionInfo =
+                  'اتصال برقرار شد؛ حالا می‌توانید از اینترنت استفاده کنید.');
+            }
+            return;
+          }
+          manualDisconnectRequested = true;
+          _trafficProbeToken++;
+          try {
+            await coreEngine.stop().timeout(const Duration(seconds: 6));
+          } catch (_) {}
+          if (useAetherEngine) {
+            try {
+              await AetherBridge.stop().timeout(const Duration(seconds: 5));
+            } catch (_) {}
+          }
+          if (mounted) {
+            setState(() {
+              connected = false;
+              _tunnelTrafficVerified = false;
+              _aetherFallbackActive = false;
+            });
+          }
+          manualDisconnectRequested = false;
+        }
+      }
+
       if (mounted && !connected && !manualDisconnectRequested) {
-        setState(() =>
-            connectionInfo = 'اتصال برقرار نشد؛ مسیرهای آماده پاسخ ندادند. بعداً دوباره تلاش کنید.');
+        setState(() => connectionInfo = permissionBlocked
+            ? 'مجوز یا آماده‌سازی موتور اتصال ناموفق بود؛ مسیر جایگزین اجرا نشد.'
+            : 'اتصال برقرار نشد؛ سرورهای ذخیره‌شده و مسیرهای تازه پاسخ ندادند.');
       }
     } catch (error) {
       if (mounted) setState(() =>
