@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:click2ray/core/github_config_hunter.dart';
 
@@ -10,6 +11,44 @@ void main() {
 
   tearDown(() {
     hunter.close();
+  });
+
+  test('extracts valid links, ignores comments and malformed entries', () {
+    const body = '''
+# public subscription
+vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#first
+trojan://secret@example.org:443
+vless://not-a-uuid@example.com:443
+this is not a config
+''';
+    final configs = hunter.parseSubscriptionContent(body);
+    expect(configs, hasLength(2));
+    expect(configs.first, contains('vless://'));
+    expect(configs.last, contains('trojan://'));
+  });
+
+  test('decodes a Base64 subscription containing multiple lines', () {
+    const plain = 'vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls\n'
+        'trojan://secret@example.org:443';
+    final encoded = base64Encode(utf8.encode(plain));
+    final configs = hunter.parseSubscriptionContent(encoded);
+    expect(configs, hasLength(2));
+    expect(configs.any((value) => value.startsWith('vless://')), isTrue);
+    expect(configs.any((value) => value.startsWith('trojan://')), isTrue);
+  });
+
+  test('deduplicates links that differ only by display fragment', () {
+    const body = 'vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#one\n'
+        'vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls#two';
+    expect(hunter.parseSubscriptionContent(body), hasLength(1));
+  });
+
+  test('respects the requested result limit', () {
+    const body = 'trojan://one@example.com:443\n'
+        'trojan://two@example.net:443\n'
+        'trojan://three@example.org:443';
+    expect(hunter.parseSubscriptionContent(body, limit: 2), hasLength(2));
+    expect(hunter.parseSubscriptionContent(body, limit: 0), isEmpty);
   });
 
   test('allows ordinary public HTTPS and HTTP hostnames', () {
