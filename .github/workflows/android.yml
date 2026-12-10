@@ -134,7 +134,7 @@ jobs:
       - name: Set up Go for the optional Psiphon Android backend
         uses: actions/setup-go@v5
         with:
-          go-version: '1.24.x'
+          go-version: '1.26.x'
           cache: false
       - name: Build pinned Aether Android binaries and Psiphon executables
         run: bash tool/build_aether_android.sh
