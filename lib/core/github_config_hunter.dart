@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'config_validation.dart';
 
 class InternetHunterReport {
   const InternetHunterReport({
@@ -71,18 +72,55 @@ class InternetConfigHunter {
   }
 
   String _decodeBody(String body) {
-    final trimmed = body.trim();
-    if (_supported.hasMatch(trimmed)) return trimmed;
+    final trimmed = body.replaceFirst(RegExp(r'^\uFEFF'), '').trim();
+    if (_supported.hasMatch(trimmed) ||
+        trimmed.split(RegExp(r'\r?\n')).any((line) => _supported.hasMatch(line.trim()))) {
+      return trimmed;
+    }
+
+    // Public subscriptions often contain one Base64 block with many links.
+    // Decode only if the result contains recognizable supported protocols.
     final compact = trimmed.replaceAll(RegExp(r'\s+'), '');
     if (compact.isEmpty) return trimmed;
     try {
       final decoded = utf8.decode(
         base64.decode(base64.normalize(compact)),
         allowMalformed: true,
-      );
-      if (_supported.hasMatch(decoded.trim())) return decoded;
+      ).replaceFirst(RegExp(r'^\uFEFF'), '').trim();
+      if (decoded.split(RegExp(r'\r?\n')).any(
+        (line) => _supported.hasMatch(line.trim()),
+      )) {
+        return decoded;
+      }
     } catch (_) {}
     return trimmed;
+  }
+
+  /// Extracts structurally valid links from plain-text or Base64 subscriptions.
+  /// A valid structure does not imply that a server is reachable.
+  List<String> parseSubscriptionContent(String body, {int limit = 2500}) {
+    if (limit <= 0) return const [];
+    final decoded = _decodeBody(body);
+    const validator = ConfigPreflightValidator();
+    final unique = <String, String>{};
+    for (final rawLine in decoded.split(RegExp(r'\r?\n'))) {
+      var value = rawLine.trim().replaceFirst(RegExp(r'^\uFEFF'), '');
+      if (value.isEmpty || value.startsWith('#') || value.startsWith('//')) continue;
+      final match = RegExp(
+        r'(?:vless|vmess|trojan|ss|hy2|hysteria2|tuic)://[^\s<>"]+',
+        caseSensitive: false,
+      ).firstMatch(value);
+      if (match == null) continue;
+      value = match.group(0)!.replaceAll(RegExp(r'[),;]+$'), '');
+      if (!validator.validate(value).valid) continue;
+
+      // Fragments are display labels; ignore them when identifying duplicates.
+      final uri = Uri.tryParse(value);
+      final key = uri == null ? value : uri.replace(fragment: '').toString();
+      unique.putIfAbsent(key, () => value);
+      if (unique.length >= limit) break;
+    }
+    return unique.values.toList(growable: false);
   }
 
   Future<({List<String> configs, bool success, String? error})> _fetchFeed(
@@ -94,13 +132,7 @@ class InternetConfigHunter {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         return (configs: <String>[], success: false, error: '${feed.name}: HTTP ${response.statusCode}');
       }
-      final decoded = _decodeBody(response.body);
-      final found = <String>{};
-      for (final line in decoded.split(RegExp(r'\r?\n'))) {
-        final value = line.trim();
-        if (_supported.hasMatch(value)) found.add(value);
-        if (found.length >= 2500) break;
-      }
+      final found = parseSubscriptionContent(response.body).toSet();
       if (found.isEmpty) {
         return (configs: <String>[], success: true, error: '${feed.name}: پاسخ دریافت شد اما کانفیگ قابل‌شناسایی نداشت');
       }
@@ -450,13 +482,9 @@ class InternetConfigHunter {
               errors.add('${entry.key}/$path: HTTP ${response.statusCode}');
               continue;
             }
-            final decoded = _decodeBody(response.body);
-            for (final line in decoded.split(RegExp(r'\r?\n'))) {
-              final value = line.trim();
-              if (_supported.hasMatch(value)) {
-                found.add(value);
-                configSources.putIfAbsent(value, () => entry.key);
-              }
+            for (final value in parseSubscriptionContent(response.body)) {
+              found.add(value);
+              configSources.putIfAbsent(value, () => entry.key);
               if (found.length >= 5000) break;
             }
           } catch (error) {
