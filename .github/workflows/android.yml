@@ -2,7 +2,7 @@ name: Build Click2Ray APK
 
 on:
   push:
-    branches: [ main, 'feature/smart-config-engine', 'feature/click2ray-gold-logo', 'fix/vpngate-cache-and-diagnostics' ]
+    branches: [ main, 'feature/smart-config-engine', 'feature/click2ray-gold-logo', 'fix/vpngate-cache-and-diagnostics', 'feature/aether-psiphon-android' ]
   workflow_dispatch:
 
 concurrency:
@@ -131,7 +131,12 @@ jobs:
           print(f"Re-read and verified {len(verified)} declarations; all are >= 36.")
           print("Verified connectivity_plus compileSdk >= 36.")
           PY
-      - name: Build pinned Aether Android binaries
+      - name: Set up Go for the optional Psiphon Android backend
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache: false
+      - name: Build pinned Aether Android binaries and Psiphon executables
         run: bash tool/build_aether_android.sh
       - name: Patch Xray VPN service for dual-stack IPv6
         run: python3 tool/patch_flutter_v2ray_ipv6.py
