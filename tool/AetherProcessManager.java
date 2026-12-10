@@ -1,11 +1,14 @@
 package dev.amirzr.flutter_v2ray_client;
 
 import android.content.Context;
+import android.content.res.AssetManager;
 import android.os.Build;
 import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -22,7 +25,7 @@ import java.util.List;
 public final class AetherProcessManager {
     private static final String TAG = "Click2RayAether";
     private static final int SOCKS_PORT = 1819;
-    private static final long START_TIMEOUT_MS = 90000L;
+    private static final long START_TIMEOUT_MS = 180000L;
     private static volatile AetherProcessManager instance;
 
     private final Context context;
@@ -43,6 +46,10 @@ public final class AetherProcessManager {
     }
 
     public synchronized boolean start(boolean ipv6Enabled) throws Exception {
+        return start(ipv6Enabled, false);
+    }
+
+    public synchronized boolean start(boolean ipv6Enabled, boolean psiphonEnabled) throws Exception {
         if (Build.VERSION.SDK_INT < 29) {
             throw new IllegalStateException("Aether experimental backend requires Android 10 or later; Xray remains available.");
         }
@@ -59,16 +66,17 @@ public final class AetherProcessManager {
             throw new IllegalStateException("Cannot create Aether private working directory");
         }
         File config = new File(workDir, "aether.toml");
+        File psiphonBinary = null;
+        if (psiphonEnabled) {
+            psiphonBinary = installPsiphonAsset(workDir);
+        }
 
         List<String> command = new ArrayList<>();
         command.add(binary.getAbsolutePath());
         command.add("--masque");
         command.add("--scan");
         command.add("balanced");
-        // Aether's Android transport uses MASQUE over HTTP/2; this avoids
-        // depending on UDP/QUIC availability on mobile and filtered networks.
         command.add("--h2");
-        // Iran-focused fallback: split the TLS ClientHello over the HTTP/2 stream.
         command.add("--fragment");
         if (ipv6Enabled) {
             command.add("--dual");
@@ -91,6 +99,14 @@ public final class AetherProcessManager {
         builder.environment().put("AETHER_WG_CONFIG", new File(workDir, "aether-wg.toml").getAbsolutePath());
         builder.environment().put("AETHER_LOG_LEVEL", "info");
         builder.environment().put("RUST_LOG", "info,aether=info");
+        if (psiphonEnabled) {
+            builder.environment().put("AETHER_PSIPHON", "only");
+            builder.environment().put("AETHER_PSIPHON_BIN", psiphonBinary.getAbsolutePath());
+            builder.environment().put("AETHER_PSIPHON_READY_SECS", "150");
+            builder.environment().put("AETHER_PSIPHON_DIR", new File(workDir, "psiphon-state").getAbsolutePath());
+        } else {
+            builder.environment().put("AETHER_PSIPHON", "off");
+        }
 
         Process started = builder.start();
         process = started;
@@ -112,6 +128,34 @@ public final class AetherProcessManager {
         }
         stop();
         throw new IllegalStateException("Aether SOCKS5 listener did not become ready: " + getLastOutput());
+    }
+
+    private File installPsiphonAsset(File workDir) throws Exception {
+        String abi = null;
+        for (String supported : Build.SUPPORTED_ABIS) {
+            if ("arm64-v8a".equals(supported) || "armeabi-v7a".equals(supported) || "x86_64".equals(supported)) {
+                abi = supported;
+                break;
+            }
+        }
+        if (abi == null) throw new IllegalStateException("No supported Psiphon binary for this Android ABI");
+        File ptDir = new File(workDir, "pt");
+        if (!ptDir.exists() && !ptDir.mkdirs()) throw new IllegalStateException("Cannot create private Psiphon directory");
+        File target = new File(ptDir, "psiphon-tunnel-core");
+        String asset = "click2ray/psiphon/" + abi + "/psiphon-tunnel-core";
+        try (InputStream input = context.getAssets().open(asset);
+             FileOutputStream output = new FileOutputStream(target, false)) {
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        } catch (Exception error) {
+            throw new IllegalStateException("Psiphon executable asset is missing for " + abi, error);
+        }
+        if (!target.setExecutable(true, true) || !target.canExecute()) {
+            throw new IllegalStateException("Android refused to mark the private Psiphon executable");
+        }
+        return target;
     }
 
     private void readOutput(Process owner) {
@@ -145,8 +189,6 @@ public final class AetherProcessManager {
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress("127.0.0.1", SOCKS_PORT), 1200);
             socket.setSoTimeout(2500);
-
-            // Negotiate SOCKS5 without authentication.
             socket.getOutputStream().write(new byte[] {0x05, 0x01, 0x00});
             byte[] greeting = new byte[2];
             readFully(socket, greeting);
@@ -155,9 +197,6 @@ public final class AetherProcessManager {
                         (greeting[0] & 0xff) + ", method=" + (greeting[1] & 0xff) + ")";
                 return false;
             }
-
-            // Require a real outbound TCP connection through Aether, not just
-            // an open local listener. Use a domain target for DNS64/NAT64 networks.
             socket.getOutputStream().write(new byte[] {
                 0x05, 0x01, 0x00, 0x03, 0x0b,
                 'e', 'x', 'a', 'm', 'p', 'l', 'e', '.', 'c', 'o', 'm',
@@ -213,12 +252,8 @@ public final class AetherProcessManager {
     }
 
     private static boolean isAlive(Process candidate) {
-        try {
-            candidate.exitValue();
-            return false;
-        } catch (IllegalThreadStateException stillRunning) {
-            return true;
-        }
+        try { candidate.exitValue(); return false; }
+        catch (IllegalThreadStateException stillRunning) { return true; }
     }
 
     private static boolean waitUntilExit(Process candidate, long timeoutMs) {
@@ -235,9 +270,7 @@ public final class AetherProcessManager {
 
     public String getLastOutput() {
         String processOutput;
-        synchronized (outputBuffer) {
-            processOutput = outputBuffer.toString();
-        }
+        synchronized (outputBuffer) { processOutput = outputBuffer.toString(); }
         return processOutput + "\n[SOCKS5 readiness] " + lastProbeError;
     }
 }
