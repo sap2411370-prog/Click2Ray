@@ -137,7 +137,7 @@ void main() {
     });
 
     test('falls back to the verified community mirror when official VPN Gate is unavailable', () async {
-      const config = 'client\\nremote 8.8.8.8 1194 udp\\n';
+      const config = 'client\nremote 8.8.8.8 1194 udp\n';
       final serversBytes = utf8.encode(jsonEncode({
         'servers': [
           {
@@ -210,7 +210,7 @@ void main() {
         logPolicy: '2weeks',
         operator: 'Operator',
         message: 'hello',
-        openVpnConfig: 'client\\nremote relay.example 1194 udp\\n',
+        openVpnConfig: 'client\nremote relay.example 1194 udp\n',
         openVpnTcpPort: 443,
         openVpnUdpPort: 1194,
         softEtherTcpPort: 443,
@@ -225,7 +225,7 @@ void main() {
       expect(restored.id, original.id);
       expect(restored.openVpnConfig, original.openVpnConfig);
       expect(restored.connectionConfig,
-          'client\\nremote 8.8.8.8 1194 udp\\n');
+          'client\nremote 8.8.8.8 1194 udp\n');
       expect(restored.softEtherTcpPort, 443);
       expect(restored.softEtherUdpAdvertised, isTrue);
       expect(restored.l2tpSupported, isTrue);
@@ -237,7 +237,7 @@ void main() {
         () => VpnGateServer.fromJson({
           'hostName': 'invalid',
           'ip': 'not-an-ip',
-          'openVpnConfig': 'client\\nremote invalid 1194 udp',
+          'openVpnConfig': 'client\nremote invalid 1194 udp',
         }),
         throwsFormatException,
       );
