@@ -268,7 +268,8 @@ case_insert = '''                case "startAether":
                     executor.submit(() -> {
                         try {
                             boolean ipv6 = Boolean.TRUE.equals(call.argument("ipv6"));
-                            result.success(aetherProcessManager.start(ipv6));
+                            boolean psiphon = Boolean.TRUE.equals(call.argument("psiphon"));
+                            result.success(aetherProcessManager.start(ipv6, psiphon));
                         } catch (Exception e) {
                             Log.e("FlutterV2rayPlugin", "Aether startup failed", e);
                             result.error("AETHER_START", e.getMessage(), null);
