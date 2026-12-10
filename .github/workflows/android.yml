@@ -147,7 +147,7 @@ jobs:
           if-no-files-found: error
 
       - name: Read app version
-        if: github.ref == 'refs/heads/feature/click2ray-gold-logo'
+        if: github.ref == 'refs/heads/fix/vpngate-cache-and-diagnostics'
         id: app_version
         shell: bash
         run: |
@@ -158,7 +158,7 @@ jobs:
           echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Publish official GitHub Release
-        if: github.ref == 'refs/heads/feature/click2ray-gold-logo'
+        if: github.ref == 'refs/heads/fix/vpngate-cache-and-diagnostics'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.app_version.outputs.tag }}
