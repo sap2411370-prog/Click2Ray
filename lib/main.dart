@@ -661,52 +661,99 @@ class _HomePageState extends State<HomePage> {
     allConfigs.removeWhere((link) =>
         !const ConfigPreflightValidator().validate(link).valid);
 
-    if (allConfigs.isEmpty) {
-      if (mounted) setState(() => connectionInfo = 'سرور آماده‌ای ذخیره نشده؛ در حال پیدا کردن مسیرهای اولیه…');
+    Future<void> discoverFreshConfigs() async {
+      if (mounted) {
+        setState(() => connectionInfo =
+            'سرورهای آماده پاسخ ندادند؛ در حال جست‌وجوی منابع تازه…');
+      }
       final hunter = InternetConfigHunter();
       try {
         final report = await hunter.discoverQuick(onProgress: (message) {
           if (mounted && _quickConnectInProgress) {
-            setState(() => connectionInfo = 'پیدا کردن مسیر اولیه: $message');
+            setState(() => connectionInfo = 'جست‌وجوی مسیر تازه: $message');
           }
         }).timeout(const Duration(seconds: 5));
-        if (!mounted) return const <String>[];
-        final group = personalGroups.putIfAbsent('شکار خودکار', () => <String>[]);
+        if (!mounted) return;
+        final group = personalGroups.putIfAbsent(
+            'شکار خودکار', () => <String>[]);
+        var added = 0;
         for (final raw in report.configs) {
           final link = raw.trim();
-          if (link.isEmpty || allConfigs.contains(link) || allConfigs.length >= 18) continue;
+          if (link.isEmpty || allConfigs.contains(link) ||
+              allConfigs.length >= 36 || added >= 24) {
+            continue;
+          }
           if (!const ConfigPreflightValidator().validate(link).valid) continue;
           try {
             V2ray.parseFromURL(link).getFullConfiguration();
             allConfigs.add(link);
-            group.add(link);
-            configSourceByLink[link] = report.configSources[link] ?? 'منبع عمومی';
+            if (!group.contains(link)) group.add(link);
+            configSourceByLink[link] =
+                report.configSources[link] ?? 'منبع عمومی';
+            added++;
           } catch (_) {}
         }
-        if (group.isNotEmpty) await _savePersonalConfigs();
+        if (added > 0) {
+          await _savePersonalConfigs();
+        }
       } on TimeoutException {
         if (mounted) {
           setState(() => connectionInfo =
-              'جست‌وجوی اولیه طول کشید؛ برای اتصال سریع‌تر، ابتدا فهرست سرورها را دریافت کنید.');
+              'جست‌وجوی منابع تازه بیش از زمان مجاز طول کشید.');
         }
-        return const <String>[];
+      } catch (error) {
+        if (mounted) {
+          setState(() => connectionInfo =
+              'جست‌وجوی منابع تازه ناموفق بود: $error');
+        }
       } finally {
         hunter.close();
       }
     }
 
+    if (allConfigs.isEmpty) {
+      await discoverFreshConfigs();
+    }
+
     if (allConfigs.isNotEmpty) {
       final ordered = <String>[
-        if (selectedConfig != null && allConfigs.contains(selectedConfig)) selectedConfig!,
-        if (_lastSuccessfulConfig != null && allConfigs.contains(_lastSuccessfulConfig!))
+        if (selectedConfig != null && allConfigs.contains(selectedConfig))
+          selectedConfig!,
+        if (_lastSuccessfulConfig != null &&
+            allConfigs.contains(_lastSuccessfulConfig!))
           _lastSuccessfulConfig!,
         ...allConfigs,
       ].toSet().toList();
-      if (mounted) setState(() => connectionInfo =
-          'در حال بررسی سریع چند سرور آماده…');
+      if (mounted) {
+        setState(() => connectionInfo =
+            'در حال آزمایش سرورهای ذخیره‌شده…');
+      }
       await _probeQuickConnectCandidates(ordered);
     }
+
     candidates = _planQuickConnectCandidates();
+
+    // Important: saved profiles can be structurally valid but all be offline.
+    // In that case, discover fresh public profiles once and test them before
+    // returning an empty candidate list to the quick-connect UI.
+    if (candidates.isEmpty && mounted && !manualDisconnectRequested) {
+      final previousCount = allConfigs.length;
+      await discoverFreshConfigs();
+      if (allConfigs.length > previousCount) {
+        final fresh = allConfigs.where((link) {
+          final testedAt = lastTestAtMs[link];
+          return testedAt == null;
+        }).toList();
+        if (fresh.isNotEmpty) {
+          if (mounted) {
+            setState(() => connectionInfo =
+                'در حال آزمایش مسیرهای تازه پیدا‌شده…');
+          }
+          await _probeQuickConnectCandidates(fresh);
+        }
+        candidates = _planQuickConnectCandidates();
+      }
+    }
     return candidates;
   }
 
