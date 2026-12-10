@@ -168,6 +168,8 @@ class _HomePageState extends State<HomePage> {
   InternetConfigHunter? _activeHunter;
   bool configForgeBusy = false;
   bool autoSwitchEnabled = true;
+  // A user-picked profile is pinned: diagnostics and recovery must not silently replace it.
+  bool _manualServerPinned = false;
   bool autoReconnectOnNetworkChange = true;
   bool _networkChangePending = false;
   bool autoSwitchInProgress = false;
@@ -294,7 +296,7 @@ class _HomePageState extends State<HomePage> {
         unawaited(_finishSessionTracking());
       }
       if (nowConnected) _xraySessionRecoveryArmed = true;
-      if (wasConnected && isStopped && autoSwitchEnabled &&
+      if (wasConnected && isStopped && autoSwitchEnabled && !_manualServerPinned &&
           !_networkUnavailableDuringVpn && !_networkChangePending &&
           !manualDisconnectRequested && !_quickConnectInProgress &&
           !autoSwitchInProgress) {
@@ -513,6 +515,8 @@ class _HomePageState extends State<HomePage> {
       _networkSignature = _usableNetworkSignature(
           await Connectivity().checkConnectivity());
     } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    _manualServerPinned = prefs.getBool('click2ray_manual_server_pinned') ?? false;
     await _loadLastSuccessfulConfig();
   }
 
@@ -1075,7 +1079,7 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {
         // Keep the live ranking update even if persistence is unavailable.
       }
-      if (score.score < 40 && autoSwitchEnabled && !useAetherEngine &&
+      if (score.score < 40 && autoSwitchEnabled && !_manualServerPinned && !useAetherEngine &&
           mounted && connected && selectedConfig == link) {
         final candidates = <String>{
           ...nodesByFeed.values.expand((items) => items),
@@ -1186,7 +1190,7 @@ class _HomePageState extends State<HomePage> {
     final link = selectedConfig;
     if (!mounted || link == null || !connected || !_tunnelTrafficVerified ||
         _activeUsesAether || _sessionQualityProbeBusy || connectionBusy ||
-        manualDisconnectRequested || !autoSwitchEnabled ||
+        manualDisconnectRequested || !autoSwitchEnabled || _manualServerPinned ||
         proxyChainConfigs.length > 1) return;
 
     final networkKey = _activeNetworkProfile.storageKey;
@@ -1196,7 +1200,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted || !connected || !_tunnelTrafficVerified ||
           _activeUsesAether || selectedConfig != link ||
           _activeNetworkProfile.storageKey != networkKey ||
-          manualDisconnectRequested || !autoSwitchEnabled) return;
+          manualDisconnectRequested || !autoSwitchEnabled || _manualServerPinned) return;
 
       final score = InstagramCompatibilityScore.from(results);
       final compatibilityKey = _compatibilityKey(link);
@@ -2669,7 +2673,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _recoverWithNextServer() async {
-    if (!mounted || !autoSwitchEnabled || autoSwitchInProgress ||
+    if (!mounted || !autoSwitchEnabled || _manualServerPinned || autoSwitchInProgress ||
         manualDisconnectRequested || connectionBusy || connected) {
       _instagramFailoverRequested = false;
       return;
@@ -2909,6 +2913,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> toggleConnection() async {
     if (connectionBusy || _quickConnectInProgress) return;
     if (connected) {
+      await _toggleConnectionSingleAttempt();
+      return;
+    }
+    // Respect an explicit server selection; smart selection is only used when
+    // the user has not pinned a profile.
+    if (_manualServerPinned && selectedConfig != null) {
       await _toggleConnectionSingleAttempt();
       return;
     }
@@ -4221,9 +4231,13 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
-    setState(() => selectedConfig = link);
+    setState(() {
+      selectedConfig = link;
+      _manualServerPinned = true;
+    });
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_selected_config', link);
+    await prefs.setBool('click2ray_manual_server_pinned', true);
     if (!mounted || !engineReady || testing || testingGroups.isNotEmpty ||
         testingSingleConfigs.contains(link)) return;
 
