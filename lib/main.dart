@@ -73,6 +73,7 @@ class _HomePageState extends State<HomePage> {
   late final Future<void> _openVpnReady;
   bool _openVpnTrafficProbeBusy = false;
   String? _openVpnBaselinePublicIp;
+  String? _xrayBaselinePublicIp;
   bool _openVpnRecovering = false;
   bool _openVpnShutdownPending = false;
   String _activeVpnEngine = 'xray';
@@ -3036,58 +3037,17 @@ class _HomePageState extends State<HomePage> {
       });
       return;
     }
-    if (mounted) setState(() => connectionInfo = 'مرحله ۴/۴ · بررسی درخواست واقعی از مسیر تونل…');
+    if (mounted) setState(() => connectionInfo = 'مرحله ۴/۴ · مقایسه IP مستقیم و IP خروجی تونل…');
     try {
-      String? verifiedIp;
-      Object? lastProbeError;
-      final endpoints = <Uri>[
-        Uri.parse('https://api.ipify.org?format=json'),
-        Uri.parse('https://www.cloudflare.com/cdn-cgi/trace'),
-      ];
-      for (final endpoint in endpoints) {
-        try {
-          final response = await http.get(
-            endpoint,
-            headers: const {
-              'Accept': 'application/json,text/plain,*/*',
-              'Cache-Control': 'no-cache',
-            },
-          ).timeout(const Duration(seconds: 5));
-          if (response.statusCode != 200) {
-            throw HttpException('HTTP ${response.statusCode}');
-          }
-          String? candidateIp;
-          if (endpoint.host == 'api.ipify.org') {
-            final decoded = jsonDecode(response.body);
-            if (decoded is Map && decoded['ip'] is String) {
-              candidateIp = decoded['ip'] as String;
-            }
-          } else {
-            for (final line in response.body.split(RegExp(r'\r?\n'))) {
-              if (line.startsWith('ip=')) {
-                candidateIp = line.substring(3).trim();
-                break;
-              }
-            }
-          }
-          if (candidateIp == null ||
-              InternetAddress.tryParse(candidateIp) == null) {
-            throw const FormatException('پاسخ مسیرسنج معتبر نبود');
-          }
-          verifiedIp = candidateIp;
-          break;
-        } catch (error) {
-          lastProbeError = error;
-        }
-      }
+      final baselineIp = _xrayBaselinePublicIp;
+      final tunnelIp = await _fetchPublicIp().timeout(const Duration(seconds: 7), onTimeout: () => null);
       if (token != _trafficProbeToken || !mounted || !connected) return;
-      if (verifiedIp == null) {
-        throw lastProbeError ?? const FormatException('هیچ مقصد HTTPS پاسخ معتبر نداد');
+      if (baselineIp == null || tunnelIp == null) throw const FormatException('IP مستقیم یا IP خروجی برای مقایسه در دسترس نیست');
+      if (baselineIp == tunnelIp) {
+        setState(() { _tunnelTrafficVerified = false; connectionInfo = 'موتور VPN متصل است، اما IP خروجی تغییر نکرد؛ عبور ترافیک از تونل تأیید نشد.'; });
+        return;
       }
-      setState(() {
-        _tunnelTrafficVerified = true;
-        connectionInfo = 'تونل فعال است · درخواست واقعی HTTPS موفق شد · IP خروجی دریافت شد';
-      });
+      setState(() { _tunnelTrafficVerified = true; connectionInfo = 'تونل فعال است · IP خروجی با اتصال مستقیم متفاوت است'; });
       final successfulConfig = selectedConfig;
       if (successfulConfig != null) {
         unawaited(_rememberSuccessfulConfig(successfulConfig));
@@ -3097,13 +3057,9 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (error) {
       if (token != _trafficProbeToken || !mounted || !connected) return;
-      setState(() {
-        _tunnelTrafficVerified = false;
-        connectionInfo = 'موتور VPN متصل گزارش شده، اما عبور ترافیک هنوز تأیید نشد: ${error.runtimeType}';
-      });
+      setState(() { _tunnelTrafficVerified = false; connectionInfo = 'موتور VPN متصل گزارش شده، اما عبور ترافیک هنوز قابل تأیید نیست: ' + error.runtimeType.toString(); });
     }
   }
-
   Future<void> toggleConnection() async {
     if (connectionBusy || _quickConnectInProgress) return;
     if (connected) {
@@ -3200,6 +3156,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       await _requestNotificationPermissionIfNeeded();
+      _xrayBaselinePublicIp = await _fetchPublicIp().timeout(const Duration(seconds: 7), onTimeout: () => null);
       if (useAetherEngine) {
         try {
           effectiveConfig = XrayAetherRouter.attach(xrayConfig);
@@ -5077,7 +5034,7 @@ class _HomePageState extends State<HomePage> {
       // Capture the direct-route IP after the previous VPN has stopped. A
       // successful HTTPS response alone does not prove that the new tunnel
       // carries traffic; compare the exit IP against this baseline.
-      _openVpnBaselinePublicIp = await _fetchOpenVpnPublicIp()
+      _openVpnBaselinePublicIp = await _fetchPublicIp()
           .timeout(const Duration(seconds: 7), onTimeout: () => null);
       await _requestNotificationPermissionIfNeeded();
       await _openVpnReady.timeout(const Duration(seconds: 15));
@@ -5158,10 +5115,8 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<String?> _fetchOpenVpnPublicIp() async {
-    // Public-IP detection is only a diagnostic probe. It must never prevent
-    // OpenVPN from starting when the probe endpoint is blocked or unreachable
-    // (a common situation on restricted networks).
+  Future<String?> _fetchPublicIp() async {
+    // Shared diagnostic for Xray and OpenVPN; failure never blocks startup.
     try {
       final response = await http.get(
         Uri.parse('https://api.ipify.org?format=json'),
@@ -5172,13 +5127,8 @@ class _HomePageState extends State<HomePage> {
       final ip = decoded is Map ? decoded['ip'] : null;
       if (ip is! String || InternetAddress.tryParse(ip) == null) return null;
       return ip;
-    } catch (_) {
-      // No baseline IP means traffic verification is inconclusive, not that
-      // the VPN connection itself should be blocked.
-      return null;
-    }
+    } catch (_) { return null; }
   }
-
   Future<void> _confirmOpenVpnShutdownAfterFailure() async {
     if (_openVpnShutdownPending || _activeVpnEngine != 'openvpn') return;
     _openVpnShutdownPending = true;
@@ -5211,7 +5161,7 @@ class _HomePageState extends State<HomePage> {
     if (_openVpnTrafficProbeBusy) return;
     _openVpnTrafficProbeBusy = true;
     try {
-      final ip = await _fetchOpenVpnPublicIp();
+      final ip = await _fetchPublicIp();
       if (ip == null) throw const FormatException('پاسخ IP معتبر دریافت نشد');
       if (!mounted || !connected || _activeVpnEngine != 'openvpn') return;
       final baseline = _openVpnBaselinePublicIp;
