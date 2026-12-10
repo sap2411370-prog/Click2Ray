@@ -128,12 +128,11 @@ class InternetConfigHunter {
 
   Future<String> _readFeedBody(Uri uri) async {
     final request = http.Request('GET', uri)
-      ..followRedirects = false
       ..headers.addAll(_headers);
     final response = await _client.send(request).timeout(_feedTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.stream.drain<void>().timeout(_feedTimeout);
-      throw HttpException('HTTP \${response.statusCode}');
+      throw HttpException('HTTP ${response.statusCode}');
     }
     final declaredLength = response.contentLength;
     if (declaredLength != null && declaredLength > _maxFeedBytes) {
@@ -159,7 +158,7 @@ class InternetConfigHunter {
       final body = await _readFeedBody(Uri.parse(feed.url));
       final found = parseSubscriptionContent(body).toSet();
       if (found.isEmpty) {
-        return (configs: <String>[], success: true, error: '\${feed.name}: پاسخ دریافت شد اما کانفیگ قابل‌شناسایی نداشت');
+        return (configs: <String>[], success: true, error: '${feed.name}: پاسخ دریافت شد اما کانفیگ قابل‌شناسایی نداشت');
       }
       return (configs: found.toList(), success: true, error: null);
     } catch (error) {
