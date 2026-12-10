@@ -4740,7 +4740,7 @@ class _HomePageState extends State<HomePage> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         _vpnGateCacheKey,
-        jsonEncode(report.servers.map((server) => server.toJson()).toList()),
+        jsonEncode(report.servers.take(100).map((server) => server.toJson()).toList()),
       );
       await prefs.setInt(
         _vpnGateCacheFetchedAtKey,
@@ -4936,7 +4936,7 @@ class _HomePageState extends State<HomePage> {
       // Preserve the previous engine's state instead of claiming the VPN slot.
       if (!openVpnStartAttempted) {
         if (mounted) setState(() {
-          connectionInfo = 'آماده‌سازی OpenVPN ناموفق بود؛ موتور قبلی بدون تغییر باقی ماند: ${error.runtimeType}';
+          connectionInfo = 'آماده‌سازی OpenVPN ناموفق بود؛ موتور قبلی بدون تغییر باقی ماند: $error';
         });
         manualDisconnectRequested = false;
         return;
