@@ -123,18 +123,43 @@ class InternetConfigHunter {
     return unique.values.toList(growable: false);
   }
 
+  static const int _maxFeedBytes = 1024 * 1024;
+  static const Duration _feedTimeout = Duration(seconds: 14);
+
+  Future<String> _readFeedBody(Uri uri) async {
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers.addAll(_headers);
+    final response = await _client.send(request).timeout(_feedTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      await response.stream.drain<void>().timeout(_feedTimeout);
+      throw HttpException('HTTP \${response.statusCode}');
+    }
+    final declaredLength = response.contentLength;
+    if (declaredLength != null && declaredLength > _maxFeedBytes) {
+      throw const FormatException('حجم پاسخ منبع بیش از ۱ مگابایت است');
+    }
+
+    final bytes = BytesBuilder(copy: false);
+    var received = 0;
+    await for (final chunk in response.stream.timeout(_feedTimeout)) {
+      received += chunk.length;
+      if (received > _maxFeedBytes) {
+        throw const FormatException('حجم پاسخ منبع بیش از ۱ مگابایت است');
+      }
+      bytes.add(chunk);
+    }
+    return utf8.decode(bytes.takeBytes(), allowMalformed: true);
+  }
+
   Future<({List<String> configs, bool success, String? error})> _fetchFeed(
     ({String name, String url}) feed,
   ) async {
     try {
-      final response = await _client.get(Uri.parse(feed.url), headers: _headers)
-          .timeout(const Duration(seconds: 14));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
-        return (configs: <String>[], success: false, error: '${feed.name}: HTTP ${response.statusCode}');
-      }
-      final found = parseSubscriptionContent(response.body).toSet();
+      final body = await _readFeedBody(Uri.parse(feed.url));
+      final found = parseSubscriptionContent(body).toSet();
       if (found.isEmpty) {
-        return (configs: <String>[], success: true, error: '${feed.name}: پاسخ دریافت شد اما کانفیگ قابل‌شناسایی نداشت');
+        return (configs: <String>[], success: true, error: '\${feed.name}: پاسخ دریافت شد اما کانفیگ قابل‌شناسایی نداشت');
       }
       return (configs: found.toList(), success: true, error: null);
     } catch (error) {
