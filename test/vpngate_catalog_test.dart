@@ -36,6 +36,26 @@ void main() {
       expect(server.speedMbps, closeTo(16, 0.001));
     });
 
+    test('accepts a header-only CSV layout and reports rejected rows', () async {
+      const config = 'client\\nremote relay.example 1194 udp\\n';
+      final encoded = base64Encode(utf8.encode(config));
+      final body = [
+        '#HostName,IP,Score,Ping,Speed,CountryLong,CountryShort,NumVpnSessions,Uptime,TotalUsers,TotalTraffic,LogType,Operator,Message,OpenVPN_ConfigData_Base64',
+        'relay-one,8.8.8.8,100,35,2000000,Japan,JP,2,900,20,5000,2weeks,Operator,Message,$encoded',
+        'bad-relay,192.168.1.4,100,10,2000000,Private,XX,1,100,2,100,2weeks,Operator,Message,$encoded',
+      ].join('\\n');
+      final catalog = VpnGateCatalog(client: MockClient(
+        (_) async => http.Response(body, 200),
+      ));
+
+      final report = await catalog.fetch();
+      catalog.close();
+
+      expect(report.servers, hasLength(1));
+      expect(report.rawRows, 2);
+      expect(report.rejectedRows, 1);
+    });
+
     test('enriches CSV servers with official multi-protocol table metadata', () async {
       const config = 'client\nremote relay.example 1194 udp\n';
       final encoded = base64Encode(utf8.encode(config));
