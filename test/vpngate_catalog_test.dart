@@ -135,6 +135,55 @@ void main() {
       catalog.close();
     });
 
+    test('round-trips VPN Gate server data through the persistent cache format', () {
+      const original = VpnGateServer(
+        hostName: 'relay-one',
+        ip: '8.8.8.8',
+        score: 100,
+        pingMs: 35,
+        speedBytesPerSecond: 2000000,
+        country: 'Japan',
+        countryCode: 'JP',
+        sessions: 2,
+        uptimeSeconds: 900,
+        totalUsers: 20,
+        totalTrafficBytes: 5000,
+        logPolicy: '2weeks',
+        operator: 'Operator',
+        message: 'hello',
+        openVpnConfig: 'client\\nremote relay.example 1194 udp\\n',
+        openVpnTcpPort: 443,
+        openVpnUdpPort: 1194,
+        softEtherTcpPort: 443,
+        softEtherUdpAdvertised: true,
+        l2tpSupported: true,
+        sstpSupported: true,
+        sstpPort: 443,
+      );
+
+      final restored = VpnGateServer.fromJson(original.toJson());
+
+      expect(restored.id, original.id);
+      expect(restored.openVpnConfig, original.openVpnConfig);
+      expect(restored.connectionConfig,
+          'client\\nremote 8.8.8.8 1194 udp\\n');
+      expect(restored.softEtherTcpPort, 443);
+      expect(restored.softEtherUdpAdvertised, isTrue);
+      expect(restored.l2tpSupported, isTrue);
+      expect(restored.sstpSupported, isTrue);
+    });
+
+    test('rejects malformed or incomplete cached VPN Gate entries', () {
+      expect(
+        () => VpnGateServer.fromJson({
+          'hostName': 'invalid',
+          'ip': 'not-an-ip',
+          'openVpnConfig': 'client\\nremote invalid 1194 udp',
+        }),
+        throwsFormatException,
+      );
+    });
+
     test('rejects non-success HTTP responses', () async {
       final catalog = VpnGateCatalog(client: MockClient(
         (_) async => http.Response('unavailable', 503),
