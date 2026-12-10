@@ -104,16 +104,29 @@ jobs:
                   gradle.write_text(updated, encoding="utf-8")
                   changed.append(str(gradle))
 
-          connectivity = [item for item in inspected if "connectivity_plus-" in item[0]]
+          # Re-read the files after patching; never validate against the old values.
+          verified = []
+          for gradle in gradle_files:
+              for line in gradle.read_text(encoding="utf-8").splitlines():
+                  match = declaration.match(line)
+                  if match:
+                      verified.append((str(gradle), int(match.group(3)), line.strip()))
+
+          connectivity = [item for item in verified if "connectivity_plus-" in item[0]]
           if not connectivity:
-              raise SystemExit("connectivity_plus Android compileSdk declaration was not inspected")
-          if any(version < 36 for _, version, _ in connectivity):
-              raise SystemExit("connectivity_plus compileSdk remained below 36")
+              raise SystemExit("connectivity_plus Android compileSdk declaration was not verified")
+          low_sdk = [(path, version, line) for path, version, line in verified if version < 36]
+          if low_sdk:
+              print("Android plugin declarations still below 36:")
+              for path, version, line in low_sdk:
+                  print(f"  {path}: {line}")
+              raise SystemExit("One or more Android plugin compileSdk values remain below 36")
 
           print(f"Inspected {len(inspected)} numeric compileSdk declarations.")
           print(f"Updated {len(changed)} plugin Gradle files to compileSdk 36:")
           for path in changed:
               print(f"  {path}")
+          print(f"Re-read and verified {len(verified)} declarations; all are >= 36.")
           print("Verified connectivity_plus compileSdk >= 36.")
           PY
       - name: Build pinned Aether Android binaries
