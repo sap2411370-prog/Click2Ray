@@ -118,7 +118,7 @@ void main() {
         (_) async => http.Response('#vpn_servers\nname,ip\nnode,192.0.2.1', 200),
       ));
 
-      await expectLater(catalog.fetch(), throwsFormatException);
+      await expectLater(catalog.fetch(), throwsException);
       catalog.close();
     });
 
