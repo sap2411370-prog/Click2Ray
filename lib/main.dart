@@ -4974,15 +4974,24 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<String?> _fetchOpenVpnPublicIp() async {
-    final response = await http.get(
-      Uri.parse('https://api.ipify.org?format=json'),
-      headers: const {'Cache-Control': 'no-cache'},
-    ).timeout(const Duration(seconds: 7));
-    if (response.statusCode != 200) return null;
-    final decoded = jsonDecode(response.body);
-    final ip = decoded is Map ? decoded['ip'] : null;
-    if (ip is! String || InternetAddress.tryParse(ip) == null) return null;
-    return ip;
+    // Public-IP detection is only a diagnostic probe. It must never prevent
+    // OpenVPN from starting when the probe endpoint is blocked or unreachable
+    // (a common situation on restricted networks).
+    try {
+      final response = await http.get(
+        Uri.parse('https://api.ipify.org?format=json'),
+        headers: const {'Cache-Control': 'no-cache'},
+      ).timeout(const Duration(seconds: 7));
+      if (response.statusCode != 200) return null;
+      final decoded = jsonDecode(response.body);
+      final ip = decoded is Map ? decoded['ip'] : null;
+      if (ip is! String || InternetAddress.tryParse(ip) == null) return null;
+      return ip;
+    } catch (_) {
+      // No baseline IP means traffic verification is inconclusive, not that
+      // the VPN connection itself should be blocked.
+      return null;
+    }
   }
 
   Future<void> _confirmOpenVpnShutdownAfterFailure() async {
