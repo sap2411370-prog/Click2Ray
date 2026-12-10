@@ -14,6 +14,11 @@ abstract final class Click2RayTheme {
   static const Color text = Color(0xFFF7F7F5);
   static const Color muted = Color(0xFFAAA9A3);
 
+  // Compatibility aliases for legacy widgets; values now follow the new brand.
+  static const Color cyan = gold;
+  static const Color cyanBright = goldBright;
+  static const Color mint = success;
+
   static ThemeData get dark {
     final scheme = ColorScheme.fromSeed(
       seedColor: gold,
