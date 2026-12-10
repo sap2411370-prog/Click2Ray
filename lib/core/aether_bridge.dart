@@ -7,10 +7,16 @@ class AetherBridge {
 
   static const MethodChannel _channel = MethodChannel('flutter_v2ray_client');
 
-  static Future<void> start({required bool ipv6Enabled}) async {
+  static Future<void> start({
+    required bool ipv6Enabled,
+    bool psiphonEnabled = false,
+  }) async {
     final ready = await _channel.invokeMethod<bool>(
       'startAether',
-      <String, Object>{'ipv6': ipv6Enabled},
+      <String, Object>{
+        'ipv6': ipv6Enabled,
+        'psiphon': psiphonEnabled,
+      },
     );
     if (ready != true) {
       throw StateError('Aether SOCKS5 did not report ready');
