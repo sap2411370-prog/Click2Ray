@@ -68,7 +68,7 @@ jobs:
           PY
       - name: Resolve packages
         run: flutter pub get
-      - name: Align Flutter plugin compile SDKs with AndroidX
+      - name: Align AndroidX plugin compile SDKs
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -76,35 +76,45 @@ jobs:
           import re
 
           pub_cache = Path(os.environ.get("PUB_CACHE", Path.home() / ".pub-cache"))
-          gradle_files = [p for p in pub_cache.rglob("build.gradle*") if p.is_file() and "android" in p.parts]
-          targets = [p for p in gradle_files if "connectivity_plus-" in str(p) and p.parent.name == "android" and "example" not in p.parts]
-          if not targets:
-              raise SystemExit("Could not locate connectivity_plus main Android Gradle file")
+          gradle_files = sorted(
+              p for p in pub_cache.rglob("build.gradle*")
+              if p.is_file() and "android" in p.parts and "example" not in p.parts
+          )
+          if not gradle_files:
+              raise SystemExit("No Android plugin Gradle files found in PUB_CACHE")
 
-          gradle = targets[0]
-          text = gradle.read_text(encoding="utf-8")
-          lines = text.splitlines()
-          output = []
-          found = False
-          for line in lines:
-              if re.match(r"^\s*compileSdkVersion\b", line):
-                  output.append(re.sub(r"^(\s*compileSdkVersion)\b.*$", r"\1 36", line))
-                  found = True
-              elif re.match(r"^\s*compileSdk\s*(=|\()", line):
-                  output.append(re.sub(r"^(\s*compileSdk)\s*(=|\().*$", r"\1 = 36", line))
-                  found = True
-              else:
+          declaration = re.compile(r"^(\s*compileSdk(?:Version)?\s*)(=\s*)?(\d+)\b")
+          changed = []
+          inspected = []
+          for gradle in gradle_files:
+              original = gradle.read_text(encoding="utf-8")
+              output = []
+              file_changed = False
+              for line in original.splitlines():
+                  match = declaration.match(line)
+                  if match:
+                      current = int(match.group(3))
+                      inspected.append((str(gradle), current, line.strip()))
+                      if current < 36:
+                          line = f"{match.group(1)}{match.group(2) or ''}36" + line[match.end():]
+                          file_changed = True
                   output.append(line)
-          if not found:
-              print("Gradle file contents mentioning SDK:")
-              print("\n".join(f"{i+1}: {line}" for i, line in enumerate(lines) if "sdk" in line.lower()))
-              raise SystemExit("No compileSdk declaration found in connectivity_plus main Gradle file")
-          updated = "\n".join(output) + ("\n" if text.endswith("\n") else "")
-          gradle.write_text(updated, encoding="utf-8")
-          print(f"Patched {gradle}")
-          print("\n".join(line for line in output if "compileSdk" in line))
-          if not re.search(r"^\s*compileSdkVersion\s+36\b|^\s*compileSdk\s*=\s*36\b", updated, re.M):
-              raise SystemExit("connectivity_plus compileSdk is not 36 after patch")
+              if file_changed:
+                  updated = "\n".join(output) + ("\n" if original.endswith("\n") else "")
+                  gradle.write_text(updated, encoding="utf-8")
+                  changed.append(str(gradle))
+
+          connectivity = [item for item in inspected if "connectivity_plus-" in item[0]]
+          if not connectivity:
+              raise SystemExit("connectivity_plus Android compileSdk declaration was not inspected")
+          if any(version < 36 for _, version, _ in connectivity):
+              raise SystemExit("connectivity_plus compileSdk remained below 36")
+
+          print(f"Inspected {len(inspected)} numeric compileSdk declarations.")
+          print(f"Updated {len(changed)} plugin Gradle files to compileSdk 36:")
+          for path in changed:
+              print(f"  {path}")
+          print("Verified connectivity_plus compileSdk >= 36.")
           PY
       - name: Build pinned Aether Android binaries
         run: bash tool/build_aether_android.sh
