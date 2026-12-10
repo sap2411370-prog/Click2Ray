@@ -976,7 +976,7 @@ class _HomePageState extends State<HomePage> {
       }
     } catch (error) {
       if (mounted) setState(() =>
-          connectionInfo = 'آماده‌سازی اتصال سریع ناموفق بود: ${error.runtimeType}');
+          connectionInfo = 'آماده‌سازی اتصال سریع ناموفق بود: $error');
     } finally {
       _quickConnectInProgress = false;
       if (mounted) setState(() {});
