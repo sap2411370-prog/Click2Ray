@@ -826,6 +826,27 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  // Automatic retries must never hand Android's single VPN slot to a
+  // second engine unless the previous Xray/Aether services confirmed stop.
+  Future<bool> _stopXrayForAutomaticRetry() async {
+    try {
+      await coreEngine.stop().timeout(const Duration(seconds: 8));
+      if (useAetherEngine) {
+        await AetherBridge.stop().timeout(const Duration(seconds: 6));
+      }
+    } catch (error) {
+      if (mounted) setState(() => connectionInfo =
+          'توقف موتور قبلی تأیید نشد؛ برای جلوگیری از تداخل، تلاش بعدی متوقف شد: ${error.runtimeType}');
+      return false;
+    }
+    if (mounted) setState(() {
+      connected = false;
+      _tunnelTrafficVerified = false;
+      _aetherFallbackActive = false;
+    });
+    return true;
+  }
+
   Future<void> _quickConnectAndConnect() async {
     if (!mounted || connectionBusy || connected || _quickConnectInProgress) return;
     _quickConnectInProgress = true;
@@ -893,15 +914,8 @@ class _HomePageState extends State<HomePage> {
         // while this quick-connect loop selects its next candidate.
         manualDisconnectRequested = true;
         _trafficProbeToken++;
-        try { await coreEngine.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
-        if (useAetherEngine) {
-          try { await AetherBridge.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
-        }
-        if (mounted) setState(() {
-          connected = false;
-          _tunnelTrafficVerified = false;
-          _aetherFallbackActive = false;
-        });
+        final stopped = await _stopXrayForAutomaticRetry();
+        if (!stopped) break;
         manualDisconnectRequested = false;
       }
 
@@ -951,21 +965,8 @@ class _HomePageState extends State<HomePage> {
           }
           manualDisconnectRequested = true;
           _trafficProbeToken++;
-          try {
-            await coreEngine.stop().timeout(const Duration(seconds: 6));
-          } catch (_) {}
-          if (useAetherEngine) {
-            try {
-              await AetherBridge.stop().timeout(const Duration(seconds: 5));
-            } catch (_) {}
-          }
-          if (mounted) {
-            setState(() {
-              connected = false;
-              _tunnelTrafficVerified = false;
-              _aetherFallbackActive = false;
-            });
-          }
+          final stopped = await _stopXrayForAutomaticRetry();
+          if (!stopped) break;
           manualDisconnectRequested = false;
         }
       }
@@ -2924,12 +2925,7 @@ class _HomePageState extends State<HomePage> {
           selectedConfig = candidate;
         });
         await _saveAllConfigs();
-        try {
-          await coreEngine.stop().timeout(const Duration(seconds: 8));
-        } catch (_) {}
-        if (useAetherEngine) {
-          try { await AetherBridge.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
-        }
+        if (!await _stopXrayForAutomaticRetry()) break;
         if (!mounted || manualDisconnectRequested || !autoSwitchEnabled) break;
         await _toggleConnectionSingleAttempt();
         final deadline = DateTime.now().add(const Duration(seconds: 16));
@@ -2943,11 +2939,7 @@ class _HomePageState extends State<HomePage> {
               'اتصال خودکار برقرار شد · مسیر جایگزین تأیید شد');
           return;
         }
-        try { await coreEngine.stop().timeout(const Duration(seconds: 6)); } catch (_) {}
-        if (useAetherEngine) {
-          try { await AetherBridge.stop().timeout(const Duration(seconds: 5)); } catch (_) {}
-        }
-        if (mounted) setState(() => connected = false);
+        if (!await _stopXrayForAutomaticRetry()) break;
       }
       if (mounted && !connected && !manualDisconnectRequested) {
         setState(() => connectionInfo = 'اتصال خودکار موفق نبود؛ لطفاً سرور دیگری انتخاب کنید');
