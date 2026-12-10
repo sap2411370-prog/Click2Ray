@@ -105,6 +105,10 @@ class _HomePageState extends State<HomePage> {
   bool _instagramFailoverRequested = false;
   bool clickAiEnabled = true;
   static const MethodChannel _systemVpnChannel = MethodChannel('com.click2ray/system_vpn');
+  // The app UID is excluded from the VPN TUN to prevent proxy recursion.
+  // Until a local proxy-aware diagnostic is wired, app HttpClient probes are
+  // not attributable to the selected VPN server and must not affect ranking.
+  static const bool _tunnelAwareAppProbeAvailable = false;
   static const feeds = <Map<String, String>>[
     {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
     {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
@@ -1238,6 +1242,7 @@ class _HomePageState extends State<HomePage> {
       'telegramMediaPassed': mediaResults.where((item) => item.name.startsWith('Telegram') && item.passed).length,
       'telegramMediaTotal': mediaResults.where((item) => item.name.startsWith('Telegram')).length,
       'networkProfile': _activeNetworkProfile.storageKey,
+      'probeRoute': 'system-network-unattributed',
       'testedAt': now,
     };
     if (mounted) setState(() {});
@@ -1254,7 +1259,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _runAutomaticInstagramProbe(String link) async {
-    if (!mounted || !connected || !_tunnelTrafficVerified || _activeVpnEngine != 'xray' || _activeUsesAether ||
+    if (!_tunnelAwareAppProbeAvailable || !mounted || !connected ||
+        !_tunnelTrafficVerified || _activeVpnEngine != 'xray' || _activeUsesAether ||
         _instagramQuickProbeBusy || selectedConfig != link) return;
     final networkKey = _activeNetworkProfile.storageKey;
     final compatibilityKey = _compatibilityKey(link);
@@ -1402,8 +1408,9 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _runSessionQualityProbe() async {
     final link = selectedConfig;
-    if (!mounted || link == null || !connected || !_tunnelTrafficVerified ||
-        _activeUsesAether || _sessionQualityProbeBusy || connectionBusy ||
+    if (!_tunnelAwareAppProbeAvailable || !mounted || link == null ||
+        !connected || !_tunnelTrafficVerified || _activeUsesAether ||
+        _sessionQualityProbeBusy || connectionBusy ||
         manualDisconnectRequested || !autoSwitchEnabled || _manualServerPinned ||
         proxyChainConfigs.length > 1) return;
 
@@ -1515,6 +1522,7 @@ class _HomePageState extends State<HomePage> {
     // Unknown or stale compatibility is not treated as proven-good.
     // The small uncertainty penalty is equal for all untested profiles.
     if (sample == null) return 25.0;
+    if (sample['probeRoute'] != 'tunnel-proxy') return 25.0;
     if ((sample['networkProfile'] ?? '') != _activeNetworkProfile.storageKey) return 25.0;
     final autoScore = sample['instagramAutoScore'] as num?;
     final autoAt = sample['instagramAutoTestedAt'] as int? ?? 0;
@@ -1715,7 +1723,7 @@ class _HomePageState extends State<HomePage> {
   ClickAiObservation _clickAiObservation(String link) {
     final sample = serviceCompatibility[_compatibilityKey(link)];
     double? serviceScore;
-    if (sample != null &&
+    if (sample != null && sample['probeRoute'] == 'tunnel-proxy' &&
         (sample['networkProfile'] ?? '') == _activeNetworkProfile.storageKey) {
       final testedAt = sample['testedAt'] ?? 0;
       final age = DateTime.now().millisecondsSinceEpoch - testedAt;
@@ -4044,7 +4052,7 @@ class _HomePageState extends State<HomePage> {
                   serviceBusy = true;
                   serviceResults = [];
                   mediaResults = [];
-                  progress = 'آزمون HTTPS و دریافت تصویر از CDNهای تلگرام و اینستاگرام…';
+                  progress = 'آزمون HTTPS و تصویر روی مسیر شبکه دستگاه؛ نتیجه به سرور VPN انتخابی منتسب نمی‌شود…';
                 });
                 try {
                   final testedProfile = selectedConfig;
@@ -4064,7 +4072,7 @@ class _HomePageState extends State<HomePage> {
                     serviceBusy = false;
                     progress = testedProfile == null
                         ? 'نتیجه نمایش داده شد؛ سرور برای ثبت امتیاز مشخص نبود.'
-                        : 'نتیجه HTTPS و دریافت تصویر برای همین پروفایل شبکه ذخیره شد.';
+                        : 'نتیجه مسیر شبکه دستگاه نمایش داده شد؛ تا اتصال آزمونگر به پراکسی محلی، در رتبه‌بندی سرور دخالت داده نمی‌شود.';
                   });
                 } catch (error) {
                   if (dialogContext.mounted) updateDialog(() {
