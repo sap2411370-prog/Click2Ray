@@ -21,7 +21,7 @@ class OpenVpnMtuPolicy {
       return !RegExp(r'^(tun-mtu|mssfix)\b').hasMatch(trimmed);
     }).toList();
     filtered.add('tun-mtu $mtu');
-    if (isUdp) filtered.add('mssfix \${mtu - 40}');
+    if (isUdp) filtered.add('mssfix ' + (mtu - 40).toString());
     return filtered.join('\n');
   }
 }
