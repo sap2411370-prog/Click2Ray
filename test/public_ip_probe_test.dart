@@ -12,13 +12,13 @@ void main() {
       if (request.url.host == 'checkip.amazonaws.com') {
         return http.Response('203.0.113.9\n', 200);
       }
-      return http.Response('198.51.100.4', 200);
+      return http.Response('1.0.0.1', 200);
     });
     final probe = PublicIpProbe(client: client);
     try {
       final result = await probe.fetch();
-      // Documentation-only addresses are not valid public exit IPs.
-      expect(result, isNull);
+      expect(result?.provider, 'ifconfig-me');
+      expect(result?.ip, '1.0.0.1');
     } finally {
       probe.close();
     }
