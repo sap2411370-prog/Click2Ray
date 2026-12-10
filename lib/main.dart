@@ -4695,7 +4695,6 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> _restoreVpnGateCatalogCache() async {
     if (_vpnGateCacheLoaded) return;
-    _vpnGateCacheLoaded = true;
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_vpnGateCacheKey);
@@ -4731,6 +4730,8 @@ class _HomePageState extends State<HomePage> {
       });
     } catch (_) {
       // A damaged or unavailable cache must never prevent a fresh fetch.
+    } finally {
+      _vpnGateCacheLoaded = true;
     }
   }
 
