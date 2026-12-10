@@ -1,0 +1,31 @@
+name: Click2Ray Quality Checks
+
+on:
+  push:
+    branches: [ 'fix/vpngate-cache-and-diagnostics' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: click2ray-quality-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Resolve packages
+        run: flutter pub get
+      - name: Analyze Dart and Flutter code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Run unit tests
+        run: flutter test --reporter expanded
