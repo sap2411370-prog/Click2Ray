@@ -1750,7 +1750,7 @@ class _HomePageState extends State<HomePage> {
     final autoScore = sample?['instagramAutoScore'] as num?;
     final autoAt = sample?['instagramAutoTestedAt'] as int? ?? 0;
     final autoAge = DateTime.now().millisecondsSinceEpoch - autoAt;
-    if (autoScore != null &&
+    if (autoScore != null && sample?['probeRoute'] == 'tunnel-proxy' &&
         (sample?['networkProfile'] ?? '') == _activeNetworkProfile.storageKey &&
         autoAge >= 0 && autoAge <= const Duration(hours: 72).inMilliseconds) {
       instagramScore = autoScore.toDouble();
