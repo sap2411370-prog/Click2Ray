@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:click2ray/core/github_config_hunter.dart';
 
 void main() {
@@ -49,6 +51,32 @@ this is not a config
         'trojan://three@example.org:443';
     expect(hunter.parseSubscriptionContent(body, limit: 2), hasLength(2));
     expect(hunter.parseSubscriptionContent(body, limit: 0), isEmpty);
+  });
+
+  test('oversized feed is rejected without blocking healthy quick feeds', () async {
+    const validVless =
+        'vless://11111111-1111-1111-1111-111111111111@example.com:443?security=tls';
+    const validTrojan = 'trojan://secret@example.org:443';
+    final client = MockClient((request) async {
+      if (request.url.path.endsWith('/sub/vless')) {
+        return http.Response('x' * (1024 * 1024 + 1), 200);
+      }
+      if (request.url.path.endsWith('/sub/vmess')) {
+        return http.Response(validVless, 200);
+      }
+      return http.Response(validTrojan, 200);
+    });
+    final isolatedHunter = InternetConfigHunter(client: client);
+    try {
+      final report = await isolatedHunter.discoverQuick();
+      expect(report.configs, contains(validVless));
+      expect(report.configs, contains(validTrojan));
+      expect(report.sourcesSucceeded, 2);
+      expect(report.errors, hasLength(1));
+      expect(report.errors.single, contains('۱ مگابایت'));
+    } finally {
+      isolatedHunter.close();
+    }
   });
 
   test('allows ordinary public HTTPS and HTTP hostnames', () {
