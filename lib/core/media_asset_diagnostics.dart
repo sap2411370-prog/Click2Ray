@@ -18,8 +18,10 @@ class MediaAssetProbeResult {
       contentType.toLowerCase().startsWith('image/') && bytesReceived > 0;
 }
 
-/// Retrieves small public image assets through the app's active network route.
-/// This is not a test of login, feed loading, or video playback inside the apps.
+/// Retrieves small public image assets through the Android app's system route.
+/// The result is not attributable to the selected VPN server unless the app
+/// is explicitly routed through a local tunnel proxy. It does not test login,
+/// feed loading, or video playback inside the apps.
 class MediaAssetDiagnostics {
   static const assets = <({String name, String url})>[
     (name: 'Instagram · تصویر ثابت', url: 'https://static.cdninstagram.com/rsrc.php/yr/r/rzWiSjZRxk5.webp'),
