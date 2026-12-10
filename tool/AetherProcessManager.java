@@ -1,7 +1,6 @@
 package dev.amirzr.flutter_v2ray_client;
 
 import android.content.Context;
-import android.content.res.AssetManager;
 import android.os.Build;
 import android.util.Log;
 
