@@ -68,9 +68,10 @@ class InternetConfigHunter {
   String _failure(String stage, Object error) {
     if (error is TimeoutException) return '$stage: زمان اتصال تمام شد';
     if (error is http.ClientException) return '$stage: خطای ارتباط HTTP';
+    if (error is FormatException) return '$stage: ${error.message}';
+    if (error is HttpException) return '$stage: ${error.message}';
     return '$stage: ${error.runtimeType}';
   }
-
   String _decodeBody(String body) {
     final trimmed = body.replaceFirst(RegExp(r'^\uFEFF'), '').trim();
     if (_supported.hasMatch(trimmed) ||
