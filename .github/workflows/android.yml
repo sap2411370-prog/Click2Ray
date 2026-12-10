@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -145,3 +145,27 @@ jobs:
           name: Click2Ray-APK
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - name: Read app version
+        if: github.ref == 'refs/heads/feature/click2ray-gold-logo'
+        id: app_version
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^version: *//p' pubspec.yaml | tr -d '\''"'\'')"
+          VERSION="${VERSION%%+*}"
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish official GitHub Release
+        if: github.ref == 'refs/heads/feature/click2ray-gold-logo'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.app_version.outputs.tag }}
+          name: Click2Ray v${{ steps.app_version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: build/app/outputs/flutter-apk/app-release.apk
