@@ -190,6 +190,33 @@ if count != 1:
     raise SystemExit("Could not locate the expected VPN interface method; no source files changed.")
 
 core_manager = core_manager_path.read_text(encoding="utf-8")
+# Do not publish CONNECTED just because startLoop() returned. The native
+# service must confirm that libv2ray actually owns a running core first.
+old_start_state = '''            coreController.startLoop(config, tunFd);
+            V2RAY_STATE = AppConfigs.V2RAY_STATES.V2RAY_CONNECTED;
+            if (isV2rayCoreRunning()) {
+                showNotification(v2rayConfig);
+            }'''
+new_start_state = '''            coreController.startLoop(config, tunFd);
+            long startupDeadline = System.currentTimeMillis() + 5000L;
+            while (!isV2rayCoreRunning() && System.currentTimeMillis() < startupDeadline) {
+                try {
+                    Thread.sleep(100L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted while waiting for Xray core startup", interrupted);
+                }
+            }
+            if (!isV2rayCoreRunning()) {
+                V2RAY_STATE = AppConfigs.V2RAY_STATES.V2RAY_DISCONNECTED;
+                throw new IllegalStateException("Xray startLoop returned but native core is not running");
+            }
+            V2RAY_STATE = AppConfigs.V2RAY_STATES.V2RAY_CONNECTED;
+            showNotification(v2rayConfig);'''
+if old_start_state in core_manager:
+    core_manager = core_manager.replace(old_start_state, new_start_state, 1)
+elif 'Xray startLoop returned but native core is not running' not in core_manager:
+    raise SystemExit("Could not locate native Xray start state transition.")
 old_notification_guard = '''        // Check notification permission for Android 13+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ActivityCompat.checkSelfPermission(context,
