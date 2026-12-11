@@ -217,6 +217,24 @@ if old_start_state in core_manager:
     core_manager = core_manager.replace(old_start_state, new_start_state, 1)
 elif 'Xray startLoop returned but native core is not running' not in core_manager:
     raise SystemExit("Could not locate native Xray start state transition.")
+old_start_failure = '''        } catch (Exception e) {
+            Log.e(V2rayCoreManager.class.getSimpleName(), "startCore failed =>", e);
+            return false;
+        }
+        return true;'''
+new_start_failure = '''        } catch (Exception e) {
+            V2RAY_STATE = AppConfigs.V2RAY_STATES.V2RAY_DISCONNECTED;
+            if (countDownTimer != null) {
+                try { countDownTimer.cancel(); } catch (Exception ignored) {}
+            }
+            Log.e(V2rayCoreManager.class.getSimpleName(), "startCore failed =>", e);
+            return false;
+        }
+        return true;'''
+if old_start_failure in core_manager:
+    core_manager = core_manager.replace(old_start_failure, new_start_failure, 1)
+elif 'V2RAY_STATE = AppConfigs.V2RAY_STATES.V2RAY_DISCONNECTED;' not in core_manager:
+    raise SystemExit("Could not locate native core startup failure handler.")
 old_notification_guard = '''        // Check notification permission for Android 13+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ActivityCompat.checkSelfPermission(context,
