@@ -630,10 +630,9 @@ class _HomePageState extends State<HomePage> {
     final targets = links.take(5).toList();
     final results = await Future.wait(targets.map((link) async {
       try {
-        final parsed = V2ray.parseFromURL(link);
-        final delay = await coreEngine.getServerDelay(
-          config: parsed.getFullConfiguration(),
-        ).timeout(const Duration(milliseconds: 4000));
+        final delay = await _measureConfigDelay(
+          link, timeout: const Duration(seconds: 12),
+        );
         return MapEntry(link, delay > 0 ? delay : -1);
       } catch (_) {
         return MapEntry(link, -1);
