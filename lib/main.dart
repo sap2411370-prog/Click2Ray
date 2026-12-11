@@ -1596,6 +1596,30 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString('click2ray_source_quality', jsonEncode(sourceQualityHistory));
   }
 
+  // All delay measurements share the native Xray core. Serialize them:
+  // concurrent measureOutboundDelay calls can contend for libv2ray resources
+  // and create false timeouts even when the same profile works independently.
+  Future<void> _delayProbeQueue = Future<void>.value();
+
+  Future<int> _measureConfigDelay(
+    String link, {
+    Duration timeout = const Duration(seconds: 12),
+  }) {
+    final completer = Completer<int>();
+    _delayProbeQueue = _delayProbeQueue.catchError((_) {}).then((_) async {
+      try {
+        final parsed = V2ray.parseFromURL(link);
+        final delay = await coreEngine.getServerDelay(
+          config: parsed.getFullConfiguration(),
+        ).timeout(timeout);
+        completer.complete(delay > 0 ? delay : -1);
+      } catch (_) {
+        completer.complete(-1);
+      }
+    });
+    return completer.future;
+  }
+
   void _recordLatencySample(String link, int delay) {
     final now = DateTime.now().millisecondsSinceEpoch;
     final samples = latencyHistory.putIfAbsent(link, () => <int>[]);
@@ -3345,10 +3369,7 @@ class _HomePageState extends State<HomePage> {
       final probeCandidates = newCandidates.take(6).toList();
       final results = await Future.wait(probeCandidates.map((link) async {
         try {
-          final parsed = V2ray.parseFromURL(link);
-          final delay = await coreEngine.getServerDelay(
-            config: parsed.getFullConfiguration(),
-          ).timeout(const Duration(seconds: 5));
+          final delay = await _measureConfigDelay(link, timeout: Duration(seconds: 5));
           return MapEntry(link, delay > 0 ? delay : -1);
         } catch (_) {
           return MapEntry(link, -1);
@@ -3447,10 +3468,7 @@ class _HomePageState extends State<HomePage> {
             'آزمون تأخیر اولیه: ${measured.length} از ${candidates.length}');
         final results = await Future.wait(batch.map((link) async {
           try {
-            final parsed = V2ray.parseFromURL(link);
-            final delay = await coreEngine.getServerDelay(
-              config: parsed.getFullConfiguration(),
-            ).timeout(const Duration(seconds: 15));
+            final delay = await _measureConfigDelay(link, timeout: Duration(seconds: 15));
             return MapEntry(link, delay > 0 ? delay : -1);
           } catch (_) {
             return MapEntry(link, -1);
@@ -3478,10 +3496,7 @@ class _HomePageState extends State<HomePage> {
             'بازآزمایی پایداری دور ${round} از ۳ · ${stabilityCandidates.length} سرور برتر');
         final results = await Future.wait(stabilityCandidates.map((link) async {
           try {
-            final parsed = V2ray.parseFromURL(link);
-            final delay = await coreEngine.getServerDelay(
-              config: parsed.getFullConfiguration(),
-            ).timeout(const Duration(seconds: 7));
+            final delay = await _measureConfigDelay(link, timeout: Duration(seconds: 7));
             return MapEntry(link, delay > 0 ? delay : -1);
           } catch (_) {
             return MapEntry(link, -1);
@@ -4279,10 +4294,7 @@ class _HomePageState extends State<HomePage> {
         final batch = all.skip(start).take(batchSize).toList();
         final results = await Future.wait(batch.map((link) async {
           try {
-            final parser = V2ray.parseFromURL(link);
-            final delay = await coreEngine.getServerDelay(
-              config: parser.getFullConfiguration(),
-            ).timeout(const Duration(seconds: 7));
+            final delay = await _measureConfigDelay(link, timeout: Duration(seconds: 7));
             return MapEntry(link, delay > 0 ? delay : -1);
           } catch (_) {
             return MapEntry(link, -1);
@@ -4375,10 +4387,7 @@ class _HomePageState extends State<HomePage> {
 
     setState(() => testingSingleConfigs.add(link));
     try {
-      final parser = V2ray.parseFromURL(link);
-      final delay = await coreEngine.getServerDelay(
-        config: parser.getFullConfiguration(),
-      ).timeout(const Duration(seconds: 8));
+      final delay = await _measureConfigDelay(link, timeout: Duration(seconds: 8));
       if (!mounted) return;
       setState(() {
         delays[link] = delay > 0 ? delay : -1;
@@ -4430,10 +4439,7 @@ class _HomePageState extends State<HomePage> {
         final batch = nodes.skip(start).take(batchSize).toList();
         final results = await Future.wait(batch.map((link) async {
           try {
-            final parser = V2ray.parseFromURL(link);
-            final delay = await coreEngine.getServerDelay(
-              config: parser.getFullConfiguration(),
-            ).timeout(const Duration(seconds: 7));
+            final delay = await _measureConfigDelay(link, timeout: Duration(seconds: 7));
             return MapEntry(link, delay > 0 ? delay : -1);
           } catch (_) {
             return MapEntry(link, -1);
