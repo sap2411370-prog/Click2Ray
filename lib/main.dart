@@ -2362,69 +2362,18 @@ class _HomePageState extends State<HomePage> {
     await prefs.setInt('click2ray_carrier_profile', selectedCarrier.code);
   }
 
+  // Preserve the parser-generated Xray profile. Only attach the private
+  // Click2Ray IPv6 hint consumed and removed by our native plugin patch.
+  // Rewriting DNS/routing rules here can invalidate otherwise valid profiles
+  // or silently change their server-specific DNS and routing behavior.
   String _runtimeConfig(String source) {
-    try {
-      final decoded = jsonDecode(source);
-      if (decoded is Map<String, dynamic>) {
-        final config = Map<String, dynamic>.from(decoded);
-        final rawDns = config['dns'];
-        final dns = rawDns is Map
-            ? Map<String, dynamic>.from(rawDns)
-            : <String, dynamic>{};
-        final rawServers = dns['servers'];
-        final servers = rawServers is List
-            ? List<dynamic>.from(rawServers)
-            : <dynamic>[];
-        // Keep server-specific/domain-based DNS entries intact. Add the
-        // user's selected resolver as a fallback instead of replacing them.
-        if (!servers.any((server) =>
-            server is String && server.trim() == activeDns)) {
-          servers.add(activeDns);
-        }
-        dns['servers'] = servers;
-        // Select DNS address families to match the native TUN interface.
-        dns['queryStrategy'] = ipv6Enabled ? dnsQueryStrategy : 'UseIPv4';
-        if (ipv6Enabled && !servers.any((server) => server is String && server.trim() == '2606:4700:4700::1111')) {
-          servers.add('2606:4700:4700::1111');
-        }
-        dns['servers'] = servers;
-        config['dns'] = dns;
-        // Consumed by the Android plugin patch before Xray parses the config.
-        config['_click2ray_ipv6'] = ipv6Enabled;
-
-        // The native VpnService treats bypassSubnets as INCLUDED routes,
-        // not exclusions. Keep a full-device tunnel and bypass private LAN
-        // destinations inside Xray routing instead.
-        final routingRaw = config['routing'];
-        final routing = routingRaw is Map
-            ? Map<String, dynamic>.from(routingRaw)
-            : <String, dynamic>{};
-        final rulesRaw = routing['rules'];
-        final rules = rulesRaw is List
-            ? List<dynamic>.from(rulesRaw)
-            : <dynamic>[];
-        if (bypassLan) {
-          const privateLanCidrs = <String>[
-            '10.0.0.0/8',
-            '172.16.0.0/12',
-            '192.168.0.0/16',
-            '169.254.0.0/16',
-            'fc00::/7',
-            'fe80::/10',
-          ];
-          rules.insert(0, <String, dynamic>{
-            'type': 'field',
-            'ip': privateLanCidrs,
-            'outboundTag': 'direct',
-          });
-        }
-        routing['domainStrategy'] = smartRoutingEnabled ? domainStrategy : 'AsIs';
-        routing['rules'] = rules;
-        config['routing'] = routing;
-        return jsonEncode(config);
-      }
-    } catch (_) {}
-    return source;
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('ساختار پیکربندی Xray معتبر نیست');
+    }
+    final config = Map<String, dynamic>.from(decoded);
+    config['_click2ray_ipv6'] = ipv6Enabled;
+    return jsonEncode(config);
   }
 
   Future<void> _exportBackup() async {
@@ -3501,7 +3450,7 @@ class _HomePageState extends State<HomePage> {
             final parsed = V2ray.parseFromURL(link);
             final delay = await coreEngine.getServerDelay(
               config: parsed.getFullConfiguration(),
-            ).timeout(const Duration(seconds: 7));
+            ).timeout(const Duration(seconds: 15));
             return MapEntry(link, delay > 0 ? delay : -1);
           } catch (_) {
             return MapEntry(link, -1);
