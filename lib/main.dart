@@ -240,65 +240,10 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString('click2ray_custom_dns', customDns);
   }
 
-  String _runtimeConfig(String source) {
-    try {
-      final decoded = jsonDecode(source);
-      if (decoded is Map<String, dynamic>) {
-        final config = Map<String, dynamic>.from(decoded);
-        final rawDns = config['dns'];
-        final dns = rawDns is Map
-            ? Map<String, dynamic>.from(rawDns)
-            : <String, dynamic>{};
-        final rawServers = dns['servers'];
-        final servers = rawServers is List
-            ? List<dynamic>.from(rawServers)
-            : <dynamic>[];
-        // Keep server-specific/domain-based DNS entries intact. Add the
-        // user's selected resolver as a fallback instead of replacing them.
-        if (!servers.any((server) =>
-            server is String && server.trim() == activeDns)) {
-          servers.add(activeDns);
-        }
-        dns['servers'] = servers;
-        // The current Android VpnService deliberately sinks IPv6 instead of
-        // forwarding it through the Xray TUN. Keep DNS answers IPv4-only so
-        // apps do not receive unreachable AAAA destinations on this engine.
-        dns['queryStrategy'] = 'UseIPv4';
-        config['dns'] = dns;
-
-        // The native VpnService treats bypassSubnets as INCLUDED routes,
-        // not exclusions. Keep a full-device tunnel and bypass private LAN
-        // destinations inside Xray routing instead.
-        final routingRaw = config['routing'];
-        final routing = routingRaw is Map
-            ? Map<String, dynamic>.from(routingRaw)
-            : <String, dynamic>{};
-        final rulesRaw = routing['rules'];
-        final rules = rulesRaw is List
-            ? List<dynamic>.from(rulesRaw)
-            : <dynamic>[];
-        if (bypassLan) {
-          const privateLanCidrs = <String>[
-            '10.0.0.0/8',
-            '172.16.0.0/12',
-            '192.168.0.0/16',
-            '169.254.0.0/16',
-            'fc00::/7',
-            'fe80::/10',
-          ];
-          rules.insert(0, <String, dynamic>{
-            'type': 'field',
-            'ip': privateLanCidrs,
-            'outboundTag': 'direct',
-          });
-        }
-        routing['rules'] = rules;
-        config['routing'] = routing;
-        return jsonEncode(config);
-      }
-    } catch (_) {}
-    return source;
-  }
+  // Keep the parser-generated Xray configuration byte-for-byte intact.
+  // Mutating DNS/routing here can invalidate otherwise-working share links
+  // (for example by injecting an outboundTag that the config does not define).
+  String _runtimeConfig(String source) => source;
 
   Future<void> _exportBackup() async {
     final backup = <String, dynamic>{
@@ -760,8 +705,9 @@ class _HomePageState extends State<HomePage> {
     final all = <String>{...groups.values.expand((e) => e)};
     if (all.isEmpty) return;
     setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
-    // تست هم‌زمان ۱۲ سرور؛ تعادل سرعت بالا با جلوگیری از فشار بیش از حد به موتور VPN.
-    const batchSize = 4; // Keep native core delay probes from saturating the VPN service.
+    // Xray delay probes share native core resources. Run one at a time:
+    // parallel probes can interfere with each other and report false failures.
+    const batchSize = 1;
     for (final groupEntry in groups.entries) {
       final items = groupEntry.value.toSet().toList();
       for (var start = 0; start < items.length; start += batchSize) {
@@ -769,7 +715,7 @@ class _HomePageState extends State<HomePage> {
       final results = await Future.wait(batch.map((link) async {
         try {
           final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 15));
           return MapEntry(link, delay > 0 ? delay : -1);
         } catch (_) { return MapEntry(link, -1); }
       }));
