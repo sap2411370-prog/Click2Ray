@@ -2,7 +2,7 @@ name: Build Click2Ray APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, test/write-access-2026-12-20 ]
   workflow_dispatch:
 
 permissions:
