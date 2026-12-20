@@ -493,10 +493,15 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> connectToBestServer() async {
     if (connected || connectionBusy) return;
-    final ranked = _healthyServersBySpeed();
+    var ranked = _healthyServersBySpeed();
     if (ranked.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا «تست همه» را اجرا کنید تا بهترین سرور مشخص شود.')));
-      return;
+      await testAllConfigs();
+      if (!mounted || connected || connectionBusy) return;
+      ranked = _healthyServersBySpeed();
+      if (ranked.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('در تست سریع سرور پاسخ‌گو پیدا نشد؛ اشتراک‌ها را تازه‌سازی یا بعداً دوباره امتحان کنید.')));
+        return;
+      }
     }
     final best = ranked.first;
     final old = selectedConfig;
@@ -690,7 +695,7 @@ class _HomePageState extends State<HomePage> {
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
     await _saveAllConfigs();
-    if (totalNodes > 0) await testAllConfigs();
+    // Do not automatically run a long server scan after refreshing subscriptions.
   }
 
   int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length) +
@@ -698,53 +703,44 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> testAllConfigs() async {
     if (testing || !engineReady) return;
-    final groups = <String, List<String>>{
-      for (final feed in feeds) feed['name']!: (nodesByFeed[feed['name']!] ?? <String>[]),
-      ...personalGroups,
-    };
-    final all = <String>{...groups.values.expand((e) => e)};
-    if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
-    // Xray delay probes share native core resources. Run one at a time:
-    // parallel probes can interfere with each other and report false failures.
-    const batchSize = 1;
-    for (final groupEntry in groups.entries) {
-      final items = groupEntry.value.toSet().toList();
-      for (var start = 0; start < items.length; start += batchSize) {
-        final batch = items.skip(start).take(batchSize).toList();
-      final results = await Future.wait(batch.map((link) async {
+    final all = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+    }.toList();
+    if (all.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('ابتدا اشتراک‌ها را به‌روزرسانی یا کانفیگ وارد کنید.')),
+      );
+      return;
+    }
+    // Xray probes share native resources: run sequentially and keep the shortlist small.
+    final candidates = List<String>.from(all)
+      ..sort((a, b) => (delays[a] ?? 1 << 30).compareTo(delays[b] ?? 1 << 30));
+    final shortlist = candidates.take(6).toList(growable: false);
+    setState(() { testing = true; testedCount = 0; info = 'تست سریع ' + shortlist.length.toString() + ' سرور منتخب…'; });
+    try {
+      for (final link in shortlist) {
+        var measured = -1;
         try {
           final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 15));
-          return MapEntry(link, delay > 0 ? delay : -1);
-        } catch (_) { return MapEntry(link, -1); }
-      }));
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 4));
+          if (delay > 0) measured = delay;
+        } catch (_) { measured = -1; }
         if (!mounted) return;
         setState(() {
-          for (final result in results) {
-            if (result.value > 0) {
-              delays[result.key] = result.value;
-              hiddenNodes.remove(result.key);
-            } else {
-              // خطای موقت شبکه یا محدودیت تست نباید کانفیگ را از اشتراک کاربر حذف کند.
-              // مقدار منفی یعنی در آخرین آزمایش پاسخ نگرفته؛ کانفیگ برای تست بعدی باقی می‌ماند.
-              delays[result.key] = -1;
-              hiddenNodes.remove(result.key);
-            }
-          }
-          testedCount += batch.length;
-          info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
+          delays[link] = measured;
+          hiddenNodes.remove(link);
+          testedCount++;
+          info = 'تست سریع سرورها · ' + testedCount.toString() + ' از ' + shortlist.length.toString();
         });
       }
+      await _saveAllConfigs();
+      if (!mounted) return;
+      final healthy = shortlist.where((link) => (delays[link] ?? -1) > 0).length;
+      setState(() { info = healthy.toString() + ' سرور پاسخ‌گو از ' + shortlist.length.toString() + ' سرور منتخب؛ سایر کانفیگ‌ها حذف نشدند.'; });
+    } finally {
+      if (mounted) setState(() => testing = false);
     }
-    await _savePersonalConfigs();
-    await _saveAllConfigs();
-    if (mounted) setState(() {
-      testing = false;
-      final healthy = delays.values.where((value) => value > 0).length;
-      final failed = delays.values.where((value) => value < 0).length;
-      info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
-    });
   }
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
@@ -776,7 +772,7 @@ class _HomePageState extends State<HomePage> {
       ]),
       actions: [
         IconButton(tooltip: 'وارد کردن از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
-        IconButton(tooltip: 'تست سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
+        IconButton(tooltip: 'تست سریع سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
         IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
       ],
     ),
@@ -859,7 +855,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 12),
             ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 5)),
             const SizedBox(height: 5),
-            Text('آزمایش $testedCount از $totalNodes سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+            Text('تست سریع $testedCount از 6 سرور منتخب', style: const TextStyle(fontSize: 10, color: Colors.white60)),
           ],
         ]),
       ),
@@ -874,7 +870,7 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 20),
       Row(children: [
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
+        TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست سریع')),
       ]),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
