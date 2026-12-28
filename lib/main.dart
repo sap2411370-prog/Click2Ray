@@ -338,7 +338,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> _deleteConfig(String group, String link, {required bool personal}) async {
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('حذف کانفیگ'),
-      content: const Text('این کانفیگ از گروه حذف شود؟'),
+      content: const Text('این کانفیگ از فهرست این گروه پنهان شود؟ در صورت نیاز می‌توانید بعداً آن را دوباره آزمایش و بازیابی کنید.'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
         FilledButton(onPressed: () => Navigator.pop(ctx, true),
@@ -930,7 +930,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
     }
     if (link.toLowerCase().startsWith('vmess://')) {
       try {
-        final raw = link.substring(8).split('#').first;
+        final raw = link.substring(8).split('#').first
+            .replaceAll('-', '+').replaceAll('_', '/');
         final decoded = utf8.decode(base64.decode(base64.normalize(raw)), allowMalformed: true);
         final data = jsonDecode(decoded);
         if (data is Map && data['ps'] != null) parts.add(data['ps'].toString());
@@ -943,6 +944,27 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
       'انگلیس': [RegExp(r'🇬🇧'), RegExp(r'(^|[^a-z])(united kingdom|great britain|britain|england)([^a-z]|$)')],
       'آمریکا': [RegExp(r'🇺🇸'), RegExp(r'(^|[^a-z])(united states|usa|america)([^a-z]|$)')],
       'سوئد': [RegExp(r'🇸🇪'), RegExp(r'(^|[^a-z])(sweden|sverige)([^a-z]|$)')],
+      'هلند': [RegExp(r'🇳🇱'), RegExp(r'(^|[^a-z])(netherlands|holland)([^a-z]|$)')],
+      'ترکیه': [RegExp(r'🇹🇷'), RegExp(r'(^|[^a-z])(turkey|türkiye)([^a-z]|$)')],
+      'کانادا': [RegExp(r'🇨🇦'), RegExp(r'(^|[^a-z])canada([^a-z]|$)')],
+      'سوئیس': [RegExp(r'🇨🇭'), RegExp(r'(^|[^a-z])(switzerland|swiss)([^a-z]|$)')],
+      'ایتالیا': [RegExp(r'🇮🇹'), RegExp(r'(^|[^a-z])italy([^a-z]|$)')],
+      'اسپانیا': [RegExp(r'🇪🇸'), RegExp(r'(^|[^a-z])spain([^a-z]|$)')],
+      'لهستان': [RegExp(r'🇵🇱'), RegExp(r'(^|[^a-z])poland([^a-z]|$)')],
+      'فنلاند': [RegExp(r'🇫🇮'), RegExp(r'(^|[^a-z])finland([^a-z]|$)')],
+      'نروژ': [RegExp(r'🇳🇴'), RegExp(r'(^|[^a-z])norway([^a-z]|$)')],
+      'ژاپن': [RegExp(r'🇯🇵'), RegExp(r'(^|[^a-z])japan([^a-z]|$)')],
+      'سنگاپور': [RegExp(r'🇸🇬'), RegExp(r'(^|[^a-z])singapore([^a-z]|$)')],
+      'روسیه': [RegExp(r'🇷🇺'), RegExp(r'(^|[^a-z])russia([^a-z]|$)')],
+      'اوکراین': [RegExp(r'🇺🇦'), RegExp(r'(^|[^a-z])ukraine([^a-z]|$)')],
+      'اتریش': [RegExp(r'🇦🇹'), RegExp(r'(^|[^a-z])austria([^a-z]|$)')],
+      'بلژیک': [RegExp(r'🇧🇪'), RegExp(r'(^|[^a-z])belgium([^a-z]|$)')],
+      'چک': [RegExp(r'🇨🇿'), RegExp(r'(^|[^a-z])(czech|czechia)([^a-z]|$)')],
+      'رومانی': [RegExp(r'🇷🇴'), RegExp(r'(^|[^a-z])romania([^a-z]|$)')],
+      'هند': [RegExp(r'🇮🇳'), RegExp(r'(^|[^a-z])india([^a-z]|$)')],
+      'امارات': [RegExp(r'🇦🇪'), RegExp(r'(^|[^a-z])(uae|united arab emirates)([^a-z]|$)')],
+      'هنگ‌کنگ': [RegExp(r'🇭🇰'), RegExp(r'(^|[^a-z])hong kong([^a-z]|$)')],
+      'کره جنوبی': [RegExp(r'🇰🇷'), RegExp(r'(^|[^a-z])(south korea|korea)([^a-z]|$)')],
     };
     for (final entry in checks.entries) {
       if (entry.value.any((pattern) => pattern.hasMatch(value))) return entry.key;
@@ -1265,7 +1287,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
                   onPressed: () => _deleteConfig(title, visible[i], personal: personal)),
               ]),
             )),
-          if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
+          if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای حذف‌شده از فهرست (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
             children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
               try {
                 final p = V2ray.parseFromURL(link);
