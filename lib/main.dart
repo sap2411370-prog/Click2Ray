@@ -424,9 +424,15 @@ class _HomePageState extends State<HomePage> {
         if (remaining.isNotEmpty) selectedConfig = remaining.first;
       }
       if (removed.contains(previousConfig)) previousConfig = null;
+      final remainingLinks = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      };
       for (final link in removed) {
-        delays.remove(link);
-        _testedAt.remove(link);
+        if (!remainingLinks.contains(link)) {
+          delays.remove(link);
+          _testedAt.remove(link);
+        }
       }
     });
     if (personal) await _savePersonalConfigs();
@@ -459,8 +465,14 @@ class _HomePageState extends State<HomePage> {
         if (remaining.isNotEmpty) selectedConfig = remaining.first;
       }
       if (previousConfig == link) previousConfig = null;
-      delays.remove(link);
-      _testedAt.remove(link);
+      final stillAvailable = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      }.contains(link);
+      if (!personal || !stillAvailable) {
+        delays.remove(link);
+        _testedAt.remove(link);
+      }
     });
     if (personal) await _savePersonalConfigs();
     await _saveHiddenNodes();
@@ -1358,7 +1370,8 @@ class _HomePageState extends State<HomePage> {
         selectedConfig = available.isEmpty ? null : available.first;
       }
       if (previousConfig != null && !available.contains(previousConfig)) previousConfig = null;
-      final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
+      final total = grouped.values.expand((items) => items)
+          .where((link) => !hiddenNodes.contains(link)).toSet().length;
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
@@ -1367,7 +1380,8 @@ class _HomePageState extends State<HomePage> {
     if (mounted && errors.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${errors.length} منبع ناموفق بود؛ داده قبلی حفظ شد.')));
   }
 
-  int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
+  int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}
+      .where((link) => !hiddenNodes.contains(link)).length;
   int get healthyNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}
       .where((link) => !hiddenNodes.contains(link) && (delays[link] ?? -1) > 0 && _hasFreshTest(link)).length;
 
