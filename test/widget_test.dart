@@ -100,6 +100,13 @@ void networkConfigTests() {
       expect(NetworkConfig.isPublicInternetAddress('192.52.193.1'), isTrue);
       expect(NetworkConfig.isPublicInternetAddress('192.175.48.1'), isTrue);
       expect(NetworkConfig.isPublicInternetAddress('2001:4860:4860::8888'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:1::1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:1::2'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:1::3'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:3::1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:4:112::1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:20::1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:30::1'), isTrue);
       expect(NetworkConfig.isPublicInternetAddress('2606:4700:4700::1111'), isTrue);
       for (final address in [
         '10.0.0.1',
@@ -118,7 +125,7 @@ void networkConfigTests() {
         'fc00::1',
         '2001:0000::1',
         '2001:0100::1',
-        '2001:0020::1',
+        '2001:0002::1',
         '2001:db8::1',
         '2002::1',
         '3fff::1',
