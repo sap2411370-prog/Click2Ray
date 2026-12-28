@@ -5,7 +5,7 @@ class ConfigText {
   static const int maxSubscriptionBytes = 2 * 1024 * 1024;
 
   static final RegExp _scheme = RegExp(
-    r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://',
+    r'^(vless|vmess|trojan|ss|socks|hy|hy2|hysteria|hysteria2)://',
     caseSensitive: false,
   );
 
@@ -17,13 +17,14 @@ class ConfigText {
     if (utf8.encode(body).length > maxSubscriptionBytes) {
       throw const FormatException('حجم اشتراک بیشتر از ۲ مگابایت است');
     }
-    final value = body.trim();
+    final value = body.replaceFirst('\uFEFF', '').trim();
     if (value.isEmpty) {
       throw const FormatException('اشتراک خالی است');
     }
     if (value.contains('://')) return value;
     try {
-      final compact = value.replaceAll(RegExp(r'\s+'), '');
+      final compact = value.replaceAll(RegExp(r'\s+'), '')
+          .replaceAll('-', '+').replaceAll('_', '/');
       final decoded = utf8.decode(
         base64.decode(base64.normalize(compact)),
         allowMalformed: true,
