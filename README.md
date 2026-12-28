@@ -4,7 +4,7 @@
 
 ## امکانات فعلی
 - دریافت اشتراک از سه منبع پیش‌فرض RadarHub، Verified Iran و Mixed Iran
-- پشتیبانی از لینک‌های VLESS، VMess، Trojan، Shadowsocks، Hysteria2 و TUIC
+- پشتیبانی از لینک‌های VLESS، VMess، Trojan، Shadowsocks، SOCKS و Hysteria/Hysteria2
 - افزودن کانفیگ دستی، از کلیپ‌بورد یا QR
 - گروه‌های شخصی و امکان حذف گروه/کانفیگ شخصی
 - سه گروه منبع اصلی دائمی هستند و قابل حذف نیستند
