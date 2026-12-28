@@ -463,7 +463,7 @@ class _HomePageState extends State<HomePage> {
       final response = await client.send(request)
           .timeout(const Duration(seconds: 25));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw HttpException('HTTP ${response.statusCode}');
+        throw FormatException('HTTP ${response.statusCode}');
       }
       final bytes = <int>[];
       await for (final chunk in response.stream.timeout(
