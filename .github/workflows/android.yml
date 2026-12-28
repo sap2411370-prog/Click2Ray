@@ -24,6 +24,10 @@ jobs:
           flutter-version: '3.50.4'
           channel: stable
           cache: true
+      - name: Generate Android project files
+        run: flutter create --platforms=android --project-name click2ray --org com.click2ray .
+      - name: Enforce Android secure-storage requirements
+        run: dart run tool/prepare_android.dart
       - name: Resolve packages
         run: flutter pub get
       - name: Analyze
