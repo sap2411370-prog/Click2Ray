@@ -233,7 +233,7 @@ class _HomePageState extends State<HomePage> {
     final raw = scanned.trim();
     final configPattern = RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false);
     final links = <String>{};
-    if (configPattern.hasMatch(raw)) {
+    if (configPattern.hasMatch(raw) && _isValidConfig(raw)) {
       links.add(raw);
     } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
       try {
@@ -255,7 +255,7 @@ class _HomePageState extends State<HomePage> {
         }
         for (final line in body.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
-          if (configPattern.hasMatch(item)) links.add(item);
+          if (configPattern.hasMatch(item) && _isValidConfig(item)) links.add(item);
         }
       } catch (e) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -739,6 +739,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
+      _connectionAttempt++;
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
       try {
@@ -834,7 +835,7 @@ class _HomePageState extends State<HomePage> {
     final raw = data?.text ?? '';
     final parsed = raw.split(RegExp(r'\r?\n'))
       .map((e) => e.trim())
-      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e))
+      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e) && _isValidConfig(e))
       .toSet().toList();
     if (parsed.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ معتبری در حافظه کپی پیدا نشد')));
@@ -881,8 +882,8 @@ class _HomePageState extends State<HomePage> {
         final sourceNodes = <String>{};
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
-          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
-            sourceNodes.add(item);
+          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item) || !_isValidConfig(item)) continue;
+          sourceNodes.add(item);
         }
         if (sourceNodes.isEmpty) {
           errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
