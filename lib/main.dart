@@ -875,59 +875,51 @@ class _HomePageState extends State<HomePage> {
   int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
 
   Future<void> testAllConfigs() async {
-    if (testing || !engineReady) return;
-    final groups = <String, List<String>>{
-      for (final feed in feeds) feed['name']!: (nodesByFeed[feed['name']!] ?? <String>[]),
-      ...personalGroups,
-    };
-    final all = <String>{...groups.values.expand((e) => e)};
+    if (testing || !engineReady || connectionBusy) return;
+    final all = <String>{...nodesByFeed.values.expand((x) => x), ...personalGroups.values.expand((x) => x)}.toList();
     if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
-    // Xray delay probes share native core resources. Run one at a time:
-    // parallel probes can interfere with each other and report false failures.
-    const batchSize = 1;
-    for (final groupEntry in groups.entries) {
-      final items = groupEntry.value.toSet().toList();
-      for (var start = 0; start < items.length; start += batchSize) {
-        final batch = items.skip(start).take(batchSize).toList();
-      final results = await Future.wait(batch.map((link) async {
-        try {
-          final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 15));
-          return MapEntry(link, delay > 0 ? delay : -1);
-        } catch (_) { return MapEntry(link, -1); }
-      }));
-        if (!mounted) return;
-        setState(() {
-          for (final result in results) {
-            if (result.value > 0) {
-              delays[result.key] = result.value;
-              hiddenNodes.remove(result.key);
-            } else {
-              // خطای موقت شبکه یا محدودیت تست نباید کانفیگ را از اشتراک کاربر حذف کند.
-              // مقدار منفی یعنی در آخرین آزمایش پاسخ نگرفته؛ کانفیگ برای تست بعدی باقی می‌ماند.
-              delays[result.key] = -1;
-              hiddenNodes.remove(result.key);
-            }
-          }
-          testedCount += batch.length;
-          info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
-        });
-      }
+    final now = DateTime.now();
+    final queue = all.where((link) {
+      final at = _testedAt[link];
+      return (delays[link] ?? -1) <= 0 || at == null || now.difference(at) > const Duration(minutes: 10);
+    }).toList();
+    if (queue.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست هنوز تازه هستند.')));
+      return;
     }
-    await _savePersonalConfigs();
-    await _saveAllConfigs();
-    if (mounted) setState(() {
+    cancelTesting = false;
+    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = 'آزمایش سرورها…'; });
+    const concurrency = 3;
+    for (var offset = 0; offset < queue.length; offset += concurrency) {
+      if (cancelTesting || !mounted) break;
+      final batch = queue.skip(offset).take(concurrency).toList();
+      await Future.wait(batch.map((link) async {
+        try {
+          final p = V2ray.parseFromURL(link);
+          final d = await v2ray.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 7));
+          if (!mounted) return;
+          setState(() { delays[link] = d > 0 ? d : -1; _testedAt[link] = DateTime.now(); });
+        } catch (_) {
+          if (!mounted) return;
+          setState(() { delays[link] = -1; _testedAt[link] = DateTime.now(); });
+        }
+      }));
+      if (!mounted) return;
+      setState(() { testedCount = (offset + batch.length).clamp(0, queue.length); info = 'در حال تست · $testedCount از ${queue.length}'; });
+    }
+    if (!mounted) return;
+    setState(() {
       testing = false;
-      final healthy = delays.values.where((value) => value > 0).length;
-      final failed = delays.values.where((value) => value < 0).length;
-      info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
+      final healthy = queue.where((link) => (delays[link] ?? -1) > 0).length;
+      info = cancelTesting ? 'آزمایش متوقف شد · $testedCount از ${queue.length}' : 'تست پایان یافت · $healthy سرور پاسخ‌گو از $testedCount سرور بررسی‌شده';
     });
+    await _saveTestCache();
+    await _saveAllConfigs();
   }
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
+    result.sort((a, b) { final x = delays[a] ?? -1; final y = delays[b] ?? -1; final rx = x > 0 ? x : 2000000; final ry = y > 0 ? y : 2000000; return rx.compareTo(ry); });
     return result;
   }
 
@@ -1035,9 +1027,9 @@ class _HomePageState extends State<HomePage> {
           ]),
           if (testing) ...[
             const SizedBox(height: 12),
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 5)),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: testTotalCount == 0 ? null : testedCount / testTotalCount, minHeight: 5)),
             const SizedBox(height: 5),
-            Text('آزمایش $testedCount از $totalNodes سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
+            Text('آزمایش $testedCount از $testTotalCount سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
           ],
         ]),
       ),
@@ -1052,7 +1044,7 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 20),
       Row(children: [
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
+        TextButton.icon(onPressed: testing ? () => setState(() => cancelTesting = true) : testAllConfigs, icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18), label: Text(testing ? 'توقف تست' : 'تست سرورها')),
       ]),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
