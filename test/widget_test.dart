@@ -14,6 +14,9 @@ void main() {
 
     test('matches supported schemes without case sensitivity', () {
       expect(ConfigText.hasSupportedScheme('VLESS://example'), isTrue);
+      expect(ConfigText.hasSupportedScheme('socks://127.0.0.1:1080'), isTrue);
+      expect(ConfigText.hasSupportedScheme('hysteria://example'), isTrue);
+      expect(ConfigText.hasSupportedScheme('tuic://example'), isFalse);
       expect(ConfigText.hasSupportedScheme('https://example'), isFalse);
     });
 
@@ -21,6 +24,12 @@ void main() {
       const source = 'vless://one\nvmess://two';
       final encoded = base64.encode(utf8.encode(source));
       expect(ConfigText.decodeSubscription(encoded), source);
+    });
+
+    test('decodes URL-safe base64 and strips a UTF-8 BOM', () {
+      const source = '\uFEFFvless://one';
+      final encoded = base64Url.encode(utf8.encode(source)).replaceAll('=', '');
+      expect(ConfigText.decodeSubscription(encoded), 'vless://one');
     });
 
     test('accepts plain-text subscription', () {
