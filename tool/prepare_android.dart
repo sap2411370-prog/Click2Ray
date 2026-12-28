@@ -9,6 +9,24 @@ Future<void> main() async {
   }
 
   var manifestText = await manifest.readAsString();
+  const permissions = [
+    'android.permission.INTERNET',
+    'android.permission.REQUEST_INSTALL_PACKAGES',
+  ];
+  for (final permission in permissions) {
+    final declaration = '<uses-permission android:name="$permission" />';
+    if (!manifestText.contains('android:name="$permission"')) {
+      final applicationIndex = manifestText.indexOf('<application');
+      if (applicationIndex < 0) {
+        throw StateError('Android application element was not found.');
+      }
+      manifestText = manifestText.replaceRange(
+        applicationIndex,
+        applicationIndex,
+        '    $declaration\\n    ',
+      );
+    }
+  }
   final applicationTag = RegExp(r'<application\b[\s\S]*?>');
   final match = applicationTag.firstMatch(manifestText);
   if (match == null) {
@@ -57,5 +75,10 @@ Future<void> main() async {
       .hasMatch(verifiedManifest)) {
     throw StateError('Android backup protection was not applied.');
   }
-  stdout.writeln('Android settings verified: minSdk=$requiredMinSdk, allowBackup=false.');
+  for (final permission in permissions) {
+    if (!verifiedManifest.contains('android:name="$permission"')) {
+      throw StateError('Required Android permission was not applied: $permission');
+    }
+  }
+  stdout.writeln('Android settings verified: minSdk=$requiredMinSdk, allowBackup=false, update install permissions present.');
 }
