@@ -267,7 +267,7 @@ class _HomePageState extends State<HomePage> {
           final saved = decoded[feed['name']];
           if (saved is List) {
             nodesByFeed[feed['name']!] = saved.whereType<String>()
-                .where(_isValidConfig).toList();
+                .where(_isValidConfig).toSet().toList();
           }
         }
         final all = nodesByFeed.values.expand((e) => e)
@@ -623,7 +623,7 @@ class _HomePageState extends State<HomePage> {
           final values = sourceData[feed['name']];
           if (values is List) {
             restoredFeeds[feed['name']!] = values.whereType<String>()
-                .where(_isValidConfig).toList();
+                .where(_isValidConfig).toSet().toList();
           }
         }
       }
