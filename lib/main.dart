@@ -178,6 +178,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadSavedFeeds() async {
+    await _loadHiddenNodes();
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('click2ray_subscription_groups');
     if (raw == null) return;
@@ -187,7 +188,10 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         for (final feed in feeds) {
           final saved = decoded[feed['name']];
-          if (saved is List) nodesByFeed[feed['name']!] = saved.cast<String>();
+          if (saved is List) {
+            nodesByFeed[feed['name']!] = saved.cast<String>()
+                .where((link) => !hiddenNodes.contains(link)).toList();
+          }
         }
         final all = nodesByFeed.values.expand((e) => e).toList();
         final savedSelected = prefs.getString('click2ray_selected_config');
@@ -225,14 +229,9 @@ class _HomePageState extends State<HomePage> {
     } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
       try {
         if (!raw.startsWith('https://')) throw Exception('لینک اشتراک باید HTTPS باشد');
-        final response = await http.get(Uri.parse(raw),
-          headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'})
-          .timeout(const Duration(seconds: 20));
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          throw Exception('HTTP ${response.statusCode}');
-        }
-        if (response.bodyBytes.length > 2 * 1024 * 1024) throw Exception('حجم اشتراک بیشتر از ۲ مگابایت است');
-        final body = ConfigText.decodeSubscription(response.body);
+        final body = ConfigText.decodeSubscription(
+          await _fetchSubscriptionBody(Uri.parse(raw)),
+        );
         for (final item in ConfigText.extractLinks(body)) {
           if (_isValidConfig(item)) links.add(item);
         }
@@ -293,7 +292,10 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       final removed = personalGroups.remove(title) ?? <String>[];
       if (removed.contains(selectedConfig)) selectedConfig = null;
-      for (final link in removed) { delays.remove(link); }
+      for (final link in removed) {
+        delays.remove(link);
+        _testedAt.remove(link);
+      }
     });
     if (personal) await _savePersonalConfigs();
     await _saveAllConfigs();
@@ -317,6 +319,7 @@ class _HomePageState extends State<HomePage> {
       if (!personal) hiddenNodes.add(link);
       if (selectedConfig == link) selectedConfig = null;
       delays.remove(link);
+      _testedAt.remove(link);
     });
     if (personal) await _savePersonalConfigs();
     await _saveHiddenNodes();
@@ -422,10 +425,72 @@ class _HomePageState extends State<HomePage> {
     await prefs.setString('click2ray_custom_dns', customDns);
   }
 
-  // Keep the parser-generated Xray configuration byte-for-byte intact.
-  // Mutating DNS/routing here can invalidate otherwise-working share links
-  // (for example by injecting an outboundTag that the config does not define).
-  String _runtimeConfig(String source) => source;
+  // The plugin's own API documents DNS as a top-level Xray config section.
+  // Preserve every other parser-generated field and only replace DNS servers.
+  String _runtimeConfig(String source) {
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('ساختار پیکربندی Xray معتبر نیست');
+    }
+    final existingDns = decoded['dns'];
+    final dns = existingDns is Map
+        ? Map<String, dynamic>.from(existingDns)
+        : <String, dynamic>{};
+    dns['servers'] = <String>[activeDns];
+    decoded['dns'] = dns;
+    return jsonEncode(decoded);
+  }
+
+  static const List<String> _bypassLanSubnets = <String>[
+    '0.0.0.0/5', '8.0.0.0/7', '11.0.0.0/8', '12.0.0.0/6',
+    '16.0.0.0/4', '32.0.0.0/3', '64.0.0.0/2', '128.0.0.0/3',
+    '160.0.0.0/5', '168.0.0.0/6', '172.0.0.0/12', '172.32.0.0/11',
+    '172.64.0.0/10', '172.128.0.0/9', '173.0.0.0/8', '174.0.0.0/7',
+    '176.0.0.0/4', '192.0.0.0/9', '192.128.0.0/11', '192.160.0.0/13',
+    '192.169.0.0/16', '192.170.0.0/15', '192.172.0.0/14', '192.176.0.0/12',
+    '192.192.0.0/10', '193.0.0.0/8', '194.0.0.0/7', '196.0.0.0/6',
+    '200.0.0.0/5', '208.0.0.0/4', '240.0.0.0/4',
+  ];
+
+  Future<String> _fetchSubscriptionBody(Uri uri) async {
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', uri)
+        ..headers.addAll(const {
+          'User-Agent': 'Click2Ray/1.0',
+          'Accept': 'text/plain,*/*',
+        });
+      final response = await client.send(request)
+          .timeout(const Duration(seconds: 25));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      final bytes = <int>[];
+      await for (final chunk in response.stream.timeout(
+        const Duration(seconds: 25),
+      )) {
+        if (bytes.length + chunk.length > ConfigText.maxSubscriptionBytes) {
+          throw const FormatException('حجم اشتراک بیشتر از ۲ مگابایت است');
+        }
+        bytes.addAll(chunk);
+      }
+      return utf8.decode(bytes, allowMalformed: true);
+    } finally {
+      client.close();
+    }
+  }
+
+  bool _isValidIpv4(String value) {
+    final parts = value.split('.');
+    if (parts.length != 4) return false;
+    for (final part in parts) {
+      final octet = int.tryParse(part);
+      if (octet == null || octet < 0 || octet > 255 || part.isEmpty) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   Future<void> _exportBackup() async {
     final backup = <String, dynamic>{
@@ -495,6 +560,7 @@ class _HomePageState extends State<HomePage> {
         selectedConfig = restoredSelected;
         hiddenNodes..clear()..addAll(restoredHidden);
         delays.clear();
+        _testedAt.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان بازیابی شد؛ برای بررسی سرورها «تست همه» را اجرا کنید.')));
     } catch (e) {
@@ -548,7 +614,7 @@ class _HomePageState extends State<HomePage> {
       )));
     if (ok != true) return;
     final address = custom.text.trim();
-    if (dns == 'custom' && !RegExp(r'^[0-9]{1,3}([.][0-9]{1,3}){3}$').hasMatch(address)) {
+    if (dns == 'custom' && !_isValidIpv4(address)) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IPv4 معتبر وارد کنید')));
       return;
     }
@@ -752,7 +818,7 @@ class _HomePageState extends State<HomePage> {
         blockedApps: excludedApps.toList(),
         // Do not pass BYPASS_SUBNETS: the plugin currently maps those
         // entries to included VPN routes, which can route only LAN traffic.
-        bypassSubnets: null,
+        bypassSubnets: bypassLan ? _bypassLanSubnets : null,
         proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
       final attempt = ++_connectionAttempt;
@@ -835,15 +901,9 @@ class _HomePageState extends State<HomePage> {
     final errors = <String>[];
     for (final feed in feeds) {
       try {
-        final response = await http.get(
-          Uri.parse(feed['url']!),
-          headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'},
-        ).timeout(const Duration(seconds: 25));
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          errors.add('${feed['name']}: HTTP ${response.statusCode}');
-          continue;
-        }
-        final text = ConfigText.decodeSubscription(response.body);
+        final text = ConfigText.decodeSubscription(
+          await _fetchSubscriptionBody(Uri.parse(feed['url']!)),
+        );
         final sourceNodes = ConfigText.extractLinks(text)
             .where(_isValidConfig).toSet();
         if (sourceNodes.isEmpty) {
