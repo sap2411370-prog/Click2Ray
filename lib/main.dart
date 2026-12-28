@@ -138,6 +138,7 @@ class _HomePageState extends State<HomePage> {
     ]);
     if (!mounted) return;
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     final savedSelected = prefs.getString('click2ray_selected_config');
     final savedPrevious = prefs.getString('click2ray_previous_config');
     final available = <String>{
@@ -1110,7 +1111,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
         try {
           final p = V2ray.parseFromURL(link);
           final d = await v2ray.getServerDelay(
-            config: p.getFullConfiguration(),
+            config: _runtimeConfig(p.getFullConfiguration()),
             url: 'https://cp.cloudflare.com/generate_204',
           ).timeout(const Duration(seconds: 5));
           if (!mounted) return;
@@ -1328,7 +1329,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
               try {
                 final p = V2ray.parseFromURL(link);
                 final d = await v2ray.getServerDelay(
-                  config: p.getFullConfiguration(),
+                  config: _runtimeConfig(p.getFullConfiguration()),
                   url: 'https://cp.cloudflare.com/generate_204',
                 ).timeout(const Duration(seconds: 8));
                 if (!mounted) return;
