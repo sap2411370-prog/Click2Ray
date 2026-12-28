@@ -83,6 +83,7 @@ class _HomePageState extends State<HomePage> {
   Map<String, List<String>> nodesByFeed = {};
   final Map<String, int> delays = {};
   final Set<String> hiddenNodes = {};
+  final Map<String, DateTime> _testedAt = {};
   final Map<String, List<String>> personalGroups = {};
   bool testing = false;
   int testedCount = 0;
@@ -119,9 +120,21 @@ class _HomePageState extends State<HomePage> {
     });
     _initializeEngine();
     _loadPersonalConfigs();
+    _loadHiddenNodes();
     _loadSavedFeeds();
     _loadExcludedApps();
     _loadNetworkSettings();
+  }
+
+  Future<void> _loadHiddenNodes() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('click2ray_hidden_nodes') ?? <String>[];
+    if (mounted) setState(() => hiddenNodes.addAll(saved));
+  }
+
+  Future<void> _saveHiddenNodes() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('click2ray_hidden_nodes', hiddenNodes.toList());
   }
 
   Future<void> _loadPersonalConfigs() async {
@@ -243,6 +256,10 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _deleteGroup(String title, {required bool personal}) async {
+    if (!personal || feeds.any((feed) => feed['name'] == title)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سه منبع اصلی قابل حذف نیستند.')));
+      return;
+    }
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('حذف گروه'),
       content: Text('گروه «$title» و تمام کانفیگ‌های داخل آن حذف شود؟'),
@@ -255,8 +272,7 @@ class _HomePageState extends State<HomePage> {
     ));
     if (ok != true) return;
     setState(() {
-      final removed = personal ? (personalGroups.remove(title) ?? <String>[])
-          : (nodesByFeed.remove(title) ?? <String>[]);
+      final removed = personalGroups.remove(title) ?? <String>[];
       if (removed.contains(selectedConfig)) selectedConfig = null;
       for (final link in removed) { delays.remove(link); hiddenNodes.remove(link); }
     });
@@ -279,11 +295,12 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       final list = personal ? personalGroups[group] : nodesByFeed[group];
       list?.remove(link);
+      if (!personal) hiddenNodes.add(link);
       if (selectedConfig == link) selectedConfig = null;
       delays.remove(link);
-      hiddenNodes.remove(link);
     });
     if (personal) await _savePersonalConfigs();
+    await _saveHiddenNodes();
     await _saveAllConfigs();
   }
 
@@ -399,6 +416,7 @@ class _HomePageState extends State<HomePage> {
       'subscriptionGroups': nodesByFeed,
       'personalGroups': personalGroups,
       'selectedConfig': selectedConfig,
+      'hiddenNodes': hiddenNodes.toList(),
       'excludedApps': excludedApps.toList(),
       'bypassLan': bypassLan,
       'dnsMode': dnsMode,
@@ -434,6 +452,7 @@ class _HomePageState extends State<HomePage> {
           ? (data['excludedApps'] as List).whereType<String>().toSet()
           : <String>{};
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
+      final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
@@ -445,6 +464,7 @@ class _HomePageState extends State<HomePage> {
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
+      await prefs.setStringList('click2ray_hidden_nodes', restoredHidden.toList());
       if (!mounted) return;
       setState(() {
         nodesByFeed = restoredFeeds;
@@ -454,6 +474,7 @@ class _HomePageState extends State<HomePage> {
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         selectedConfig = restoredSelected;
+        hiddenNodes..clear()..addAll(restoredHidden);
         delays.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان بازیابی شد؛ برای بررسی سرورها «تست همه» را اجرا کنید.')));
@@ -785,7 +806,9 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> refreshFeeds() async {
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
-    final grouped = <String, List<String>>{};
+    final grouped = <String, List<String>>{
+      for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]),
+    };
     final errors = <String>[];
     for (final feed in feeds) {
       try {
@@ -814,10 +837,13 @@ class _HomePageState extends State<HomePage> {
           if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
             sourceNodes.add(item);
         }
-        grouped[feed['name']!] = sourceNodes.toList();
-        if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
+        if (sourceNodes.isEmpty) {
+          errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
+          continue;
+        }
+        grouped[feed['name']!] = sourceNodes.where((node) => !hiddenNodes.contains(node)).toList();
       } catch (e) {
-        errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
+        errors.add('${feed['name']}: دریافت ناموفق؛ داده قبلی حفظ شد');
       }
     }
     if (!mounted) return;
@@ -831,66 +857,55 @@ class _HomePageState extends State<HomePage> {
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
     await _saveAllConfigs();
-    if (totalNodes > 0) await testAllConfigs();
+    if (mounted && errors.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${errors.length} منبع ناموفق بود؛ کانفیگ‌های ذخیره‌شده حفظ شدند.')));
   }
 
-  int get totalNodes => nodesByFeed.values.fold<int>(0, (sum, list) => sum + list.length) +
-    personalGroups.values.fold<int>(0, (sum, list) => sum + list.length);
+  int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
 
   Future<void> testAllConfigs() async {
-    if (testing || !engineReady) return;
-    final groups = <String, List<String>>{
-      for (final feed in feeds) feed['name']!: (nodesByFeed[feed['name']!] ?? <String>[]),
-      ...personalGroups,
-    };
-    final all = <String>{...groups.values.expand((e) => e)};
+    if (testing || !engineReady || connectionBusy) return;
+    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}.toList();
     if (all.isEmpty) return;
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
-    // Xray delay probes share native core resources. Run one at a time:
-    // parallel probes can interfere with each other and report false failures.
-    const batchSize = 1;
-    for (final groupEntry in groups.entries) {
-      final items = groupEntry.value.toSet().toList();
-      for (var start = 0; start < items.length; start += batchSize) {
-        final batch = items.skip(start).take(batchSize).toList();
-      final results = await Future.wait(batch.map((link) async {
-        try {
-          final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 15));
-          return MapEntry(link, delay > 0 ? delay : -1);
-        } catch (_) { return MapEntry(link, -1); }
-      }));
-        if (!mounted) return;
-        setState(() {
-          for (final result in results) {
-            if (result.value > 0) {
-              delays[result.key] = result.value;
-              hiddenNodes.remove(result.key);
-            } else {
-              // خطای موقت شبکه یا محدودیت تست نباید کانفیگ را از اشتراک کاربر حذف کند.
-              // مقدار منفی یعنی در آخرین آزمایش پاسخ نگرفته؛ کانفیگ برای تست بعدی باقی می‌ماند.
-              delays[result.key] = -1;
-              hiddenNodes.remove(result.key);
-            }
-          }
-          testedCount += batch.length;
-          info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
-        });
-      }
+    final now = DateTime.now();
+    final queue = all.where((link) {
+      final testedAt = _testedAt[link];
+      return (delays[link] ?? -1) <= 0 || testedAt == null || now.difference(testedAt) > const Duration(minutes: 10);
+    }).toList();
+    if (queue.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست سرورها هنوز تازه هستند.')));
+      return;
     }
-    await _savePersonalConfigs();
-    await _saveAllConfigs();
-    if (mounted) setState(() {
+    setState(() { testing = true; testedCount = 0; info = 'آزمایش سرورها…'; });
+    for (final link in queue) {
+      if (!mounted) return;
+      try {
+        final parser = V2ray.parseFromURL(link);
+        final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
+        if (!mounted) return;
+        setState(() { delays[link] = delay > 0 ? delay : -1; _testedAt[link] = DateTime.now(); });
+      } catch (_) {
+        if (!mounted) return;
+        setState(() { delays[link] = -1; _testedAt[link] = DateTime.now(); });
+      }
+      if (!mounted) return;
+      setState(() { testedCount++; info = 'در حال تست · $testedCount از ${queue.length}'; });
+    }
+    if (!mounted) return;
+    setState(() {
       testing = false;
-      final healthy = delays.values.where((value) => value > 0).length;
-      final failed = delays.values.where((value) => value < 0).length;
-      info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
+      final healthy = queue.where((link) => (delays[link] ?? -1) > 0).length;
+      info = 'تست پایان یافت · $healthy سرور پاسخ‌گو از ${queue.length} سرور بررسی‌شده';
     });
+    await _saveAllConfigs();
   }
+
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
+    result.sort((a, b) {
+      int rank(String link) { final d = delays[link] ?? 0; return d > 0 ? d : d == 0 ? 2000000 : 3000000; }
+      return rank(a).compareTo(rank(b));
+    });
     return result;
   }
 
@@ -1049,8 +1064,7 @@ class _HomePageState extends State<HomePage> {
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           Text('${visible.length}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
-          IconButton(tooltip: 'حذف گروه', icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
-            onPressed: () => _deleteGroup(title, personal: personal)),
+          if (personal) IconButton(tooltip: 'حذف گروه', icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent), onPressed: () => _deleteGroup(title, personal: true)),
           const Icon(Icons.expand_more_rounded),
         ]),
         subtitle: Text('${visible.length} سرور فعال  ·  ${failed.length} سرور مخفی', style: const TextStyle(fontSize: 11, color: Colors.white54)),
