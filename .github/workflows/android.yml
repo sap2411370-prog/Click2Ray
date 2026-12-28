@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: click2ray-quality-v2-${{ github.ref }}
@@ -47,3 +47,12 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Publish versioned GitHub release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.2.3
+          name: Click2Ray v1.2.3
+          generate_release_notes: true
+          files: build/app/outputs/flutter-apk/app-release.apk
+          fail_on_unmatched_files: true
