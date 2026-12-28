@@ -93,6 +93,7 @@ class _HomePageState extends State<HomePage> {
   bool loading = false;
   int _connectionAttempt = 0;
   late final V2ray v2ray;
+  late final Future<void> _startupLoad;
   bool engineReady = false;
   String coreVersion = 'در حال بررسی…';
   bool connected = false;
@@ -123,12 +124,33 @@ class _HomePageState extends State<HomePage> {
       });
     });
     _initializeEngine();
-    _loadPersonalConfigs();
-    _loadHiddenNodes();
-    _loadTestCache();
-    _loadSavedFeeds();
-    _loadExcludedApps();
-    _loadNetworkSettings();
+    _startupLoad = _loadInitialData();
+  }
+
+  Future<void> _loadInitialData() async {
+    await _loadHiddenNodes();
+    await Future.wait<void>([
+      _loadPersonalConfigs(),
+      _loadTestCache(),
+      _loadSavedFeeds(),
+      _loadExcludedApps(),
+      _loadNetworkSettings(),
+    ]);
+    if (!mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    final savedSelected = prefs.getString('click2ray_selected_config');
+    final savedPrevious = prefs.getString('click2ray_previous_config');
+    final available = <String>{
+      ...nodesByFeed.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+    }.where((link) => !hiddenNodes.contains(link)).toSet();
+    setState(() {
+      selectedConfig = savedSelected != null && available.contains(savedSelected)
+          ? savedSelected
+          : available.isEmpty ? null : available.first;
+      previousConfig = savedPrevious != null && available.contains(savedPrevious)
+          ? savedPrevious : null;
+    });
   }
 
   Future<void> _loadHiddenNodes() async {
@@ -183,7 +205,6 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadSavedFeeds() async {
-    await _loadHiddenNodes();
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('click2ray_subscription_groups');
     if (raw == null) return;
@@ -789,7 +810,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   }
 
   Future<void> connectToBestServer() async {
-    if (connected || connectionBusy || testing) return;
+    await _startupLoad;
+    if (!mounted || connected || connectionBusy || testing) return;
     var ranked = _healthyServersBySpeed();
     if (ranked.isEmpty) {
       await testAllConfigs(force: true);
@@ -814,7 +836,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   }
 
   Future<void> restorePreviousServer() async {
-    if (connected || connectionBusy || previousConfig == null) return;
+    await _startupLoad;
+    if (!mounted || connected || connectionBusy || previousConfig == null) return;
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}
         .where((link) => !hiddenNodes.contains(link));
     if (!all.contains(previousConfig)) {
@@ -831,7 +854,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   }
 
   Future<void> toggleConnection() async {
-    if (connectionBusy) return;
+    await _startupLoad;
+    if (!mounted || connectionBusy) return;
     if (connected) {
       _connectionAttempt++;
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
@@ -948,6 +972,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
 
   Future<void> refreshFeeds() async {
     if (loading) return;
+    await _startupLoad;
+    if (!mounted || loading) return;
     await _loadHiddenNodes();
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
     final grouped = <String, List<String>>{ for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]) };
@@ -991,7 +1017,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
       .where((link) => !hiddenNodes.contains(link) && (delays[link] ?? -1) > 0).length;
 
   Future<void> testAllConfigs({bool fullScan = false, bool force = false}) async {
-    if (testing || !engineReady || connectionBusy) return;
+    await _startupLoad;
+    if (!mounted || testing || !engineReady || connectionBusy) return;
     final groups = <List<String>>[
       ...nodesByFeed.values,
       ...personalGroups.values,
