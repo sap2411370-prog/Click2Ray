@@ -9,14 +9,14 @@ Future<void> main() async {
   }
 
   var manifestText = await manifest.readAsString();
-  final applicationTag = RegExp(r'<application\\b[\\s\\S]*?>');
+  final applicationTag = RegExp(r'<application\b[\s\S]*?>');
   final match = applicationTag.firstMatch(manifestText);
   if (match == null) {
     throw StateError('Android application element was not found.');
   }
 
   var tag = match.group(0)!;
-  final backupAttribute = RegExp(r'\\sandroid:allowBackup="[^"]*"');
+  final backupAttribute = RegExp(r'\sandroid:allowBackup="[^"]*"');
   if (backupAttribute.hasMatch(tag)) {
     tag = tag.replaceFirst(backupAttribute, ' android:allowBackup="false"');
   } else {
@@ -34,11 +34,11 @@ Future<void> main() async {
     if (!await file.exists()) continue;
     final original = await file.readAsString();
     var updated = original.replaceAllMapped(
-      RegExp(r'(?m)^(\\s*)minSdk\\s*=\\s*[^\\r\\n]+'),
+      RegExp(r'(?m)^(\s*)minSdk\s*=\s*[^\r\n]+'),
       (m) => '${m[1]}minSdk = $requiredMinSdk',
     );
     updated = updated.replaceAllMapped(
-      RegExp(r'(?m)^(\\s*)minSdkVersion\\s+[^\\r\\n]+'),
+      RegExp(r'(?m)^(\s*)minSdkVersion\s+[^\r\n]+'),
       (m) => '${m[1]}minSdkVersion $requiredMinSdk',
     );
     if (updated == original) {
@@ -53,7 +53,7 @@ Future<void> main() async {
   }
 
   final verifiedManifest = await manifest.readAsString();
-  if (!RegExp(r'<application\\b[^>]*android:allowBackup="false"[^>]*>')
+  if (!RegExp(r'<application\b[^>]*android:allowBackup="false"[^>]*>')
       .hasMatch(verifiedManifest)) {
     throw StateError('Android backup protection was not applied.');
   }
