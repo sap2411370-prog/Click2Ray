@@ -10,6 +10,7 @@ import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'config_text.dart';
+import 'network_config.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -524,41 +525,31 @@ class _HomePageState extends State<HomePage> {
 
   // The plugin's own API documents DNS as a top-level Xray config section.
   // Preserve every other parser-generated field and only replace DNS servers.
-  String _runtimeConfig(String source) {
-    final decoded = jsonDecode(source);
-    if (decoded is! Map<String, dynamic>) {
-      throw const FormatException('ساختار پیکربندی Xray معتبر نیست');
-    }
-    final existingDns = decoded['dns'];
-    final dns = existingDns is Map
-        ? Map<String, dynamic>.from(existingDns)
-        : <String, dynamic>{};
-    dns['servers'] = <String>[activeDns];
-    decoded['dns'] = dns;
-    return jsonEncode(decoded);
-  }
+  String _runtimeConfig(String source) =>
+      NetworkConfig.withDns(source, activeDns);
 
-  static const List<String> _bypassLanSubnets = <String>[
-    '0.0.0.0/5', '8.0.0.0/7', '11.0.0.0/8', '12.0.0.0/6',
-    '16.0.0.0/4', '32.0.0.0/3', '64.0.0.0/2', '128.0.0.0/3',
-    '160.0.0.0/5', '168.0.0.0/6', '172.0.0.0/12', '172.32.0.0/11',
-    '172.64.0.0/10', '172.128.0.0/9', '173.0.0.0/8', '174.0.0.0/7',
-    '176.0.0.0/4', '192.0.0.0/9', '192.128.0.0/11', '192.160.0.0/13',
-    '192.169.0.0/16', '192.170.0.0/15', '192.172.0.0/14', '192.176.0.0/12',
-    '192.192.0.0/10', '193.0.0.0/8', '194.0.0.0/7', '196.0.0.0/6',
-    '200.0.0.0/5', '208.0.0.0/4', '240.0.0.0/4',
-  ];
+  static const List<String> _bypassLanSubnets =
+      NetworkConfig.bypassLanSubnets;
 
   Future<String> _fetchSubscriptionBody(Uri uri) async {
+    if (uri.scheme.toLowerCase() != 'https') {
+      throw const FormatException('لینک اشتراک باید HTTPS باشد');
+    }
     final client = http.Client();
     try {
       final request = http.Request('GET', uri)
+        ..followRedirects = true
+        ..maxRedirects = 5
         ..headers.addAll(const {
           'User-Agent': 'Click2Ray/1.0',
           'Accept': 'text/plain,*/*',
         });
       final response = await client.send(request)
           .timeout(const Duration(seconds: 25));
+      final finalUri = response.request?.url ?? uri;
+      if (finalUri.scheme.toLowerCase() != 'https') {
+        throw const FormatException('تغییر مسیر ناامن به HTTP مجاز نیست');
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw FormatException('HTTP ${response.statusCode}');
       }
@@ -585,17 +576,7 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  bool _isValidIpv4(String value) {
-    final parts = value.split('.');
-    if (parts.length != 4) return false;
-    for (final part in parts) {
-      final octet = int.tryParse(part);
-      if (octet == null || octet < 0 || octet > 255 || part.isEmpty) {
-        return false;
-      }
-    }
-    return true;
-  }
+  bool _isValidIpv4(String value) => NetworkConfig.isValidIpv4(value);
 
   Future<void> _exportBackup() async {
     final backup = <String, dynamic>{
@@ -1101,9 +1082,19 @@ class _HomePageState extends State<HomePage> {
       }
     }));
     if (!mounted) return;
-    final currentFeedLinks = grouped.values.expand((items) => items).toSet();
-    hiddenNodes.removeWhere((link) => !currentFeedLinks.contains(link));
-    await _saveHiddenNodes();
+    // Keep deleted feed entries hidden even if a source temporarily removes
+    // them and later republishes the same share link.
+    try {
+      await _saveHiddenNodes();
+    } catch (_) {
+      errors.add('ذخیره فهرست کانفیگ‌های حذف‌شده ناموفق بود');
+    }
+    final activeLinks = <String>{
+      ...grouped.values.expand((items) => items),
+      ...personalGroups.values.expand((items) => items),
+    }.difference(hiddenNodes);
+    delays.removeWhere((link, _) => !activeLinks.contains(link));
+    _testedAt.removeWhere((link, _) => !activeLinks.contains(link));
     setState(() {
       nodesByFeed = grouped;
       loading = false;
