@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install Click2Ray vector brand assets and a launcher shortcut tile."""
+"""Install the approved Click2Ray PNG as the launcher and shortcut icon."""
 from pathlib import Path
 import re
 
@@ -31,29 +31,8 @@ copyfile(brand_asset, legacy_mipmap / "ic_launcher.png")
     <color name="click2ray_brand_background">#080A0D</color>
 </resources>
 """, encoding="utf-8")
-(res / "drawable" / "click2ray_notification.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00000000" android:pathData="M78,15 C67,7 54,5 42,9 C19,15 7,33 7,54 C7,76 21,94 42,100 C55,104 69,101 80,94"
-        android:strokeColor="#FFFFFFFF" android:strokeWidth="13" android:strokeLineCap="square" android:strokeLineJoin="round"/>
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M65,35 C58,29 48,28 40,34 C30,41 29,56 36,66 C43,76 56,78 66,70"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M48,40 L87,53 L73,61 L85,76 L77,83 L65,67 L56,80 Z"/>
-</vector>
-""", encoding="utf-8")
-(res / "drawable" / "ic_click2ray_tile.xml").write_text(mark, encoding="utf-8")
-(res / "values").mkdir(parents=True, exist_ok=True)
-(res / "values" / "click2ray_brand.xml").write_text("""<resources>
-    <color name="click2ray_brand_background">#07111D</color>
-</resources>
-""", encoding="utf-8")
-(res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text("""<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/click2ray_brand_background"/>
-    <foreground android:drawable="@drawable/click2ray_mark"/>
-    <monochrome android:drawable="@drawable/click2ray_monochrome"/>
-</adaptive-icon>
-""", encoding="utf-8")
-(res / "mipmap-anydpi" / "ic_launcher.xml").write_text(mark, encoding="utf-8")
+# Reuse the same untouched PNG for the Quick Settings tile.
+copyfile(brand_asset, launcher_drawable / "ic_click2ray_tile.png")
 
 manifest = root / "AndroidManifest.xml"
 source = manifest.read_text(encoding="utf-8")
