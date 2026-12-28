@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -93,6 +94,7 @@ class _HomePageState extends State<HomePage> {
   bool loading = false;
   int _connectionAttempt = 0;
   late final V2ray v2ray;
+  final FlutterSecureStorage _secureStorage = const FlutterSecureStorage();
   late final Future<void> _startupLoad;
   bool engineReady = false;
   String coreVersion = 'در حال بررسی…';
@@ -137,10 +139,9 @@ class _HomePageState extends State<HomePage> {
       _loadNetworkSettings(),
     ]);
     if (!mounted) return;
-    final prefs = await SharedPreferences.getInstance();
+    final savedSelected = await _readSecureValue('click2ray_selected_config');
+    final savedPrevious = await _readSecureValue('click2ray_previous_config');
     if (!mounted) return;
-    final savedSelected = prefs.getString('click2ray_selected_config');
-    final savedPrevious = prefs.getString('click2ray_previous_config');
     final available = <String>{
       ...nodesByFeed.values.expand((items) => items),
       ...personalGroups.values.expand((items) => items),
@@ -154,18 +155,52 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<String?> _readSecureValue(String key) async {
+    final secureValue = await _secureStorage.read(key: key);
+    if (secureValue != null) return secureValue;
+    final prefs = await SharedPreferences.getInstance();
+    final legacyValue = prefs.getString(key);
+    if (legacyValue != null) {
+      await _secureStorage.write(key: key, value: legacyValue);
+      await prefs.remove(key);
+    }
+    return legacyValue;
+  }
+
+  Future<List<String>> _readSecureList(String key) async {
+    final secureValue = await _secureStorage.read(key: key);
+    if (secureValue != null) {
+      try {
+        final decoded = jsonDecode(secureValue);
+        return decoded is List ? decoded.whereType<String>().toList() : <String>[];
+      } catch (_) {
+        return <String>[];
+      }
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final legacyValue = prefs.getStringList(key);
+    if (legacyValue != null) {
+      await _secureStorage.write(key: key, value: jsonEncode(legacyValue));
+      await prefs.remove(key);
+    }
+    return legacyValue ?? <String>[];
+  }
+
+  Future<void> _writeSecureValue(String key, String value) async {
+    await _secureStorage.write(key: key, value: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(key);
+  }
+
   Future<void> _loadHiddenNodes() async {
-    final p = await SharedPreferences.getInstance();
-    hiddenNodes.addAll(p.getStringList('click2ray_hidden_nodes') ?? <String>[]);
+    hiddenNodes.addAll(await _readSecureList('click2ray_hidden_nodes'));
   }
   Future<void> _saveHiddenNodes() async {
-    final p = await SharedPreferences.getInstance();
-    await p.setStringList('click2ray_hidden_nodes', hiddenNodes.toList());
+    await _writeSecureValue('click2ray_hidden_nodes', jsonEncode(hiddenNodes.toList()));
   }
   Future<void> _loadTestCache() async {
-    final p = await SharedPreferences.getInstance();
     try {
-      final raw = p.getString('click2ray_test_cache');
+      final raw = await _readSecureValue('click2ray_test_cache');
       if (raw == null) return;
       final data = jsonDecode(raw);
       if (data is! Map) return;
@@ -178,10 +213,9 @@ class _HomePageState extends State<HomePage> {
     } catch (_) {}
   }
   Future<void> _saveTestCache() async {
-    final p = await SharedPreferences.getInstance();
     final data = <String, dynamic>{};
     for (final e in delays.entries) { final t = _testedAt[e.key]; if (t != null) data[e.key] = {'delay': e.value, 'testedAt': t.toIso8601String()}; }
-    await p.setString('click2ray_test_cache', jsonEncode(data));
+    await _writeSecureValue('click2ray_test_cache', jsonEncode(data));
   }
   bool _isValidConfig(String link) { try { V2ray.parseFromURL(link); return true; } catch (_) { return false; } }
 
@@ -198,8 +232,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadPersonalConfigs() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('click2ray_personal_groups');
+    final raw = await _readSecureValue('click2ray_personal_groups');
     if (raw == null) return;
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -218,8 +251,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadSavedFeeds() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('click2ray_subscription_groups');
+    final raw = await _readSecureValue('click2ray_subscription_groups');
     if (raw == null) return;
     try {
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -234,10 +266,6 @@ class _HomePageState extends State<HomePage> {
         }
         final all = nodesByFeed.values.expand((e) => e)
             .where((link) => !hiddenNodes.contains(link)).toList();
-        final savedSelected = prefs.getString('click2ray_selected_config');
-        if (savedSelected != null && all.contains(savedSelected)) selectedConfig = savedSelected;
-        final savedPrevious = prefs.getString('click2ray_previous_config');
-        if (savedPrevious != null && all.contains(savedPrevious)) previousConfig = savedPrevious;
         if (selectedConfig == null && all.isNotEmpty) selectedConfig = all.first;
         info = '${all.length} کانفیگ ذخیره‌شده بارگذاری شد';
       });
@@ -245,15 +273,15 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _saveAllConfigs() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('click2ray_subscription_groups', jsonEncode(nodesByFeed));
-    await prefs.setString('click2ray_selected_config', selectedConfig ?? '');
-    await prefs.setString('click2ray_previous_config', previousConfig ?? '');
+    await Future.wait([
+      _writeSecureValue('click2ray_subscription_groups', jsonEncode(nodesByFeed)),
+      _writeSecureValue('click2ray_selected_config', selectedConfig ?? ''),
+      _writeSecureValue('click2ray_previous_config', previousConfig ?? ''),
+    ]);
   }
 
   Future<void> _savePersonalConfigs() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('click2ray_personal_groups', jsonEncode(personalGroups));
+    await _writeSecureValue('click2ray_personal_groups', jsonEncode(personalGroups));
   }
 
   Future<void> scanQrAndImport() async {
@@ -625,14 +653,18 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
           ? requestedSelected
           : restoredAvailable.isEmpty ? null : restoredAvailable.first;
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
-      await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
+      await Future.wait([
+        _writeSecureValue('click2ray_subscription_groups', jsonEncode(restoredFeeds)),
+        _writeSecureValue('click2ray_personal_groups', jsonEncode(restoredPersonal)),
+      ]);
       await prefs.setStringList('click2ray_excluded_apps', restoredApps.toList());
       await prefs.setBool('click2ray_bypass_lan', restoredLan);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
-      await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
-      await prefs.setStringList('click2ray_hidden_nodes', restoredHidden.toList());
+      await Future.wait([
+        _writeSecureValue('click2ray_selected_config', restoredSelected ?? ''),
+        _writeSecureValue('click2ray_hidden_nodes', jsonEncode(restoredHidden.toList())),
+      ]);
       if (!mounted) return;
       setState(() {
         nodesByFeed = restoredFeeds;
@@ -1314,7 +1346,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
         children: [
           if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
           for (var i = 0; i < visible.length; i++) Container(margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B), borderRadius: BorderRadius.circular(13), border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10)),
-            child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
+            child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); await _writeSecureValue('click2ray_selected_config', chosen); },
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : _hasFreshTest(visible[i]) ? '${delays[visible[i]]} ms' : 'نیاز به تست مجدد'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
