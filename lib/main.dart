@@ -742,8 +742,6 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  bool _isValidIpAddress(String value) => NetworkConfig.isValidIpAddress(value);
-
   bool _isValidDnsList(String value) {
     final addresses = value.split(RegExp(r'[,;\s]+'))
         .map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
