@@ -34,11 +34,11 @@ Future<void> main() async {
     if (!await file.exists()) continue;
     final original = await file.readAsString();
     var updated = original.replaceAllMapped(
-      RegExp(r'(?m)^(\s*)minSdk\s*=\s*[^\r\n]+'),
+      RegExp(r'^(\s*)minSdk\s*=\s*[^\r\n]+', multiLine: true),
       (m) => '${m[1]}minSdk = $requiredMinSdk',
     );
     updated = updated.replaceAllMapped(
-      RegExp(r'(?m)^(\s*)minSdkVersion\s+[^\r\n]+'),
+      RegExp(r'^(\s*)minSdkVersion\s+[^\r\n]+', multiLine: true),
       (m) => '${m[1]}minSdkVersion $requiredMinSdk',
     );
     if (updated == original) {
