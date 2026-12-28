@@ -1028,8 +1028,6 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(width: 8),
         Expanded(child: OutlinedButton.icon(onPressed: scanQrAndImport, icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('افزودن با QR'))),
       ]),
-      /* legacy add button removed */
-      // style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
       const SizedBox(height: 18),
       const Center(child: Text('Click2Ray · کافی‌نت کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
     ])),
