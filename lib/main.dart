@@ -130,7 +130,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadInitialData() async {
-    await _loadHiddenNodes();
+    try {
+      await _loadHiddenNodes();
     await Future.wait<void>([
       _loadPersonalConfigs(),
       _loadTestCache(),
@@ -153,6 +154,11 @@ class _HomePageState extends State<HomePage> {
       previousConfig = savedPrevious != null && available.contains(savedPrevious)
           ? savedPrevious : null;
     });
+    } catch (e) {
+      if (mounted) setState(() {
+        connectionInfo = 'بارگذاری تنظیمات امن ناموفق بود: $e';
+      });
+    }
   }
 
   Future<String?> _readSecureValue(String key) async {
