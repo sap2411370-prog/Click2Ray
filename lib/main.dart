@@ -13,6 +13,7 @@ import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'config_text.dart';
 import 'network_config.dart';
+import 'update_page.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -1522,6 +1523,7 @@ class _HomePageState extends State<HomePage> {
       ])),
       const Divider(height: 1),
       ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
+      ListTile(leading: const Icon(Icons.system_update_alt_rounded), title: const Text('به‌روزرسانی برنامه'), subtitle: const Text('بررسی و نصب نسخه جدید'), onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => const UpdatePage())); }),
       ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: ${activeDnsServers.join(', ')}'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
