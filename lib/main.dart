@@ -162,7 +162,8 @@ class _HomePageState extends State<HomePage> {
       });
       if (connected && activeConfig != null) {
         _writeSecureValue('click2ray_active_config', activeConfig!).catchError((_) {});
-      } else if (!connected && status.state.toString().toLowerCase().contains('disconnected')) {
+      } else if (!connected && (status.state.toString().toLowerCase().contains('disconnected') ||
+          status.state.toString().toLowerCase().contains('stopped'))) {
         _writeSecureValue('click2ray_active_config', '').catchError((_) {});
       }
       if (unexpectedDisconnect) {
