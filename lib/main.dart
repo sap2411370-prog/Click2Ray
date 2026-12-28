@@ -917,7 +917,7 @@ class _HomePageState extends State<HomePage> {
         }
       }));
       if (!mounted) return;
-      setState(() { testedCount = (offset + batch.length).clamp(0, queue.length); info = 'در حال تست · $testedCount از ${queue.length}'; });
+      setState(() { testedCount = (offset + batch.length).clamp(0, queue.length).toInt(); info = 'در حال تست · $testedCount از ${queue.length}'; });
     }
     if (!mounted) return;
     setState(() {
