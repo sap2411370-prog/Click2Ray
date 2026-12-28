@@ -86,6 +86,8 @@ class _HomePageState extends State<HomePage> {
   final Map<String, DateTime> _testedAt = {};
   final Map<String, List<String>> personalGroups = {};
   bool testing = false;
+  bool cancelTesting = false;
+  int testTotalCount = 0;
   int testedCount = 0;
   bool loading = false;
   late final V2ray v2ray;
@@ -279,7 +281,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       final removed = personalGroups.remove(title) ?? <String>[];
       if (removed.contains(selectedConfig)) selectedConfig = null;
-      for (final link in removed) { delays.remove(link); hiddenNodes.remove(link); }
+      for (final link in removed) { delays.remove(link); }
     });
     if (personal) await _savePersonalConfigs();
     await _saveAllConfigs();
@@ -340,7 +342,7 @@ class _HomePageState extends State<HomePage> {
       }
     });
     await _savePersonalConfigs();
-    await testAllConfigs();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ اضافه شد؛ برای تست، دکمه تست سرورها را بزنید.')));
   }
 
   Future<void> _initializeEngine() async {
@@ -881,26 +883,36 @@ class _HomePageState extends State<HomePage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست سرورها هنوز تازه هستند.')));
       return;
     }
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش سرورها…'; });
-    for (final link in queue) {
+    cancelTesting = false;
+    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = 'آزمایش سریع سرورها…'; });
+    const concurrency = 3;
+    for (var offset = 0; offset < queue.length; offset += concurrency) {
+      if (cancelTesting || !mounted) break;
+      final batch = queue.skip(offset).take(concurrency).toList();
+      await Future.wait(batch.map((link) async {
+        try {
+          final parser = V2ray.parseFromURL(link);
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 7));
+          if (!mounted) return;
+          setState(() { delays[link] = delay > 0 ? delay : -1; _testedAt[link] = DateTime.now(); });
+        } catch (_) {
+          if (!mounted) return;
+          setState(() { delays[link] = -1; _testedAt[link] = DateTime.now(); });
+        }
+      }));
       if (!mounted) return;
-      try {
-        final parser = V2ray.parseFromURL(link);
-        final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
-        if (!mounted) return;
-        setState(() { delays[link] = delay > 0 ? delay : -1; _testedAt[link] = DateTime.now(); });
-      } catch (_) {
-        if (!mounted) return;
-        setState(() { delays[link] = -1; _testedAt[link] = DateTime.now(); });
-      }
-      if (!mounted) return;
-      setState(() { testedCount++; info = 'در حال تست · $testedCount از ${queue.length}'; });
+      setState(() {
+        testedCount = (offset + batch.length).clamp(0, queue.length);
+        info = 'در حال تست · $testedCount از ${queue.length}';
+      });
     }
     if (!mounted) return;
     setState(() {
       testing = false;
       final healthy = queue.where((link) => (delays[link] ?? -1) > 0).length;
-      info = 'تست پایان یافت · $healthy سرور پاسخ‌گو از ${queue.length} سرور بررسی‌شده';
+      info = cancelTesting
+          ? 'آزمایش متوقف شد · $testedCount از ${queue.length}'
+          : 'تست پایان یافت · $healthy سرور پاسخ‌گو از $testedCount سرور بررسی‌شده';
     });
     await _saveAllConfigs();
   }
@@ -1019,7 +1031,7 @@ class _HomePageState extends State<HomePage> {
           ]),
           if (testing) ...[
             const SizedBox(height: 12),
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: totalNodes == 0 ? null : testedCount / totalNodes, minHeight: 5)),
+            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: testTotalCount == 0 ? null : testedCount / testTotalCount, minHeight: 5)),
             const SizedBox(height: 5),
             Text('آزمایش $testedCount از $totalNodes سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
           ],
@@ -1036,7 +1048,7 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 20),
       Row(children: [
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded, size: 18), label: const Text('تست همه')),
+        TextButton.icon(onPressed: testing ? () => setState(() => cancelTesting = true) : testAllConfigs, icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18), label: Text(testing ? 'توقف تست' : 'تست سرورها')),
       ]),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
