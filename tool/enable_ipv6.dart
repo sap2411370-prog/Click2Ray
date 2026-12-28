@@ -107,6 +107,25 @@ Future<void> main() async {
   await vpnFile.writeAsString(vpn);
 
   var utilities = await utilitiesFile.readAsString();
+  const oldExistingTunMtu = '                    settings.put("MTU", mtu);';
+  const newExistingTunMtu = '''                    settings.put("MTU", mtu);
+                    settings.put("gateway", new JSONArray()
+                            .put("26.26.26.1/30")
+                            .put("fd00:1:fd00:1:fd00:1:fd00:1/126"));''';
+  utilities = replaceOnceOrAlreadyPatched(
+    utilities, oldExistingTunMtu, newExistingTunMtu, 'dual-stack TUN gateway addresses',
+  );
+  const oldNewTunSettings = '''                        .put("MTU", mtu)
+                        .put("userLevel", 8));''';
+  const newNewTunSettings = '''                        .put("MTU", mtu)
+                        .put("gateway", new JSONArray()
+                                .put("26.26.26.1/30")
+                                .put("fd00:1:fd00:1:fd00:1:fd00:1/126"))
+                        .put("userLevel", 8));''';
+  utilities = replaceOnceOrAlreadyPatched(
+    utilities, oldNewTunSettings, newNewTunSettings, 'new dual-stack TUN gateway addresses',
+  );
+
   utilities = replaceOnceOrAlreadyPatched(
     utilities,
     'dns.put("queryStrategy", "UseIPv4");',
