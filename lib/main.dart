@@ -103,6 +103,9 @@ class _HomePageState extends State<HomePage> {
   bool connectionBusy = false;
   bool connectionPending = false;
   bool failoverInProgress = false;
+  bool _userRequestedDisconnect = true;
+  bool _autoReconnectScheduled = false;
+  int _automaticReconnectAttempts = 0;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
   String? previousConfig;
@@ -121,7 +124,9 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     v2ray = V2ray(onStatusChanged: (status) {
       if (!mounted) return;
+      var unexpectedDisconnect = false;
       setState(() {
+        final wasConnected = connected;
         final state = status.state.toString().toLowerCase();
         final isDisconnected = state.contains('disconnected') || state.contains('stopped');
         connected = !isDisconnected &&
@@ -130,8 +135,25 @@ class _HomePageState extends State<HomePage> {
           connectionPending = false;
           connectionBusy = false;
         }
+        if (connected) {
+          _userRequestedDisconnect = false;
+          _automaticReconnectAttempts = 0;
+          _autoReconnectScheduled = false;
+        } else if (isDisconnected && wasConnected &&
+            !_userRequestedDisconnect && !failoverInProgress) {
+          final failedLink = selectedConfig;
+          if (failedLink != null) {
+            delays[failedLink] = -1;
+            _testedAt[failedLink] = DateTime.now();
+          }
+          unexpectedDisconnect = true;
+        }
         connectionInfo = status.state.toString();
       });
+      if (unexpectedDisconnect) {
+        _saveTestCache().catchError((_) {});
+        _scheduleAutomaticReconnect();
+      }
     });
     _initializeEngine();
     _startupLoad = _loadInitialData();
@@ -454,6 +476,26 @@ class _HomePageState extends State<HomePage> {
     });
     await _savePersonalConfigs();
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ اضافه شد؛ برای تست دکمه تست سرورها را بزنید.')));
+  }
+
+  void _scheduleAutomaticReconnect() {
+    if (_autoReconnectScheduled || _automaticReconnectAttempts >= 2 ||
+        _userRequestedDisconnect || failoverInProgress) return;
+    _autoReconnectScheduled = true;
+    _automaticReconnectAttempts++;
+    Future.delayed(const Duration(seconds: 3), () async {
+      _autoReconnectScheduled = false;
+      if (!mounted || connected || _userRequestedDisconnect ||
+          failoverInProgress || connectionBusy || connectionPending) return;
+      setState(() {
+        connectionInfo = 'اتصال ناخواسته قطع شد؛ تلاش مجدد $_automaticReconnectAttempts از ۲…';
+      });
+      await connectToBestServer();
+      if (mounted && !connected && !_userRequestedDisconnect &&
+          _automaticReconnectAttempts < 2) {
+        _scheduleAutomaticReconnect();
+      }
+    });
   }
 
   Future<void> _initializeEngine() async {
@@ -986,6 +1028,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted || connectionBusy || connectionPending ||
         (failoverInProgress && !fromFailover)) return;
     if (connected) {
+      _userRequestedDisconnect = true;
       _connectionAttempt++;
       setState(() {
         connectionBusy = true;
@@ -1021,8 +1064,10 @@ class _HomePageState extends State<HomePage> {
     });
     try {
       final parser = V2ray.parseFromURL(link);
+      _userRequestedDisconnect = false;
       final permission = await v2ray.requestPermission().timeout(const Duration(seconds: 20));
       if (!permission) {
+        _userRequestedDisconnect = true;
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
