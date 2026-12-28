@@ -84,11 +84,11 @@ class _HomePageState extends State<HomePage> {
   final Map<String, int> delays = {};
   final Set<String> hiddenNodes = {};
   final Map<String, DateTime> _testedAt = {};
+  bool cancelTesting = false;
+  int testedCount = 0;
+  int testTotalCount = 0;
   final Map<String, List<String>> personalGroups = {};
   bool testing = false;
-  bool cancelTesting = false;
-  int testTotalCount = 0;
-  int _connectionAttempt = 0;
   int testedCount = 0;
   bool loading = false;
   late final V2ray v2ray;
@@ -131,49 +131,35 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadHiddenNodes() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getStringList('click2ray_hidden_nodes') ?? <String>[];
-    if (mounted) setState(() => hiddenNodes.addAll(saved));
+    final p = await SharedPreferences.getInstance();
+    hiddenNodes.addAll(p.getStringList('click2ray_hidden_nodes') ?? <String>[]);
   }
-
   Future<void> _saveHiddenNodes() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('click2ray_hidden_nodes', hiddenNodes.toList());
+    final p = await SharedPreferences.getInstance();
+    await p.setStringList('click2ray_hidden_nodes', hiddenNodes.toList());
   }
-
   Future<void> _loadTestCache() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('click2ray_test_cache');
-    if (raw == null) return;
+    final p = await SharedPreferences.getInstance();
     try {
+      final raw = p.getString('click2ray_test_cache');
+      if (raw == null) return;
       final data = jsonDecode(raw);
       if (data is! Map) return;
-      for (final entry in data.entries) {
-        if (entry.value is! Map) continue;
-        final delay = entry.value['delay'];
-        final at = DateTime.tryParse(entry.value['testedAt']?.toString() ?? '');
-        if (delay is int && at != null) {
-          delays[entry.key.toString()] = delay;
-          _testedAt[entry.key.toString()] = at;
-        }
+      for (final e in data.entries) {
+        if (e.value is! Map) continue;
+        final d = e.value['delay'];
+        final t = DateTime.tryParse(e.value['testedAt']?.toString() ?? '');
+        if (d is int && t != null) { delays[e.key.toString()] = d; _testedAt[e.key.toString()] = t; }
       }
-      if (mounted) setState(() {});
     } catch (_) {}
   }
-
   Future<void> _saveTestCache() async {
-    final prefs = await SharedPreferences.getInstance();
+    final p = await SharedPreferences.getInstance();
     final data = <String, dynamic>{};
-    for (final entry in delays.entries) {
-      final at = _testedAt[entry.key];
-      if (at != null) data[entry.key] = {'delay': entry.value, 'testedAt': at.toIso8601String()};
-    }
-    await prefs.setString('click2ray_test_cache', jsonEncode(data));
+    for (final e in delays.entries) { final t = _testedAt[e.key]; if (t != null) data[e.key] = {'delay': e.value, 'testedAt': t.toIso8601String()}; }
+    await p.setString('click2ray_test_cache', jsonEncode(data));
   }
-
-  bool _isValidConfig(String link) {
-    try { V2ray.parseFromURL(link); return true; } catch (_) { return false; }
-  }
+  bool _isValidConfig(String link) { try { V2ray.parseFromURL(link); return true; } catch (_) { return false; } }
 
   Future<void> _loadPersonalConfigs() async {
     final prefs = await SharedPreferences.getInstance();
@@ -237,17 +223,12 @@ class _HomePageState extends State<HomePage> {
       links.add(raw);
     } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
       try {
-        if (!raw.startsWith('https://')) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('برای امنیت، لینک اشتراک QR باید HTTPS باشد.')));
-        return;
-      }
-      final response = await http.get(Uri.parse(raw),
+        final response = await http.get(Uri.parse(raw),
           headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'})
           .timeout(const Duration(seconds: 20));
         if (response.statusCode < 200 || response.statusCode >= 300) {
           throw Exception('HTTP ${response.statusCode}');
         }
-        if (response.bodyBytes.length > 2 * 1024 * 1024) throw Exception('حجم اشتراک بیشتر از ۲ مگابایت است');
         var body = response.body.trim();
         if (!body.contains('://')) {
           final compact = body.replaceAll(RegExp(r'\s+'), '');
@@ -299,10 +280,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _deleteGroup(String title, {required bool personal}) async {
-    if (!personal || feeds.any((feed) => feed['name'] == title)) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سه منبع اصلی قابل حذف نیستند.')));
-      return;
-    }
+    if (!personal || feeds.any((feed) => feed['name'] == title)) { if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سه منبع اصلی قابل حذف نیستند.'))); return; }
     final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
       title: const Text('حذف گروه'),
       content: Text('گروه «$title» و تمام کانفیگ‌های داخل آن حذف شود؟'),
@@ -365,7 +343,7 @@ class _HomePageState extends State<HomePage> {
     ));
     if (ok != true) return;
     final parsed = links.text.split(RegExp(r'\r?\n')).map((e) => e.trim())
-      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e) && _isValidConfig(e)).toSet().toList();
+      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e)).toSet().toList();
     if (parsed.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لینک معتبری پیدا نشد')));
       return;
@@ -378,7 +356,7 @@ class _HomePageState extends State<HomePage> {
       }
     });
     await _savePersonalConfigs();
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ اضافه شد؛ برای تست، دکمه تست سرورها را بزنید.')));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ اضافه شد؛ برای تست دکمه تست سرورها را بزنید.')));
   }
 
   Future<void> _initializeEngine() async {
@@ -459,7 +437,6 @@ class _HomePageState extends State<HomePage> {
       'subscriptionGroups': nodesByFeed,
       'personalGroups': personalGroups,
       'selectedConfig': selectedConfig,
-      'hiddenNodes': hiddenNodes.toList(),
       'excludedApps': excludedApps.toList(),
       'bypassLan': bypassLan,
       'dnsMode': dnsMode,
@@ -495,7 +472,6 @@ class _HomePageState extends State<HomePage> {
           ? (data['excludedApps'] as List).whereType<String>().toSet()
           : <String>{};
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
-      final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
@@ -507,7 +483,6 @@ class _HomePageState extends State<HomePage> {
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
-      await prefs.setStringList('click2ray_hidden_nodes', restoredHidden.toList());
       if (!mounted) return;
       setState(() {
         nodesByFeed = restoredFeeds;
@@ -517,7 +492,6 @@ class _HomePageState extends State<HomePage> {
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         selectedConfig = restoredSelected;
-        hiddenNodes..clear()..addAll(restoredHidden);
         delays.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان بازیابی شد؛ برای بررسی سرورها «تست همه» را اجرا کنید.')));
@@ -563,7 +537,7 @@ class _HomePageState extends State<HomePage> {
             TextField(controller: custom, decoration: const InputDecoration(labelText: 'IPv4 DNS', border: OutlineInputBorder())),
           ],
           const SizedBox(height: 8),
-          const Text('توجه: در این نسخه DNS و عبور LAN ذخیره می‌شوند، اما هنوز به موتور Xray اعمال نمی‌شوند.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+          const Text('پس از ذخیره، اتصال را قطع و دوباره برقرار کنید.', style: TextStyle(fontSize: 11, color: Colors.white60)),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
@@ -572,586 +546,7 @@ class _HomePageState extends State<HomePage> {
       )));
     if (ok != true) return;
     final address = custom.text.trim();
-    final octets = address.split('.');
-    final validIpv4 = octets.length == 4 && octets.every((part) => RegExp(r'^[0-9]{1,3}
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IPv4 معتبر وارد کنید')));
-      return;
-    }
-    if (!mounted) return;
-    setState(() {
-      bypassLan = lan;
-      dnsMode = dns;
-      if (dns == 'custom') customDns = address;
-    });
-    await _saveNetworkSettings();
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تنظیمات ذخیره شد؛ در اتصال بعدی اعمال می‌شود')));
-  }
-
-  Future<void> _loadExcludedApps() async {
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getStringList('click2ray_excluded_apps') ?? <String>[];
-    if (mounted) setState(() => excludedApps = saved.toSet());
-  }
-
-  Future<void> _showAppExclusions() async {
-    if (appsLoading) return;
-    if (installedApps.isEmpty) {
-      setState(() => appsLoading = true);
-      try {
-        final apps = await InstalledApps.getInstalledApps(
-          excludeSystemApps: false,
-          excludeNonLaunchableApps: true,
-          withIcon: false,
-          detectPlatformType: false,
-        );
-        apps.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-        if (mounted) setState(() => installedApps = apps);
-      } catch (e) {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('دریافت فهرست برنامه‌ها ناموفق بود: $e')),
-        );
-      } finally {
-        if (mounted) setState(() => appsLoading = false);
-      }
-    }
-    if (!mounted) return;
-    final draft = Set<String>.from(excludedApps);
-    final result = await showDialog<Set<String>>(
-      context: context,
-      builder: (ctx) {
-        String query = '';
-        return StatefulBuilder(builder: (ctx, refreshDialog) {
-          final filtered = installedApps.where((app) {
-            final q = query.trim().toLowerCase();
-            return q.isEmpty || app.name.toLowerCase().contains(q) ||
-                app.packageName.toLowerCase().contains(q);
-          }).toList();
-          return AlertDialog(
-            title: const Text('استثنا از تونل VPN'),
-            content: SizedBox(
-              width: 440,
-              height: 520,
-              child: Column(children: [
-                const Text(
-                  'همه برنامه‌ها از VPN عبور می‌کنند؛ برنامه‌های علامت‌خورده از VPN مستثنا هستند و از اینترنت مستقیم استفاده می‌کنند.',
-                  style: TextStyle(fontSize: 12, color: Colors.white70),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  onChanged: (v) => refreshDialog(() => query = v),
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search_rounded),
-                    hintText: 'جست‌وجوی نام یا شناسه برنامه',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: Text('انتخاب‌شده: ${draft.length}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
-                ),
-                const SizedBox(height: 4),
-                Expanded(
-                  child: filtered.isEmpty
-                    ? const Center(child: Text('برنامه‌ای پیدا نشد'))
-                    : ListView.builder(
-                        itemCount: filtered.length,
-                        itemBuilder: (_, i) {
-                          final app = filtered[i];
-                          return CheckboxListTile(
-                            dense: true,
-                            value: draft.contains(app.packageName),
-                            title: Text(app.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            subtitle: Text(app.packageName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                            onChanged: (value) => refreshDialog(() {
-                              if (value == true) {
-                                draft.add(app.packageName);
-                              } else {
-                                draft.remove(app.packageName);
-                              }
-                            }),
-                          );
-                        },
-                      ),
-                ),
-              ]),
-            ),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
-              TextButton(onPressed: () => refreshDialog(() => draft.clear()), child: const Text('پاک‌کردن انتخاب‌ها')),
-              FilledButton(onPressed: () => Navigator.pop(ctx, draft), child: const Text('ذخیره')),
-            ],
-          );
-        });
-      },
-    );
-    if (result == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('click2ray_excluded_apps', result.toList()..sort());
-    if (!mounted) return;
-    setState(() => excludedApps = result);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('${excludedApps.length} برنامه برای عبور مستقیم انتخاب شد. این تغییر در اتصال بعدی اعمال می‌شود.'),
-    ));
-  }
-
-  List<String> _healthyServersBySpeed() {
-    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
-    final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
-    healthy.sort((a, b) => delays[a]!.compareTo(delays[b]!));
-    return healthy;
-  }
-
-  Future<void> connectToBestServer() async {
-    if (connected || connectionBusy) return;
-    final ranked = _healthyServersBySpeed();
-    if (ranked.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا «تست همه» را اجرا کنید تا بهترین سرور مشخص شود.')));
-      return;
-    }
-    final best = ranked.first;
-    final old = selectedConfig;
-    if (old != null && old != best) previousConfig = old;
-    setState(() {
-      selectedConfig = best;
-      connectionInfo = 'بهترین سرور آزمایش‌شده انتخاب شد · ${delays[best]} ms';
-    });
-    await _saveAllConfigs();
-    await toggleConnection();
-  }
-
-  Future<void> restorePreviousServer() async {
-    if (connected || connectionBusy || previousConfig == null) return;
-    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
-    if (!all.contains(previousConfig)) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سرور قبلی دیگر در فهرست موجود نیست.')));
-      return;
-    }
-    final current = selectedConfig;
-    setState(() {
-      selectedConfig = previousConfig;
-      previousConfig = current;
-      connectionInfo = 'سرور قبلی بازیابی شد';
-    });
-    await _saveAllConfigs();
-  }
-
-  Future<void> toggleConnection() async {
-    if (connectionBusy) return;
-    if (connected) {
-      _connectionAttempt++;
-      setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
-      var stopped = false;
-      try {
-        await v2ray.stopV2Ray().timeout(const Duration(seconds: 12));
-        stopped = true;
-      } on TimeoutException {
-        if (mounted) setState(() => connectionInfo = 'پاسخ موتور برای قطع اتصال دیر شد؛ وضعیت را بررسی کنید');
-      } catch (e) {
-        if (mounted) setState(() => connectionInfo = 'خطا در قطع اتصال: $e');
-      } finally {
-        if (mounted) setState(() {
-          if (stopped) connected = false;
-          connectionBusy = false;
-          if (stopped) connectionInfo = 'اتصال قطع شد';
-        });
-      }
-      return;
-    }
-    final link = selectedConfig;
-    if (link == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')));
-      return;
-    }
-    setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
-    try {
-      final parser = V2ray.parseFromURL(link);
-      final permission = await v2ray.requestPermission().timeout(const Duration(seconds: 20));
-      if (!permission) {
-        if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
-        return;
-      }
-      await v2ray.startV2Ray(
-        remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
-        config: _runtimeConfig(parser.getFullConfiguration()),
-        blockedApps: excludedApps.toList(),
-        bypassSubnets: null,
-        proxyOnly: false,
-      ).timeout(const Duration(seconds: 25));
-      final attempt = ++_connectionAttempt;
-      if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
-      Future.delayed(const Duration(seconds: 15), () {
-        if (!mounted || attempt != _connectionAttempt || connected) return;
-        setState(() => connectionInfo = 'موتور هنوز اتصال را تأیید نکرده؛ شبکه یا اعتبار کانفیگ را بررسی کنید.');
-      });
-    } on TimeoutException {
-      // A stalled platform-channel call must not leave the UI permanently busy.
-      // Ask the native service to stop in case startup partially succeeded.
-      try {
-        await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
-      } catch (_) {}
-      if (mounted) setState(() {
-        connected = false;
-        connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
-      });
-    } catch (e) {
-      if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $e'; });
-    } finally {
-      if (mounted) setState(() => connectionBusy = false);
-    }
-  }
-
-  // کشور فقط از نام سرور/remark تشخیص داده می‌شود؛ از جست‌وجوی کد کشور در IP/UUID اجتناب می‌کنیم.
-  String? _allowedCountry(String link) {
-    final parts = <String>[];
-    final uri = Uri.tryParse(link);
-    if (uri?.fragment.isNotEmpty == true) {
-      try { parts.add(Uri.decodeComponent(uri!.fragment)); } catch (_) { parts.add(uri!.fragment); }
-    }
-    if (link.toLowerCase().startsWith('vmess://')) {
-      try {
-        final raw = link.substring(8).split('#').first;
-        final decoded = utf8.decode(base64.decode(base64.normalize(raw)), allowMalformed: true);
-        final data = jsonDecode(decoded);
-        if (data is Map && data['ps'] != null) parts.add(data['ps'].toString());
-      } catch (_) {}
-    }
-    final value = parts.join(' ').toLowerCase();
-    final checks = <String, List<RegExp>>{
-      'آلمان': [RegExp(r'🇩🇪'), RegExp(r'(^|[^a-z])(germany|deutschland)([^a-z]|$)')],
-      'فرانسه': [RegExp(r'🇫🇷'), RegExp(r'(^|[^a-z])france([^a-z]|$)')],
-      'انگلیس': [RegExp(r'🇬🇧'), RegExp(r'(^|[^a-z])(united kingdom|great britain|britain|england)([^a-z]|$)')],
-      'آمریکا': [RegExp(r'🇺🇸'), RegExp(r'(^|[^a-z])(united states|usa|america)([^a-z]|$)')],
-      'سوئد': [RegExp(r'🇸🇪'), RegExp(r'(^|[^a-z])(sweden|sverige)([^a-z]|$)')],
-    };
-    for (final entry in checks.entries) {
-      if (entry.value.any((pattern) => pattern.hasMatch(value))) return entry.key;
-    }
-    return null;
-  }
-
-  Future<void> importFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final raw = data?.text ?? '';
-    final parsed = raw.split(RegExp(r'\r?\n'))
-      .map((e) => e.trim())
-      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e) && _isValidConfig(e))
-      .toSet().toList();
-    if (parsed.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ معتبری در حافظه کپی پیدا نشد')));
-      return;
-    }
-    const group = 'کانفیگ‌های واردشده';
-    setState(() {
-      personalGroups.putIfAbsent(group, () => []);
-      for (final link in parsed) {
-        if (!personalGroups[group]!.contains(link)) personalGroups[group]!.add(link);
-      }
-    });
-    await _savePersonalConfigs();
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${parsed.length} کانفیگ وارد شد')));
-  }
-
-  Future<void> refreshFeeds() async {
-    setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
-    final grouped = <String, List<String>>{
-      for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]),
-    };
-    final errors = <String>[];
-    for (final feed in feeds) {
-      try {
-        final response = await http.get(
-          Uri.parse(feed['url']!),
-          headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'},
-        ).timeout(const Duration(seconds: 25));
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          errors.add('${feed['name']}: HTTP ${response.statusCode}');
-          continue;
-        }
-        final body = response.body.trim();
-        var text = body;
-        if (!body.contains('://')) {
-          try {
-            final compact = body.replaceAll(RegExp(r'\s+'), '');
-            text = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
-          } catch (_) {
-            errors.add('${feed['name']}: قالب اشتراک قابل‌شناسایی نیست');
-            continue;
-          }
-        }
-        final sourceNodes = <String>{};
-        for (final line in text.split(RegExp(r'\r?\n'))) {
-          final item = line.trim();
-          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item) || !_isValidConfig(item)) continue;
-          sourceNodes.add(item);
-        }
-        if (sourceNodes.isEmpty) {
-          errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
-          continue;
-        }
-        grouped[feed['name']!] = sourceNodes.where((node) => !hiddenNodes.contains(node)).toList();
-      } catch (e) {
-        errors.add('${feed['name']}: دریافت ناموفق؛ داده قبلی حفظ شد');
-      }
-    }
-    if (!mounted) return;
-    setState(() {
-      nodesByFeed = grouped;
-      loading = false;
-      final available = grouped.values.expand((e) => e).toList();
-      if (selectedConfig == null || !available.contains(selectedConfig)) selectedConfig = available.isNotEmpty ? available.first : null;
-      final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
-      info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
-      if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
-    });
-    await _saveAllConfigs();
-    if (mounted && errors.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${errors.length} منبع ناموفق بود؛ کانفیگ‌های ذخیره‌شده حفظ شدند.')));
-  }
-
-  int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
-
-  Future<void> testAllConfigs() async {
-    if (testing || !engineReady || connectionBusy) return;
-    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}.toList();
-    if (all.isEmpty) return;
-    final now = DateTime.now();
-    final queue = all.where((link) {
-      final testedAt = _testedAt[link];
-      return (delays[link] ?? -1) <= 0 || testedAt == null || now.difference(testedAt) > const Duration(minutes: 10);
-    }).toList();
-    if (queue.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست سرورها هنوز تازه هستند.')));
-      return;
-    }
-    cancelTesting = false;
-    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = 'آزمایش سریع سرورها…'; });
-    const concurrency = 3;
-    for (var offset = 0; offset < queue.length; offset += concurrency) {
-      if (cancelTesting || !mounted) break;
-      final batch = queue.skip(offset).take(concurrency).toList();
-      await Future.wait(batch.map((link) async {
-        try {
-          final parser = V2ray.parseFromURL(link);
-          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 7));
-          if (!mounted) return;
-          setState(() { delays[link] = delay > 0 ? delay : -1; _testedAt[link] = DateTime.now(); });
-        } catch (_) {
-          if (!mounted) return;
-          setState(() { delays[link] = -1; _testedAt[link] = DateTime.now(); });
-        }
-      }));
-      if (!mounted) return;
-      setState(() {
-        testedCount = (offset + batch.length).clamp(0, queue.length);
-        info = 'در حال تست · $testedCount از ${queue.length}';
-      });
-    }
-    if (!mounted) return;
-    setState(() {
-      testing = false;
-      final healthy = queue.where((link) => (delays[link] ?? -1) > 0).length;
-      info = cancelTesting
-          ? 'آزمایش متوقف شد · $testedCount از ${queue.length}'
-          : 'تست پایان یافت · $healthy سرور پاسخ‌گو از $testedCount سرور بررسی‌شده';
-    });
-    await _saveTestCache();
-    await _saveAllConfigs();
-  }
-
-  List<String> sortedVisible(List<String> list) {
-    final q = searchQuery.trim().toLowerCase();
-    final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a, b) {
-      int rank(String link) { final d = delays[link] ?? 0; return d > 0 ? d : d == 0 ? 2000000 : 3000000; }
-      return rank(a).compareTo(rank(b));
-    });
-    return result;
-  }
-
-  String label(String uri, int index) {
-    final u = Uri.tryParse(uri);
-    final protocol = uri.split('://').first.toUpperCase();
-    final host = u?.host ?? 'Server';
-    final tag = u?.fragment;
-    final country = _allowedCountry(uri) ?? '';
-    final name = tag != null && tag.isNotEmpty ? Uri.decodeComponent(tag) : '$protocol · $host · ${index + 1}';
-    return country.isEmpty ? name : '$country · $name';
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Row(children: [
-        Container(width: 36, height: 36, decoration: BoxDecoration(color: const Color(0xFF21B6D7).withOpacity(.14), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF48D8F0), size: 23)),
-        const SizedBox(width: 10),
-        const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-          Text('اتصال امن و مدیریت سرورها', style: TextStyle(fontSize: 10, color: Colors.white54)),
-        ]),
-      ]),
-      actions: [
-        IconButton(tooltip: 'وارد کردن از حافظه کپی', onPressed: importFromClipboard, icon: const Icon(Icons.content_paste_rounded)),
-        IconButton(tooltip: 'تست سرورها', onPressed: testing ? null : testAllConfigs, icon: const Icon(Icons.speed_rounded)),
-        IconButton(tooltip: 'به‌روزرسانی اشتراک‌ها', onPressed: loading ? null : refreshFeeds, icon: const Icon(Icons.sync_rounded)),
-      ],
-    ),
-    drawer: Drawer(backgroundColor: const Color(0xFF0D1B29), child: SafeArea(child: ListView(padding: EdgeInsets.zero, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(20, 26, 20, 20), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Container(width: 54, height: 54, decoration: BoxDecoration(color: const Color(0xFF21B6D7).withOpacity(.14), borderRadius: BorderRadius.circular(18)), child: const Icon(Icons.bolt_rounded, color: Color(0xFF48D8F0), size: 34)),
-        const SizedBox(height: 12),
-        const Text('Click2Ray', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-        const Text('مدیریت اتصال و سرورها', style: TextStyle(color: Colors.white60, fontSize: 12)),
-        const SizedBox(height: 10),
-        Text('Xray $coreVersion', style: const TextStyle(color: Colors.white38, fontSize: 11)),
-      ])),
-      const Divider(height: 1),
-      ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
-      ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: $activeDns'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
-      ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
-      ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
-      ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
-      ListTile(leading: const Icon(Icons.backup_rounded), title: const Text('پشتیبان‌گیری و بازیابی'), onTap: () { Navigator.pop(context); _showBackupOptions(); }),
-    ]))),
-    body: SafeArea(child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 18), children: [
-      Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Color(0xFF123B53), Color(0xFF0D2639), Color(0xFF0C1C2B)]),
-          border: Border.all(color: const Color(0xFF24516A)),
-          boxShadow: const [BoxShadow(color: Color(0x3310A9D0), blurRadius: 22, offset: Offset(0, 8))],
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(width: 44, height: 44, decoration: BoxDecoration(color: const Color(0xFF20B9D8).withOpacity(.16), borderRadius: BorderRadius.circular(15)), child: Icon(connected ? Icons.shield_rounded : Icons.shield_outlined, color: connected ? const Color(0xFF54E0B0) : const Color(0xFF53D5F2), size: 27)),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(connected ? 'اتصال برقرار است' : connectionBusy ? 'در حال اتصال…' : 'آماده اتصال', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: connected ? const Color(0xFF6CE3B5) : Colors.white)),
-              const SizedBox(height: 3),
-              Text(connectionInfo, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white60, fontSize: 11)),
-            ])),
-            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: (connected ? const Color(0xFF37C994) : const Color(0xFF8A9AAA)).withOpacity(.13), borderRadius: BorderRadius.circular(20)), child: Text(connected ? 'ONLINE' : 'OFFLINE', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: .6))),
-          ]),
-          const SizedBox(height: 16),
-          Container(width: double.infinity, padding: const EdgeInsets.all(13), decoration: BoxDecoration(color: Colors.black.withOpacity(.16), borderRadius: BorderRadius.circular(17)), child: Row(children: [
-            const Icon(Icons.dns_rounded, color: Color(0xFF59CDE8), size: 20),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('سرور انتخاب‌شده', style: TextStyle(fontSize: 10, color: Colors.white54)),
-              const SizedBox(height: 3),
-              Text(selectedConfig == null ? 'هنوز سروری انتخاب نشده' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-            ])),
-            if (selectedConfig != null && (delays[selectedConfig!] ?? -1) > 0) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
-          ])),
-          const SizedBox(height: 13),
-          SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
-            onPressed: engineReady && !connectionBusy ? toggleConnection : null,
-            icon: connectionBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(connected ? Icons.stop_circle_rounded : Icons.power_settings_new_rounded),
-            label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال به VPN', style: const TextStyle(fontWeight: FontWeight.w800)),
-            style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB63D50) : const Color(0xFF087FAE), disabledBackgroundColor: Colors.white12, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
-          )),
-          const SizedBox(height: 8),
-          Row(children: [
-            Expanded(child: OutlinedButton.icon(
-              onPressed: !connected && !connectionBusy && !testing ? connectToBestServer : null,
-              icon: const Icon(Icons.auto_awesome_rounded, size: 17),
-              label: const Text('اتصال به بهترین سرور'),
-            )),
-            if (previousConfig != null) ...[
-              const SizedBox(width: 8),
-              IconButton(tooltip: 'بازگشت به سرور قبلی', onPressed: !connected && !connectionBusy ? restorePreviousServer : null, icon: const Icon(Icons.history_rounded)),
-            ],
-          ]),
-          const SizedBox(height: 10),
-          Row(children: [
-            const Icon(Icons.memory_rounded, size: 14, color: Colors.white38),
-            const SizedBox(width: 6),
-            Text('موتور Xray · $coreVersion', style: const TextStyle(fontSize: 10, color: Colors.white54)),
-            const Spacer(),
-            if (!engineReady) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
-          ]),
-          if (testing) ...[
-            const SizedBox(height: 12),
-            ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: testTotalCount == 0 ? null : testedCount / testTotalCount, minHeight: 5)),
-            const SizedBox(height: 5),
-            Text('آزمایش $testedCount از $totalNodes سرور', style: const TextStyle(fontSize: 10, color: Colors.white60)),
-          ],
-        ]),
-      ),
-      const SizedBox(height: 14),
-      Row(children: [
-        Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded)),
-        const SizedBox(width: 9),
-        Expanded(child: _summaryTile('سرورهای سالم', '${delays.values.where((value) => value > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
-        const SizedBox(width: 9),
-        Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967))),
-      ]),
-      const SizedBox(height: 20),
-      Row(children: [
-        const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing ? () => setState(() => cancelTesting = true) : testAllConfigs, icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18), label: Text(testing ? 'توقف تست' : 'تست سرورها')),
-      ]),
-      TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
-      const SizedBox(height: 10),
-      if (loading) const LinearProgressIndicator(minHeight: 2),
-      for (final feed in feeds) _sourceCard(title: feed['name']!, icon: Icons.cloud_download_rounded, nodes: nodesByFeed[feed['name']!] ?? const <String>[], color: const Color(0xFF45BCEB)),
-      for (final entry in personalGroups.entries) _sourceCard(title: entry.key, icon: Icons.folder_special_rounded, nodes: entry.value, color: const Color(0xFF48D597), personal: true),
-      const SizedBox(height: 10),
-      Row(children: [
-        Expanded(child: OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_rounded), label: const Text('افزودن دستی'))),
-        const SizedBox(width: 8),
-        Expanded(child: OutlinedButton.icon(onPressed: scanQrAndImport, icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('افزودن با QR'))),
-      ]),
-      const SizedBox(height: 18),
-      const Center(child: Text('Click2Ray · کافی‌نت کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
-    ])),
-    bottomNavigationBar: null,
-  );
-
-  Widget _summaryTile(String title, String value, IconData icon, {Color tint = const Color(0xFF55C8F1)}) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 13),
-    decoration: BoxDecoration(color: const Color(0xFF102536), borderRadius: BorderRadius.circular(17), border: Border.all(color: Colors.white10)),
-    child: Column(children: [Icon(icon, color: tint, size: 19), const SizedBox(height: 7), Text(value, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w900)), const SizedBox(height: 2), Text(title, style: const TextStyle(fontSize: 10, color: Colors.white60))]),
-  );
-
-  Widget _sourceCard({required String title, required IconData icon, required List<String> nodes, required Color color, bool personal = false}) {
-    final visible = sortedVisible(nodes);
-    final failed = nodes.where((e) => hiddenNodes.contains(e)).toList();
-    return Card(margin: const EdgeInsets.only(bottom: 10), color: const Color(0xFF102536), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: const BorderSide(color: Colors.white10)),
-      child: ExpansionTile(key: PageStorageKey('group-$title'), tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5), childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-        leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: color)),
-        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text('${visible.length}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
-          if (personal) IconButton(tooltip: 'حذف گروه', icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent), onPressed: () => _deleteGroup(title, personal: true)),
-          const Icon(Icons.expand_more_rounded),
-        ]),
-        subtitle: Text('${visible.length} سرور فعال  ·  ${failed.length} سرور مخفی', style: const TextStyle(fontSize: 11, color: Colors.white54)),
-        children: [
-          if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
-          for (var i = 0; i < visible.length; i++) Container(margin: const EdgeInsets.only(bottom: 6), decoration: BoxDecoration(color: selectedConfig == visible[i] ? const Color(0xFF123C54) : const Color(0xFF0B1D2B), borderRadius: BorderRadius.circular(13), border: Border.all(color: selectedConfig == visible[i] ? color.withOpacity(.65) : Colors.white10)),
-            child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
-              leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
-              title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
-                IconButton(tooltip: 'حذف کانفیگ', icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Colors.redAccent),
-                  onPressed: () => _deleteConfig(title, visible[i], personal: personal)),
-              ]),
-            )),
-          if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
-            children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
-              try { final p = V2ray.parseFromURL(link); final d = await v2ray.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 8)); if (!mounted) return; setState(() { if (d > 0) { delays[link] = d; hiddenNodes.remove(link); } }); } catch (_) {}
-            }, child: const Text('دوباره تست')))],
-          ),
-        ],
-      ),
-    );
-  }
-}
-).hasMatch(part) && int.parse(part) <= 255);
-    if (dns == 'custom' && !validIpv4) {
+    if (dns == 'custom' && !RegExp(r'^[0-9]{1,3}([.][0-9]{1,3}){3}$').hasMatch(address)) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IPv4 معتبر وارد کنید')));
       return;
     }
@@ -1428,9 +823,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> refreshFeeds() async {
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
-    final grouped = <String, List<String>>{
-      for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]),
-    };
+    final grouped = <String, List<String>>{ for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]) };
     final errors = <String>[];
     for (final feed in feeds) {
       try {
@@ -1456,16 +849,13 @@ class _HomePageState extends State<HomePage> {
         final sourceNodes = <String>{};
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
-          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
-            sourceNodes.add(item);
-        }
-        if (sourceNodes.isEmpty) {
-          errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
-          continue;
+          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item) || !_isValidConfig(item)) continue;
+          sourceNodes.add(item);
         }
         grouped[feed['name']!] = sourceNodes.where((node) => !hiddenNodes.contains(node)).toList();
+        if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
       } catch (e) {
-        errors.add('${feed['name']}: دریافت ناموفق؛ داده قبلی حفظ شد');
+        errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
       }
     }
     if (!mounted) return;
@@ -1473,61 +863,71 @@ class _HomePageState extends State<HomePage> {
       nodesByFeed = grouped;
       loading = false;
       final available = grouped.values.expand((e) => e).toList();
-      if (selectedConfig == null || !available.contains(selectedConfig)) selectedConfig = available.isNotEmpty ? available.first : null;
+      if (selectedConfig == null && available.isNotEmpty) selectedConfig = available.first;
       final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
     await _saveAllConfigs();
-    if (mounted && errors.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${errors.length} منبع ناموفق بود؛ کانفیگ‌های ذخیره‌شده حفظ شدند.')));
+    if (mounted && errors.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${errors.length} منبع ناموفق بود؛ داده قبلی حفظ شد.')));
   }
 
   int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
 
   Future<void> testAllConfigs() async {
-    if (testing || !engineReady || connectionBusy) return;
-    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}.toList();
+    if (testing || !engineReady) return;
+    final groups = <String, List<String>>{
+      for (final feed in feeds) feed['name']!: (nodesByFeed[feed['name']!] ?? <String>[]),
+      ...personalGroups,
+    };
+    final all = <String>{...groups.values.expand((e) => e)};
     if (all.isEmpty) return;
-    final now = DateTime.now();
-    final queue = all.where((link) {
-      final testedAt = _testedAt[link];
-      return (delays[link] ?? -1) <= 0 || testedAt == null || now.difference(testedAt) > const Duration(minutes: 10);
-    }).toList();
-    if (queue.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست سرورها هنوز تازه هستند.')));
-      return;
-    }
-    setState(() { testing = true; testedCount = 0; info = 'آزمایش سرورها…'; });
-    for (final link in queue) {
-      if (!mounted) return;
-      try {
-        final parser = V2ray.parseFromURL(link);
-        final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 6));
+    setState(() { testing = true; testedCount = 0; info = 'آزمایش همه منابع و گروه‌ها…'; });
+    // Xray delay probes share native core resources. Run one at a time:
+    // parallel probes can interfere with each other and report false failures.
+    const batchSize = 1;
+    for (final groupEntry in groups.entries) {
+      final items = groupEntry.value.toSet().toList();
+      for (var start = 0; start < items.length; start += batchSize) {
+        final batch = items.skip(start).take(batchSize).toList();
+      final results = await Future.wait(batch.map((link) async {
+        try {
+          final parser = V2ray.parseFromURL(link);
+          final delay = await v2ray.getServerDelay(config: parser.getFullConfiguration()).timeout(const Duration(seconds: 15));
+          return MapEntry(link, delay > 0 ? delay : -1);
+        } catch (_) { return MapEntry(link, -1); }
+      }));
         if (!mounted) return;
-        setState(() { delays[link] = delay > 0 ? delay : -1; _testedAt[link] = DateTime.now(); });
-      } catch (_) {
-        if (!mounted) return;
-        setState(() { delays[link] = -1; _testedAt[link] = DateTime.now(); });
+        setState(() {
+          for (final result in results) {
+            if (result.value > 0) {
+              delays[result.key] = result.value;
+              hiddenNodes.remove(result.key);
+            } else {
+              // خطای موقت شبکه یا محدودیت تست نباید کانفیگ را از اشتراک کاربر حذف کند.
+              // مقدار منفی یعنی در آخرین آزمایش پاسخ نگرفته؛ کانفیگ برای تست بعدی باقی می‌ماند.
+              delays[result.key] = -1;
+              hiddenNodes.remove(result.key);
+            }
+          }
+          testedCount += batch.length;
+          info = 'در حال تست ${groupEntry.key} · $testedCount از ${all.length}';
+        });
       }
-      if (!mounted) return;
-      setState(() { testedCount++; info = 'در حال تست · $testedCount از ${queue.length}'; });
     }
-    if (!mounted) return;
-    setState(() {
-      testing = false;
-      final healthy = queue.where((link) => (delays[link] ?? -1) > 0).length;
-      info = 'تست پایان یافت · $healthy سرور پاسخ‌گو از ${queue.length} سرور بررسی‌شده';
-    });
+    await _savePersonalConfigs();
     await _saveAllConfigs();
+    if (mounted) setState(() {
+      testing = false;
+      final healthy = delays.values.where((value) => value > 0).length;
+      final failed = delays.values.where((value) => value < 0).length;
+      info = '$healthy سرور پاسخ‌گو از ${all.length} · $failed سرور بدون پاسخ (بدون حذف از فهرست)';
+    });
   }
-
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a, b) {
-      int rank(String link) { final d = delays[link] ?? 0; return d > 0 ? d : d == 0 ? 2000000 : 3000000; }
-      return rank(a).compareTo(rank(b));
-    });
+    result.sort((a,b) => (delays[a] ?? 999999).compareTo(delays[b] ?? 999999));
     return result;
   }
 
