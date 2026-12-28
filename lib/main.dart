@@ -511,10 +511,18 @@ class _HomePageState extends State<HomePage> {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw FormatException('HTTP ${response.statusCode}');
       }
+      if (response.contentLength != null &&
+          response.contentLength! > ConfigText.maxSubscriptionBytes) {
+        throw const FormatException('حجم اشتراک بیشتر از ۲ مگابایت است');
+      }
+      final deadline = DateTime.now().add(const Duration(seconds: 40));
       final bytes = <int>[];
       await for (final chunk in response.stream.timeout(
         const Duration(seconds: 25),
       )) {
+        if (DateTime.now().isAfter(deadline)) {
+          throw TimeoutException('دریافت اشتراک بیش از حد طول کشید');
+        }
         if (bytes.length + chunk.length > ConfigText.maxSubscriptionBytes) {
           throw const FormatException('حجم اشتراک بیشتر از ۲ مگابایت است');
         }
