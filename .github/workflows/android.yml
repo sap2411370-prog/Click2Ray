@@ -30,6 +30,10 @@ jobs:
         run: dart run tool/prepare_android.dart
       - name: Resolve packages
         run: flutter pub get
+      - name: Apply dual-stack IPv6 support to Android VPN plugin
+        run: dart run tool/enable_ipv6.dart
+      - name: Compile Android VPN plugin Java sources (no APK)
+        run: cd android && ./gradlew :flutter_v2ray_client:compileDebugJavaWithJavac
       - name: Analyze
         run: flutter analyze --no-fatal-infos
       - name: Run unit tests
