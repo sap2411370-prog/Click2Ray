@@ -32,6 +32,14 @@ void main() {
       expect(ConfigText.decodeSubscription(encoded), 'vless://one');
     });
 
+    test('extracts links when the source contains a UTF-8 BOM', () {
+      expect(ConfigText.extractLinks('\uFEFFvless://one'), ['vless://one']);
+    });
+
+    test('rejects malformed base64 subscriptions', () {
+      expect(() => ConfigText.decodeSubscription('not-a-valid-base64!'), throwsFormatException);
+    });
+
     test('accepts plain-text subscription', () {
       const source = 'vless://one\nvmess://two';
       expect(ConfigText.decodeSubscription(source), source);
