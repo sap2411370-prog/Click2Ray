@@ -75,6 +75,8 @@ void networkConfigTests() {
           throwsFormatException);
       expect(() => NetworkConfig.withDns('{}', '1.1.1'),
           throwsFormatException);
+      expect(() => NetworkConfig.withDns('{}', '001.1.1.1'),
+          throwsFormatException);
     });
 
     test('routes public IPv4 but leaves private LAN ranges outside VPN', () {
