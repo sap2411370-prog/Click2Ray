@@ -88,7 +88,7 @@ class Click2RayUpdateChecker {
   }
 
   static String _extractVersion(String value) {
-    final match = RegExp(r'(?:^|[^0-9])[vV]?(\\d+(?:\\.\\d+){1,3})(?:$|[^0-9])')
+    final match = RegExp(r'(?:^|[^0-9])[vV]?(\d+(?:\.\d+){1,3})(?:$|[^0-9])')
         .firstMatch(value);
     return match?.group(1) ?? '';
   }
