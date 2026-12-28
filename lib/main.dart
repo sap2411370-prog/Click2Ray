@@ -43,9 +43,9 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   static const feeds = <Map<String, String>>[
-    {'name':'Raydikalx · Top 100','url':'https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/top100.txt'},
-    {'name':'VlessForu · Working Configs','url':'https://sub.vlessfo.ru/vlessforu/working_configs.txt'},
-    {'name':'MatinGhanbari · Super Sub','url':'https://raw.githubusercontent.com/MatinGhanbari/v2ray-configs/main/subscriptions/v2ray/super-sub.txt'},
+    {'name':'RadarHub','url':'https://radarhub.top/v2ray.txt'},
+    {'name':'Verified Iran','url':'https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/verified-iran.txt'},
+    {'name':'Mixed Iran','url':'https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt'},
   ];
   Map<String, List<String>> nodesByFeed = {};
   final Map<String, int> delays = {};
@@ -663,15 +663,10 @@ class _HomePageState extends State<HomePage> {
           }
         }
         final sourceNodes = <String>{};
-        final sourceIndex = feeds.indexOf(feed);
         for (final line in text.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
           if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item)) continue;
-          // منبع دوم و سوم از همه کشورها دریافت می‌شوند؛ هرکدام حداکثر ۱۰۰ کانفیگ.
-          if (sourceIndex == 1 || sourceIndex == 2) {
-            if (sourceNodes.length >= 100) break;
-          }
-          sourceNodes.add(item);
+            sourceNodes.add(item);
         }
         grouped[feed['name']!] = sourceNodes.toList();
         if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
