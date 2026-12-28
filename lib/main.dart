@@ -102,6 +102,7 @@ class _HomePageState extends State<HomePage> {
   bool connected = false;
   bool connectionBusy = false;
   bool connectionPending = false;
+  bool failoverInProgress = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
   String? previousConfig;
@@ -858,7 +859,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> connectToBestServer() async {
     await _startupLoad;
-    if (!mounted || connected || connectionBusy || connectionPending || testing) return;
+    if (!mounted || connected || connectionBusy || connectionPending || testing || failoverInProgress) return;
     if (!engineReady) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('موتور اتصال هنوز آماده نشده است.')),
@@ -880,6 +881,8 @@ class _HomePageState extends State<HomePage> {
     final originalSelection = selectedConfig;
     final originalPrevious = previousConfig;
     final candidates = ranked.take(3).toList();
+    setState(() => failoverInProgress = true);
+    try {
     for (var index = 0; index < candidates.length; index++) {
       if (!mounted) return;
       final candidate = candidates[index];
@@ -888,7 +891,7 @@ class _HomePageState extends State<HomePage> {
         connectionInfo = 'تلاش ${index + 1} از ${candidates.length} · سرور با تأخیر ${delays[candidate]} ms';
       });
       await _saveAllConfigs();
-      await toggleConnection();
+      await toggleConnection(fromFailover: true);
       if (!mounted) return;
       if (connectionInfo == 'مجوز VPN داده نشد') break;
       final connectedInTime = await _waitForConnectionConfirmation();
@@ -930,6 +933,9 @@ class _HomePageState extends State<HomePage> {
         content: Text('سه سرور سریع اول متصل نشدند؛ می‌توانید تست کامل را اجرا کنید.'),
       ));
     }
+    } finally {
+      if (mounted) setState(() => failoverInProgress = false);
+    }
   }
 
   Future<bool> _waitForConnectionConfirmation() async {
@@ -968,9 +974,10 @@ class _HomePageState extends State<HomePage> {
     await _saveAllConfigs();
   }
 
-  Future<void> toggleConnection() async {
+  Future<void> toggleConnection({bool fromFailover = false}) async {
     await _startupLoad;
-    if (!mounted || connectionBusy || connectionPending) return;
+    if (!mounted || connectionBusy || connectionPending ||
+        (failoverInProgress && !fromFailover)) return;
     if (connected) {
       _connectionAttempt++;
       setState(() {
@@ -1345,7 +1352,7 @@ class _HomePageState extends State<HomePage> {
           ])),
           const SizedBox(height: 13),
           SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
-            onPressed: engineReady && !connectionBusy ? toggleConnection : null,
+            onPressed: engineReady && !connectionBusy && !connectionPending && !failoverInProgress ? toggleConnection : null,
             icon: connectionBusy ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : Icon(connected ? Icons.stop_circle_rounded : Icons.power_settings_new_rounded),
             label: Text(connectionBusy ? 'لطفاً صبر کنید' : connected ? 'قطع اتصال' : 'اتصال به VPN', style: const TextStyle(fontWeight: FontWeight.w800)),
             style: FilledButton.styleFrom(backgroundColor: connected ? const Color(0xFFB63D50) : const Color(0xFF087FAE), disabledBackgroundColor: Colors.white12, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
@@ -1353,7 +1360,7 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 8),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
-              onPressed: !connected && !connectionBusy && !testing ? connectToBestServer : null,
+              onPressed: !connected && !connectionBusy && !connectionPending && !testing && !failoverInProgress ? connectToBestServer : null,
               icon: const Icon(Icons.auto_awesome_rounded, size: 17),
               label: const Text('اتصال به بهترین سرور'),
             )),
