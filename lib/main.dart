@@ -718,6 +718,7 @@ class _HomePageState extends State<HomePage> {
   Future<void> toggleConnection() async {
     if (connectionBusy) return;
     if (connected) {
+      _connectionAttempt++;
       setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
       var stopped = false;
       try {
@@ -758,7 +759,12 @@ class _HomePageState extends State<HomePage> {
         bypassSubnets: null,
         proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
+      final attempt = ++_connectionAttempt;
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
+      Future.delayed(const Duration(seconds: 15), () {
+        if (!mounted || attempt != _connectionAttempt || connected) return;
+        setState(() => connectionInfo = 'موتور هنوز اتصال را تأیید نکرده؛ شبکه یا اعتبار کانفیگ را بررسی کنید.');
+      });
     } on TimeoutException {
       // A stalled platform-channel call must not leave the UI permanently busy.
       // Ask the native service to stop in case startup partially succeeded.
@@ -868,7 +874,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       nodesByFeed = grouped;
       loading = false;
-      final available = grouped.values.expand((e) => e).toList();
+      final available = <String>{...grouped.values.expand((e) => e), ...personalGroups.values.expand((e) => e)}.toList();
       if (selectedConfig == null && available.isNotEmpty) selectedConfig = available.first;
       final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
