@@ -809,10 +809,17 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
     ));
   }
 
+  bool _hasFreshTest(String link) {
+    final testedAt = _testedAt[link];
+    if (testedAt == null) return false;
+    final age = DateTime.now().difference(testedAt);
+    return !age.isNegative && age <= const Duration(minutes: 10);
+  }
+
   List<String> _healthyServersBySpeed() {
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}
         .where((link) => !hiddenNodes.contains(link));
-    final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
+    final healthy = all.where((link) => (delays[link] ?? -1) > 0 && _hasFreshTest(link)).toList();
     healthy.sort((a, b) => delays[a]!.compareTo(delays[b]!));
     return healthy;
   }
@@ -1045,7 +1052,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
 
   int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
   int get healthyNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}
-      .where((link) => !hiddenNodes.contains(link) && (delays[link] ?? -1) > 0).length;
+      .where((link) => !hiddenNodes.contains(link) && (delays[link] ?? -1) > 0 && _hasFreshTest(link)).length;
 
   Future<void> testAllConfigs({bool fullScan = false, bool force = false}) async {
     await _startupLoad;
@@ -1115,7 +1122,13 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   List<String> sortedVisible(List<String> list) {
     final q = searchQuery.trim().toLowerCase();
     final result = list.where((e) => !hiddenNodes.contains(e) && (q.isEmpty || label(e, 0).toLowerCase().contains(q) || e.toLowerCase().contains(q) || (_allowedCountry(e) ?? '').contains(q))).toList();
-    result.sort((a, b) { final x = delays[a] ?? -1; final y = delays[b] ?? -1; final rx = x > 0 ? x : 2000000; final ry = y > 0 ? y : 2000000; return rx.compareTo(ry); });
+    result.sort((a, b) {
+      final x = _hasFreshTest(a) ? delays[a] ?? -1 : -1;
+      final y = _hasFreshTest(b) ? delays[b] ?? -1 : -1;
+      final rx = x > 0 ? x : 2000000;
+      final ry = y > 0 ? y : 2000000;
+      return rx.compareTo(ry);
+    });
     return result;
   }
 
@@ -1289,7 +1302,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
             child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); final prefs = await SharedPreferences.getInstance(); await prefs.setString('click2ray_selected_config', chosen); },
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : _hasFreshTest(visible[i]) ? '${delays[visible[i]]} ms' : 'نیاز به تست مجدد'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
                 IconButton(tooltip: 'حذف کانفیگ', icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Colors.redAccent),
