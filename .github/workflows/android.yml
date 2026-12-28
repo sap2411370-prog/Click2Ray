@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: click2ray-android-${{ github.ref }}
+  group: click2ray-quality-v2-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
