@@ -641,7 +641,7 @@ class _HomePageState extends State<HomePage> {
           : <String>{};
       final requestedSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
       final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
-restore hidden retention      final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
+      final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final requestedCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredCustomDns = _isValidIpv4(requestedCustomDns) ? requestedCustomDns : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
