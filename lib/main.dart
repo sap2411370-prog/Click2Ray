@@ -1083,12 +1083,20 @@ class _HomePageState extends State<HomePage> {
         proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
-      Future.delayed(const Duration(seconds: 15), () {
+      Future.delayed(const Duration(seconds: 20), () async {
+        if (!mounted || attempt != _connectionAttempt || connected || !connectionPending) return;
+        // A missing status callback must not leave a possibly-started native
+        // VPN service running while the UI permits another start attempt.
+        try {
+          await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
+        } catch (_) {
+          // The service may already have stopped; still release this attempt.
+        }
         if (!mounted || attempt != _connectionAttempt || connected || !connectionPending) return;
         setState(() {
           connectionPending = false;
           connectionBusy = false;
-          connectionInfo = 'موتور هنوز اتصال را تأیید نکرده؛ وضعیت اتصال نامشخص است. دوباره تلاش کنید.';
+          connectionInfo = 'موتور اتصال را تأیید نکرد؛ تلاش ناموفق پاک‌سازی شد. دوباره تلاش کنید.';
         });
       });
     } on TimeoutException {
