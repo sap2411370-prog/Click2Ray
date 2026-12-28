@@ -17,10 +17,13 @@
 2. https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/verified-iran.txt
 3. https://raw.githubusercontent.com/miladtahanian/Config-Collector/main/mixed_iran.txt
 
-## ساخت APK
-با هر push به شاخه main، GitHub Actions ابتدا تحلیل و تست Flutter را اجرا می‌کند و سپس APK نسخه release را می‌سازد. فایل APK در بخش Artifacts همان اجرای workflow قرار می‌گیرد.
+## بررسی کیفیت کد
+با هر push به شاخه main، GitHub Actions تحلیل استاتیک و تست‌های واحد Flutter را اجرا می‌کند. این workflow عمداً APK تولید نمی‌کند.
+
+برای ساخت APK فقط پس از تکمیل اصلاحات و تأیید نهایی پروژه، workflow ساخت جداگانه فعال خواهد شد.
 
 ## نکات
 - نتیجه تست تأخیر به‌تنهایی تضمین‌کننده سرعت دانلود یا پایداری بلندمدت نیست.
-- تنظیمات DNS و عبور LAN در نسخه فعلی به‌صورت گزینه‌های ذخیره‌شونده در رابط کاربری هستند؛ اعمال واقعی آن‌ها به پیکربندی موتور نیازمند پیاده‌سازی و تست مستقل است.
+- DNS انتخاب‌شده در پیکربندی Xray تنظیم می‌شود.
+- گزینه عبور LAN از فهرست subnetهای مستندشده توسط افزونه flutter_v2ray_client استفاده می‌کند؛ رفتار واقعی آن باید روی دستگاه Android و شبکه‌های مختلف بررسی شود.
 - برای امنیت، کانفیگ‌ها و لینک اشتراک را فقط از منابع مورد اعتماد وارد کنید.
