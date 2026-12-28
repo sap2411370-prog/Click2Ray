@@ -295,13 +295,22 @@ class _HomePageState extends State<HomePage> {
     if (ok != true) return;
     setState(() {
       final removed = personalGroups.remove(title) ?? <String>[];
-      if (removed.contains(selectedConfig)) selectedConfig = null;
+      if (removed.contains(selectedConfig)) {
+        selectedConfig = null;
+        final remaining = <String>{
+          ...nodesByFeed.values.expand((items) => items),
+          ...personalGroups.values.expand((items) => items),
+        }.where((link) => !hiddenNodes.contains(link));
+        if (remaining.isNotEmpty) selectedConfig = remaining.first;
+      }
+      if (removed.contains(previousConfig)) previousConfig = null;
       for (final link in removed) {
         delays.remove(link);
         _testedAt.remove(link);
       }
     });
     if (personal) await _savePersonalConfigs();
+    await _saveTestCache();
     await _saveAllConfigs();
   }
 
@@ -538,14 +547,23 @@ class _HomePageState extends State<HomePage> {
       if (sourceData is Map) {
         for (final feed in feeds) {
           final values = sourceData[feed['name']];
-          if (values is List) restoredFeeds[feed['name']!] = values.whereType<String>().toList();
+          if (values is List) {
+            restoredFeeds[feed['name']!] = values.whereType<String>()
+                .where(_isValidConfig).toList();
+          }
         }
       }
       final restoredPersonal = <String, List<String>>{};
       final personalData = data['personalGroups'];
       if (personalData is Map) {
         for (final entry in personalData.entries) {
-          if (entry.value is List) restoredPersonal[entry.key.toString()] = (entry.value as List).whereType<String>().toList();
+          if (entry.value is List) {
+            final valid = (entry.value as List).whereType<String>()
+                .where(_isValidConfig).toSet().toList();
+            if (entry.key.toString().trim().isNotEmpty && valid.isNotEmpty) {
+              restoredPersonal[entry.key.toString()] = valid;
+            }
+          }
         }
       }
       final restoredApps = data['excludedApps'] is List
@@ -553,10 +571,7 @@ class _HomePageState extends State<HomePage> {
           : <String>{};
       final requestedSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
       final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
-      for (final entry in restoredFeeds.entries) {
-        entry.value.removeWhere(restoredHidden.contains);
-      }
-      final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
+restore hidden retention      final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final requestedCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredCustomDns = _isValidIpv4(requestedCustomDns) ? requestedCustomDns : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
@@ -617,7 +632,7 @@ class _HomePageState extends State<HomePage> {
         title: const Text('تنظیمات شبکه'),
         content: SizedBox(width: 420, child: Column(mainAxisSize: MainAxisSize.min, children: [
           SwitchListTile(contentPadding: EdgeInsets.zero, value: lan,
-            title: const Text('عبور شبکه محلی از VPN'),
+            title: const Text('مستثنا کردن شبکه محلی از VPN'),
             subtitle: const Text('دسترسی مستقیم به مودم و دستگاه‌های شبکه داخلی'),
             onChanged: (v) => refresh(() => lan = v)),
           const Divider(),
@@ -847,8 +862,8 @@ class _HomePageState extends State<HomePage> {
         remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
         config: _runtimeConfig(parser.getFullConfiguration()),
         blockedApps: excludedApps.toList(),
-        // Do not pass BYPASS_SUBNETS: the plugin currently maps those
-        // entries to included VPN routes, which can route only LAN traffic.
+        // The plugin's documented subnet list includes public routes and
+        // leaves private LAN ranges outside the VPN tunnel.
         bypassSubnets: bypassLan ? _bypassLanSubnets : null,
         proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
@@ -1211,17 +1226,22 @@ class _HomePageState extends State<HomePage> {
                 ).timeout(const Duration(seconds: 8));
                 if (!mounted) return;
                 setState(() {
-                  if (d > 0) {
-                    delays[link] = d;
-                    hiddenNodes.remove(link);
-                  }
+                  delays[link] = d > 0 ? d : -1;
+                  _testedAt[link] = DateTime.now();
+                  if (d > 0) hiddenNodes.remove(link);
                 });
                 await _saveHiddenNodes();
-                } catch (_) {
-                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('تست مجدد این سرور ناموفق بود')),
+                await _saveTestCache();
+                if (d <= 0 && mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('این سرور هنوز پاسخ‌گو نیست')),
                   );
                 }
+              } catch (_) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('تست مجدد این سرور ناموفق بود')),
+                );
+              }
               }, child: const Text('دوباره تست')))],
           ),
         ],
