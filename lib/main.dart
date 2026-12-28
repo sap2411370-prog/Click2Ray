@@ -100,6 +100,7 @@ class _HomePageState extends State<HomePage> {
   String coreVersion = 'در حال بررسی…';
   bool connected = false;
   bool connectionBusy = false;
+  bool connectionPending = false;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
   String? previousConfig;
@@ -120,8 +121,13 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() {
         final state = status.state.toString().toLowerCase();
-        connected = state.contains('connected') || state.contains('running');
-        if (state.contains('disconnected') || state.contains('stopped')) connected = false;
+        final isDisconnected = state.contains('disconnected') || state.contains('stopped');
+        connected = !isDisconnected &&
+            (state.contains('connected') || state.contains('running'));
+        if (connected || isDisconnected) {
+          connectionPending = false;
+          connectionBusy = false;
+        }
         connectionInfo = status.state.toString();
       });
     });
@@ -871,7 +877,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> connectToBestServer() async {
     await _startupLoad;
-    if (!mounted || connected || connectionBusy || testing) return;
+    if (!mounted || connected || connectionBusy || connectionPending || testing) return;
     var ranked = _healthyServersBySpeed();
     if (ranked.isEmpty) {
       await testAllConfigs(force: true);
@@ -897,7 +903,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> restorePreviousServer() async {
     await _startupLoad;
-    if (!mounted || connected || connectionBusy || previousConfig == null) return;
+    if (!mounted || connected || connectionBusy || connectionPending || previousConfig == null) return;
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}
         .where((link) => !hiddenNodes.contains(link));
     if (!all.contains(previousConfig)) {
@@ -915,10 +921,14 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> toggleConnection() async {
     await _startupLoad;
-    if (!mounted || connectionBusy) return;
+    if (!mounted || connectionBusy || connectionPending) return;
     if (connected) {
       _connectionAttempt++;
-      setState(() { connectionBusy = true; connectionInfo = 'در حال قطع اتصال…'; });
+      setState(() {
+        connectionBusy = true;
+        connectionPending = false;
+        connectionInfo = 'در حال قطع اتصال…';
+      });
       var stopped = false;
       try {
         await v2ray.stopV2Ray().timeout(const Duration(seconds: 12));
@@ -941,7 +951,11 @@ class _HomePageState extends State<HomePage> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ معتبر و قابل‌نمایش انتخاب کنید')));
       return;
     }
-    setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
+    setState(() {
+      connectionBusy = true;
+      connectionPending = false;
+      connectionInfo = 'در حال برقراری اتصال…';
+    });
     try {
       final parser = V2ray.parseFromURL(link);
       final permission = await v2ray.requestPermission().timeout(const Duration(seconds: 20));
@@ -949,6 +963,8 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() => connectionInfo = 'مجوز VPN داده نشد');
         return;
       }
+      final attempt = ++_connectionAttempt;
+      if (mounted) setState(() => connectionPending = true);
       await v2ray.startV2Ray(
         remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
         config: _runtimeConfig(parser.getFullConfiguration()),
@@ -958,11 +974,14 @@ class _HomePageState extends State<HomePage> {
         bypassSubnets: bypassLan ? _bypassLanSubnets : null,
         proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
-      final attempt = ++_connectionAttempt;
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
       Future.delayed(const Duration(seconds: 15), () {
-        if (!mounted || attempt != _connectionAttempt || connected) return;
-        setState(() => connectionInfo = 'موتور هنوز اتصال را تأیید نکرده؛ شبکه یا اعتبار کانفیگ را بررسی کنید.');
+        if (!mounted || attempt != _connectionAttempt || connected || !connectionPending) return;
+        setState(() {
+          connectionPending = false;
+          connectionBusy = false;
+          connectionInfo = 'موتور هنوز اتصال را تأیید نکرده؛ وضعیت اتصال نامشخص است. دوباره تلاش کنید.';
+        });
       });
     } on TimeoutException {
       // A stalled platform-channel call must not leave the UI permanently busy.
@@ -972,12 +991,19 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {}
       if (mounted) setState(() {
         connected = false;
+        connectionPending = false;
         connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
       });
     } catch (e) {
-      if (mounted) setState(() { connected = false; connectionInfo = 'خطا در اتصال: $e'; });
+      if (mounted) setState(() {
+        connected = false;
+        connectionPending = false;
+        connectionInfo = 'خطا در اتصال: $e';
+      });
     } finally {
-      if (mounted) setState(() => connectionBusy = false);
+      if (mounted && !connectionPending) {
+        setState(() => connectionBusy = false);
+      }
     }
   }
 
@@ -1101,7 +1127,7 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> testAllConfigs({bool fullScan = false, bool force = false}) async {
     await _startupLoad;
-    if (!mounted || testing || !engineReady || connectionBusy) return;
+    if (!mounted || testing || !engineReady || connectionBusy || connectionPending) return;
     final groups = <List<String>>[
       ...nodesByFeed.values,
       ...personalGroups.values,
