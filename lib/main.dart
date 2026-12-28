@@ -89,8 +89,8 @@ class _HomePageState extends State<HomePage> {
   int testTotalCount = 0;
   final Map<String, List<String>> personalGroups = {};
   bool testing = false;
-  int testedCount = 0;
   bool loading = false;
+  int _connectionAttempt = 0;
   late final V2ray v2ray;
   bool engineReady = false;
   String coreVersion = 'در حال بررسی…';
