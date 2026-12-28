@@ -110,6 +110,7 @@ class _HomePageState extends State<HomePage> {
   int _automaticReconnectAttempts = 0;
   String connectionInfo = 'در حال آماده‌سازی موتور اتصال…';
   String? selectedConfig;
+  String? activeConfig;
   String? previousConfig;
   String searchQuery = '';
   String info = 'برای دریافت سرورها، اشتراک‌ها را به‌روزرسانی کنید';
@@ -141,10 +142,14 @@ class _HomePageState extends State<HomePage> {
           connectionBusy = false;
         }
         if (connected) {
+          activeConfig ??= selectedConfig;
           _userRequestedDisconnect = false;
           _automaticReconnectAttempts = 0;
           _autoReconnectScheduled = false;
-        } else if (isDisconnected && wasConnected &&
+        } else if (isDisconnected && wasConnected) {
+          activeConfig = null;
+        }
+        if (isDisconnected && wasConnected &&
             !_userRequestedDisconnect && !failoverInProgress) {
           final failedLink = selectedConfig;
           if (failedLink != null) {
@@ -155,6 +160,11 @@ class _HomePageState extends State<HomePage> {
         }
         connectionInfo = status.state.toString();
       });
+      if (connected && activeConfig != null) {
+        _writeSecureValue('click2ray_active_config', activeConfig!).catchError((_) {});
+      } else if (!connected && status.state.toString().toLowerCase().contains('disconnected')) {
+        _writeSecureValue('click2ray_active_config', '').catchError((_) {});
+      }
       if (unexpectedDisconnect) {
         _saveTestCache().catchError((_) {});
         _scheduleAutomaticReconnect();
@@ -177,6 +187,7 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       final savedSelected = await _readSecureValue('click2ray_selected_config');
       final savedPrevious = await _readSecureValue('click2ray_previous_config');
+      final savedActive = await _readSecureValue('click2ray_active_config');
       if (!mounted) return;
       final available = <String>{
         ...nodesByFeed.values.expand((items) => items),
@@ -188,6 +199,8 @@ class _HomePageState extends State<HomePage> {
             : available.isEmpty ? null : available.first;
         previousConfig = savedPrevious != null && available.contains(savedPrevious)
             ? savedPrevious : null;
+        activeConfig = savedActive == null || savedActive.isEmpty
+            ? null : savedActive;
       });
     } catch (e) {
       if (mounted) setState(() {
@@ -1162,7 +1175,11 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       final attempt = ++_connectionAttempt;
-      if (mounted) setState(() => connectionPending = true);
+      if (mounted) setState(() {
+        activeConfig = link;
+        connectionPending = true;
+      });
+      await _writeSecureValue('click2ray_active_config', link);
       await v2ray.startV2Ray(
         remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
         config: _runtimeConfig(parser.getFullConfiguration()),
@@ -1184,10 +1201,12 @@ class _HomePageState extends State<HomePage> {
         }
         if (!mounted || attempt != _connectionAttempt || connected || !connectionPending) return;
         setState(() {
+          activeConfig = null;
           connectionPending = false;
           connectionBusy = false;
           connectionInfo = 'موتور اتصال را تأیید نکرد؛ تلاش ناموفق پاک‌سازی شد. دوباره تلاش کنید.';
         });
+        await _writeSecureValue('click2ray_active_config', '');
       });
     } on TimeoutException {
       // A stalled platform-channel call must not leave the UI permanently busy.
@@ -1197,15 +1216,19 @@ class _HomePageState extends State<HomePage> {
       } catch (_) {}
       if (mounted) setState(() {
         connected = false;
+        activeConfig = null;
         connectionPending = false;
         connectionInfo = 'راه‌اندازی موتور بیش از حد طول کشید؛ اتصال لغو شد';
       });
+      await _writeSecureValue('click2ray_active_config', '');
     } catch (e) {
       if (mounted) setState(() {
         connected = false;
+        activeConfig = null;
         connectionPending = false;
         connectionInfo = 'خطا در اتصال: $e';
       });
+      await _writeSecureValue('click2ray_active_config', '');
     } finally {
       if (mounted && !connectionPending) {
         setState(() => connectionBusy = false);
@@ -1497,7 +1520,7 @@ class _HomePageState extends State<HomePage> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('سرور انتخاب‌شده', style: TextStyle(fontSize: 10, color: Colors.white54)),
               const SizedBox(height: 3),
-              Text(selectedConfig == null ? 'هنوز سروری انتخاب نشده' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              Text((connected || connectionPending) && activeConfig != null ? label(activeConfig!, 0) : selectedConfig == null ? 'هنوز سروری انتخاب نشده' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ])),
             if (selectedConfig != null && (delays[selectedConfig!] ?? -1) > 0) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
           ])),
