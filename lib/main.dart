@@ -1184,6 +1184,7 @@ class _HomePageState extends State<HomePage> {
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
     });
     await _saveAllConfigs();
+    await _saveTestCache();
     if (mounted && errors.isNotEmpty) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${errors.length} منبع ناموفق بود؛ داده قبلی حفظ شد.')));
   }
 
