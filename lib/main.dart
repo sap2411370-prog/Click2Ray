@@ -614,16 +614,18 @@ class _HomePageState extends State<HomePage> {
           uri.port,
           timeout: const Duration(seconds: 8),
         );
+        final connectedSocket = socket;
         if (uri.scheme.toLowerCase() == 'https') {
           final secure = await SecureSocket.secure(
-            socket,
+            connectedSocket,
             host: uri.host,
             supportedProtocols: const ['http/1.1'],
           );
           socket = null;
           return secure;
         }
-        return socket;
+        socket = null;
+        return connectedSocket;
       } catch (error) {
         lastError = error;
         socket?.destroy();
