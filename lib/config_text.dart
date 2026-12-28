@@ -9,7 +9,8 @@ class ConfigText {
     caseSensitive: false,
   );
 
-  static bool hasSupportedScheme(String value) => _scheme.hasMatch(value.trim());
+  static bool hasSupportedScheme(String value) =>
+      _scheme.hasMatch(value.replaceFirst('\uFEFF', '').trim());
 
   /// Accepts plain text or a Base64-encoded subscription body.
   /// Throws [FormatException] for oversized or unrecognized content.
@@ -43,7 +44,7 @@ class ConfigText {
   static List<String> extractLinks(String text) {
     final result = <String>{};
     for (final line in text.split(RegExp(r'\r?\n'))) {
-      final value = line.trim();
+      final value = line.replaceFirst('\uFEFF', '').trim();
       if (hasSupportedScheme(value)) result.add(value);
     }
     return result.toList(growable: false);
