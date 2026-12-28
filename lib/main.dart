@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'config_text.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -231,14 +232,9 @@ class _HomePageState extends State<HomePage> {
           throw Exception('HTTP ${response.statusCode}');
         }
         if (response.bodyBytes.length > 2 * 1024 * 1024) throw Exception('حجم اشتراک بیشتر از ۲ مگابایت است');
-        var body = response.body.trim();
-        if (!body.contains('://')) {
-          final compact = body.replaceAll(RegExp(r'\s+'), '');
-          body = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
-        }
-        for (final line in body.split(RegExp(r'\r?\n'))) {
-          final item = line.trim();
-          if (configPattern.hasMatch(item) && _isValidConfig(item)) links.add(item);
+        final body = ConfigText.decodeSubscription(response.body);
+        for (final item in ConfigText.extractLinks(body)) {
+          if (_isValidConfig(item)) links.add(item);
         }
       } catch (e) {
         if (mounted) ScaffoldMessenger.of(context).showSnackBar(
@@ -344,8 +340,8 @@ class _HomePageState extends State<HomePage> {
       ],
     ));
     if (ok != true) return;
-    final parsed = links.text.split(RegExp(r'\r?\n')).map((e) => e.trim())
-      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e)).toSet().toList();
+    final parsed = ConfigText.extractLinks(links.text)
+      .where(_isValidConfig).toList();
     if (parsed.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لینک معتبری پیدا نشد')));
       return;
@@ -738,8 +734,8 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final link = selectedConfig;
-    if (link == null) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ انتخاب کنید')));
+    if (link == null || hiddenNodes.contains(link)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا یک کانفیگ معتبر و قابل‌نمایش انتخاب کنید')));
       return;
     }
     setState(() { connectionBusy = true; connectionInfo = 'در حال برقراری اتصال…'; });
@@ -814,10 +810,8 @@ class _HomePageState extends State<HomePage> {
   Future<void> importFromClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
     final raw = data?.text ?? '';
-    final parsed = raw.split(RegExp(r'\r?\n'))
-      .map((e) => e.trim())
-      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e))
-      .toSet().toList();
+    final parsed = ConfigText.extractLinks(raw)
+      .where(_isValidConfig).toList();
     if (parsed.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ معتبری در حافظه کپی پیدا نشد')));
       return;
@@ -834,6 +828,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> refreshFeeds() async {
+    if (loading) return;
+    await _loadHiddenNodes();
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
     final grouped = <String, List<String>>{ for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]) };
     final errors = <String>[];
@@ -847,25 +843,15 @@ class _HomePageState extends State<HomePage> {
           errors.add('${feed['name']}: HTTP ${response.statusCode}');
           continue;
         }
-        final body = response.body.trim();
-        var text = body;
-        if (!body.contains('://')) {
-          try {
-            final compact = body.replaceAll(RegExp(r'\s+'), '');
-            text = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
-          } catch (_) {
-            errors.add('${feed['name']}: قالب اشتراک قابل‌شناسایی نیست');
-            continue;
-          }
+        final text = ConfigText.decodeSubscription(response.body);
+        final sourceNodes = ConfigText.extractLinks(text)
+            .where(_isValidConfig).toSet();
+        if (sourceNodes.isEmpty) {
+          errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
+          continue;
         }
-        final sourceNodes = <String>{};
-        for (final line in text.split(RegExp(r'\r?\n'))) {
-          final item = line.trim();
-          if (!RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(item) || !_isValidConfig(item)) continue;
-          sourceNodes.add(item);
-        }
-        grouped[feed['name']!] = sourceNodes.where((node) => !hiddenNodes.contains(node)).toList();
-        if (sourceNodes.isEmpty) errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد');
+        grouped[feed['name']!] = sourceNodes
+            .where((node) => !hiddenNodes.contains(node)).toList();
       } catch (e) {
         errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
       }
@@ -874,8 +860,11 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       nodesByFeed = grouped;
       loading = false;
-      final available = <String>{...grouped.values.expand((e) => e), ...personalGroups.values.expand((e) => e)}.toList();
-      if (selectedConfig == null && available.isNotEmpty) selectedConfig = available.first;
+      final available = <String>{...grouped.values.expand((e) => e), ...personalGroups.values.expand((e) => e)};
+      if (selectedConfig == null || !available.contains(selectedConfig)) {
+        selectedConfig = available.isEmpty ? null : available.first;
+      }
+      if (previousConfig != null && !available.contains(previousConfig)) previousConfig = null;
       final total = grouped.values.fold<int>(0, (sum, list) => sum + list.length);
       info = total == 0 ? 'هیچ کانفیگی دریافت نشد' : '$total کانفیگ از ${grouped.length} منبع دریافت شد';
       if (errors.isNotEmpty) info += ' · ${errors.length} منبع ناموفق';
