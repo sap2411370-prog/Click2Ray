@@ -194,10 +194,10 @@ class _HomePageState extends State<HomePage> {
         }
         var body = response.body.trim();
         if (!body.contains('://')) {
-          final compact = body.replaceAll(RegExp(r'\\s+'), '');
+          final compact = body.replaceAll(RegExp(r'\s+'), '');
           body = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
         }
-        for (final line in body.split(RegExp(r'\\r?\\n'))) {
+        for (final line in body.split(RegExp(r'\r?\n'))) {
           final item = line.trim();
           if (configPattern.hasMatch(item)) links.add(item);
         }
@@ -207,7 +207,7 @@ class _HomePageState extends State<HomePage> {
         return;
       }
     } else {
-      for (final line in raw.split(RegExp(r'\\r?\\n'))) {
+      for (final line in raw.split(RegExp(r'\r?\n'))) {
         final item = line.trim();
         if (configPattern.hasMatch(item)) links.add(item);
       }
