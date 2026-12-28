@@ -9,35 +9,27 @@ res = root / "res"
 (res / "mipmap-anydpi-v26").mkdir(parents=True, exist_ok=True)
 (res / "mipmap-anydpi").mkdir(parents=True, exist_ok=True)
 
-# Main shield/globe mark: scalable vector, no embedded text.
-mark = """<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FF090A0C" android:pathData="M0,0 H108 V108 H0 Z"/>
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFC21A"
-        android:strokeWidth="13" android:strokeLineCap="square" android:strokeLineJoin="round"
-        android:pathData="M78,15 C67,7 54,5 42,9 C19,15 7,33 7,54 C7,76 21,94 42,100 C55,104 69,101 80,94"/>
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M65,35 C58,29 48,28 40,34 C30,41 29,56 36,66 C43,76 56,78 66,70"/>
-    <path android:fillColor="#FF080A0D" android:strokeColor="#FFFFC21A" android:strokeWidth="2"
-        android:strokeLineJoin="round"
-        android:pathData="M48,40 L87,53 L73,61 L85,76 L77,83 L65,67 L56,80 Z"/>
-    <path android:fillColor="#FFFFC21A" android:pathData="M44,34 L40,27 L43,25 L47,32 Z M36,45 L28,42 L29,39 L38,42 Z M52,28 L54,20 L57,21 L55,29 Z"/>
-</vector>
-"""
-(res / "drawable" / "click2ray_mark.xml").write_text(mark, encoding="utf-8")
-(res / "drawable" / "click2ray_monochrome.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="13" android:strokeLineCap="square" android:strokeLineJoin="round"
-        android:pathData="M78,15 C67,7 54,5 42,9 C19,15 7,33 7,54 C7,76 21,94 42,100 C55,104 69,101 80,94"/>
-    <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round"
-        android:pathData="M65,35 C58,29 48,28 40,34 C30,41 29,56 36,66 C43,76 56,78 66,70"/>
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M48,40 L87,53 L73,61 L85,76 L77,83 L65,67 L56,80 Z"/>
-</vector>
+# Use the exact approved PNG for the launcher icon. Android applies only its
+# system adaptive-icon mask; the image pixels themselves are not redrawn.
+from shutil import copyfile
+brand_asset = Path("assets/branding/click2ray.png")
+if not brand_asset.is_file():
+    raise SystemExit("Missing approved brand image: assets/branding/click2ray.png")
+launcher_drawable = res / "drawable-nodpi"
+launcher_drawable.mkdir(parents=True, exist_ok=True)
+copyfile(brand_asset, launcher_drawable / "click2ray_logo.png")
+legacy_mipmap = res / "mipmap-nodpi"
+legacy_mipmap.mkdir(parents=True, exist_ok=True)
+copyfile(brand_asset, legacy_mipmap / "ic_launcher.png")
+(res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text("""<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/click2ray_brand_background"/>
+    <foreground android:drawable="@drawable/click2ray_logo"/>
+</adaptive-icon>
+""", encoding="utf-8")
+(res / "values").mkdir(parents=True, exist_ok=True)
+(res / "values" / "click2ray_brand.xml").write_text("""<resources>
+    <color name="click2ray_brand_background">#080A0D</color>
+</resources>
 """, encoding="utf-8")
 (res / "drawable" / "click2ray_notification.xml").write_text("""<vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="108" android:viewportHeight="108">
@@ -173,4 +165,4 @@ class Click2RayQuickSettingsTile : TileService() {{
     }}
 }}
 """, encoding="utf-8")
-print("Installed Click2Ray adaptive launcher icon, monochrome notification glyph, and Quick Settings launch tile.")
+print("Installed the exact approved Click2Ray PNG as the Android adaptive and legacy launcher icon.")
