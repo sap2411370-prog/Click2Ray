@@ -184,6 +184,18 @@ class _HomePageState extends State<HomePage> {
   }
   bool _isValidConfig(String link) { try { V2ray.parseFromURL(link); return true; } catch (_) { return false; } }
 
+  String _personalGroupName(String requested) {
+    final base = requested.trim().isEmpty ? 'کانفیگ‌های شخصی' : requested.trim();
+    if (!feeds.any((feed) => feed['name'] == base)) return base;
+    var suffix = 2;
+    var candidate = '$base (شخصی)';
+    while (feeds.any((feed) => feed['name'] == candidate)) {
+      candidate = '$base (شخصی $suffix)';
+      suffix++;
+    }
+    return candidate;
+  }
+
   Future<void> _loadPersonalConfigs() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('click2ray_personal_groups');
@@ -289,7 +301,7 @@ class _HomePageState extends State<HomePage> {
         ],
       ));
     if (groupName == null || !mounted) return;
-    final key = groupName.isEmpty ? 'کانفیگ‌های QR' : groupName;
+    final key = _personalGroupName(groupName.isEmpty ? 'کانفیگ‌های QR' : groupName);
     setState(() {
       personalGroups.putIfAbsent(key, () => <String>[]);
       for (final link in links) {
@@ -392,7 +404,7 @@ class _HomePageState extends State<HomePage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لینک معتبری پیدا نشد')));
       return;
     }
-    final group = name.text.trim().isEmpty ? 'کانفیگ‌های شخصی' : name.text.trim();
+    final group = _personalGroupName(name.text);
     setState(() {
       personalGroups.putIfAbsent(group, () => []);
       for (final item in parsed) {
@@ -1072,15 +1084,17 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
     final all = interleaved.toSet().toList();
     if (all.isEmpty) return;
     final now = DateTime.now();
-    final pending = all.where((link) {
-      final at = _testedAt[link];
-      if (at == null) return true;
-      final age = now.difference(at);
-      return force || age.isNegative ||
-          ((delays[link] ?? -1) > 0
-              ? age > const Duration(minutes: 10)
-              : age > const Duration(minutes: 2));
-    }).toList();
+    final pending = (fullScan || force)
+        ? all
+        : all.where((link) {
+            final at = _testedAt[link];
+            if (at == null) return true;
+            final age = now.difference(at);
+            return age.isNegative ||
+                ((delays[link] ?? -1) > 0
+                    ? age > const Duration(minutes: 10)
+                    : age > const Duration(minutes: 2));
+          }).toList();
     if (pending.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست هنوز تازه هستند.')));
       return;
