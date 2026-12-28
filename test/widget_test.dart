@@ -30,7 +30,7 @@ void main() {
 
     test('rejects empty and oversized subscriptions', () {
       expect(() => ConfigText.decodeSubscription('  '), throwsFormatException);
-      final oversized = 'x' * (2 * 1024 * 1024 + 1);
+      final oversized = List.filled(2 * 1024 * 1024 + 1, 'x').join();
       expect(() => ConfigText.decodeSubscription(oversized), throwsFormatException);
     });
   });
