@@ -902,12 +902,12 @@ class _HomePageState extends State<HomePage> {
         }
         return;
       }
+      _connectionAttempt++;
+      try {
+        await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
+      } catch (_) {}
+      if (!mounted) return;
       if (index < candidates.length - 1) {
-        _connectionAttempt++;
-        try {
-          await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
-        } catch (_) {}
-        if (!mounted) return;
         setState(() {
           connected = false;
           connectionPending = false;
