@@ -646,20 +646,20 @@ class _HomePageState extends State<HomePage> {
 
   Future<String> _fetchSubscriptionBody(Uri uri) async {
     var pinnedAddresses = <InternetAddress>[];
-    final nativeClient = HttpClient()
-      ..findProxy = (_) => 'DIRECT'
-      ..connectionFactory = (requestUri, proxyHost, proxyPort) {
-        if (proxyHost != null || proxyPort != null || pinnedAddresses.isEmpty) {
-          throw const SocketException('مسیر اتصال امن اشتراک معتبر نیست');
-        }
-        final socketFuture = _connectPinnedSocket(requestUri, pinnedAddresses);
-        return Future.value(ConnectionTask<Socket>.fromSocket(
-          socketFuture,
-          () {
-            socketFuture.then((socket) => socket.destroy(), onError: (_) {});
-          },
-        ));
-      };
+    final nativeClient = HttpClient();
+    nativeClient.findProxy = (_) => 'DIRECT';
+    nativeClient.connectionFactory = (requestUri, proxyHost, proxyPort) {
+      if (proxyHost != null || proxyPort != null || pinnedAddresses.isEmpty) {
+        throw const SocketException('مسیر اتصال امن اشتراک معتبر نیست');
+      }
+      final socketFuture = _connectPinnedSocket(requestUri, pinnedAddresses);
+      return Future.value(ConnectionTask.fromSocket<Socket>(
+        socketFuture,
+        () {
+          socketFuture.then((socket) => socket.destroy(), onError: (_) {});
+        },
+      ));
+    };
     final client = http_io.IOClient(nativeClient);
     try {
       var currentUri = uri;
