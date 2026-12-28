@@ -47,15 +47,22 @@ class NetworkConfig {
       return _isPublicIpv4(bytes);
     }
     if (bytes.length != 16 || bytes.every((byte) => byte == 0)) return false;
+    // IPv4-mapped IPv6 addresses inherit the embedded IPv4 classification.
     if (bytes.take(10).every((byte) => byte == 0) &&
         bytes[10] == 255 && bytes[11] == 255) {
       return _isPublicIpv4(bytes.sublist(12));
     }
-    if ((bytes[0] & 0xfe) == 0xfc) return false;
-    // IPv6 documentation and transition ranges are not public destinations.
+    // IPv4-compatible and other ::/96 special forms are not destinations.
+    if (bytes.take(12).every((byte) => byte == 0)) return false;
+    // Only IPv6 global-unicast space (2000::/3) is accepted.
+    if ((bytes[0] & 0xe0) != 0x20) return false;
+    // Exclude special-purpose, documentation, and transition prefixes.
+    if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00) return false;
     if (bytes[0] == 0x20 && bytes[1] == 0x01 &&
         bytes[2] == 0x0d && bytes[3] == 0xb8) return false;
     if (bytes[0] == 0x20 && bytes[1] == 0x02) return false;
+    if (bytes[0] == 0x3f && bytes[1] == 0xff &&
+        (bytes[2] & 0xf0) == 0x00) return false;
     return true;
   }
 
@@ -67,7 +74,10 @@ class NetworkConfig {
     if (a == 169 && second == 254) return false;
     if (a == 172 && second >= 16 && second <= 31) return false;
     if (a == 192 && (second == 168 || second == 0 ||
-        (second == 88 && third == 99))) return false;
+        (second == 88 && third == 99) ||
+        (second == 31 && third == 196) ||
+        (second == 52 && third == 193) ||
+        (second == 175 && third == 48))) return false;
     if (a == 198 && (second == 18 || second == 19 ||
         (second == 51 && third == 100))) return false;
     if (a == 203 && second == 0 && third == 113) return false;
