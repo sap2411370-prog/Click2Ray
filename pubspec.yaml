@@ -3,13 +3,14 @@ description: Click2Ray Android client
 publish_to: 'none'
 version: 1.0.0+1
 environment:
-  sdk: '>=3.7.0 <4.0.0'
+  sdk: '>=3.8.0 <4.0.0'
 dependencies:
   flutter:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
   shared_preferences: 2.5.3
+  flutter_secure_storage: 11.2.0
   installed_apps: 2.2.1
   http: 1.4.0
   flutter_v2ray_client: 3.5.0
