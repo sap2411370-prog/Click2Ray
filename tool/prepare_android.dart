@@ -23,7 +23,7 @@ Future<void> main() async {
       manifestText = manifestText.replaceRange(
         applicationIndex,
         applicationIndex,
-        '    $declaration\\n    ',
+        '    $declaration\n    ',
       );
     }
   }
