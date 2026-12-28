@@ -120,7 +120,12 @@ class _HomePageState extends State<HomePage> {
   bool bypassLan = true;
   String dnsMode = 'cloudflare';
   String customDns = '1.1.1.1';
-  String get activeDns => dnsMode == 'google' ? '8.8.8.8' : dnsMode == 'custom' ? customDns : '1.1.1.1';
+  List<String> get activeDnsServers => dnsMode == 'google'
+      ? const ['8.8.8.8', '2001:4860:4860::8888']
+      : dnsMode == 'custom'
+          ? customDns.split(RegExp(r'[,;\\s]+')).map((value) => value.trim())
+              .where((value) => value.isNotEmpty).toSet().toList()
+          : const ['1.1.1.1', '2606:4700:4700::1111'];
 
   @override
   void initState() {
@@ -596,7 +601,8 @@ class _HomePageState extends State<HomePage> {
       dnsMode = ['cloudflare', 'google', 'custom'].contains(savedDnsMode)
           ? savedDnsMode : 'cloudflare';
       final savedCustomDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
-      customDns = _isValidIpv4(savedCustomDns) ? savedCustomDns : '1.1.1.1';
+      customDns = _isValidDnsList(savedCustomDns)
+          ? savedCustomDns : '1.1.1.1, 2606:4700:4700::1111';
     });
   }
 
@@ -610,7 +616,7 @@ class _HomePageState extends State<HomePage> {
   // The plugin's own API documents DNS as a top-level Xray config section.
   // Preserve every other parser-generated field and only replace DNS servers.
   String _runtimeConfig(String source) =>
-      NetworkConfig.withDns(source, activeDns);
+      NetworkConfig.withDnsServers(source, activeDnsServers);
 
   static const List<String> _bypassLanSubnets =
       NetworkConfig.bypassLanSubnets;
@@ -736,7 +742,14 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  bool _isValidIpv4(String value) => NetworkConfig.isValidIpv4(value);
+  bool _isValidIpAddress(String value) => NetworkConfig.isValidIpAddress(value);
+
+  bool _isValidDnsList(String value) {
+    final addresses = value.split(RegExp(r'[,;\\s]+'))
+        .map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
+    return addresses.isNotEmpty && addresses.length <= 4 &&
+        addresses.every(NetworkConfig.isValidIpAddress);
+  }
 
   Future<void> _exportBackup() async {
     final backup = <String, dynamic>{
@@ -794,7 +807,8 @@ class _HomePageState extends State<HomePage> {
       final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final requestedCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
-      final restoredCustomDns = _isValidIpv4(requestedCustomDns) ? requestedCustomDns : '1.1.1.1';
+      final restoredCustomDns = _isValidDnsList(requestedCustomDns)
+          ? requestedCustomDns : '1.1.1.1, 2606:4700:4700::1111';
       final restoredLan = data['bypassLan'] == true;
       final restoredAvailable = <String>{
         ...restoredFeeds.values.expand((items) => items),
@@ -860,14 +874,17 @@ class _HomePageState extends State<HomePage> {
           DropdownButtonFormField<String>(value: dns, isExpanded: true,
             decoration: const InputDecoration(labelText: 'DNS', border: OutlineInputBorder()),
             items: const [
-              DropdownMenuItem(value: 'cloudflare', child: Text('Cloudflare · 1.1.1.1')),
-              DropdownMenuItem(value: 'google', child: Text('Google · 8.8.8.8')),
+              DropdownMenuItem(value: 'cloudflare', child: Text('Cloudflare · IPv4 + IPv6')),
+              DropdownMenuItem(value: 'google', child: Text('Google · IPv4 + IPv6')),
               DropdownMenuItem(value: 'custom', child: Text('DNS دلخواه')),
             ],
             onChanged: (v) => refresh(() => dns = v ?? 'cloudflare')),
           if (dns == 'custom') ...[
             const SizedBox(height: 10),
-            TextField(controller: custom, decoration: const InputDecoration(labelText: 'IPv4 DNS', border: OutlineInputBorder())),
+            TextField(controller: custom, decoration: const InputDecoration(
+               labelText: 'DNS های IPv4 / IPv6',
+               helperText: 'برای چند DNS، آدرس‌ها را با کاما جدا کنید.',
+               border: OutlineInputBorder())), 
           ],
           const SizedBox(height: 8),
           const Text('DNS در پیکربندی Xray اعمال می‌شود و عبور LAN از مسیرهای VPN مستثنا می‌شود.', style: TextStyle(fontSize: 11, color: Colors.white60)),
@@ -879,8 +896,8 @@ class _HomePageState extends State<HomePage> {
       )));
     if (ok != true) return;
     final address = custom.text.trim();
-    if (dns == 'custom' && !_isValidIpv4(address)) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('آدرس IPv4 معتبر وارد کنید')));
+    if (dns == 'custom' && !_isValidDnsList(address)) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('یک تا چهار آدرس معتبر IPv4 یا IPv6 وارد کنید')));
       return;
     }
     if (!mounted) return;
@@ -1507,7 +1524,7 @@ class _HomePageState extends State<HomePage> {
       ])),
       const Divider(height: 1),
       ListTile(leading: const Icon(Icons.home_rounded), title: const Text('صفحه اصلی'), onTap: () => Navigator.pop(context)),
-      ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: $activeDns'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
+      ListTile(leading: const Icon(Icons.tune_rounded), title: const Text('تنظیمات شبکه'), subtitle: Text('DNS: ${activeDnsServers.join(', ')}'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.route_rounded), title: const Text('مسیریابی'), subtitle: const Text('DNS و عبور شبکه محلی'), onTap: () { Navigator.pop(context); _showNetworkSettings(); }),
       ListTile(leading: const Icon(Icons.apps_rounded), title: const Text('تونل برنامه‌ها'), subtitle: Text('${excludedApps.length} برنامه مستثنا از VPN'), onTap: () { Navigator.pop(context); _showAppExclusions(); }),
       ListTile(leading: const Icon(Icons.monitor_heart_rounded), title: const Text('گزارش و اطلاعات موتور'), subtitle: Text('Xray $coreVersion'), onTap: () { Navigator.pop(context); _showEngineDiagnostics(); }),
