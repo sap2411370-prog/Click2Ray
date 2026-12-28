@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:click2ray/config_text.dart';
+import 'package:click2ray/network_config.dart';
 
 void main() {
+  networkConfigTests();
   group('ConfigText', () {
     test('extracts supported links and removes duplicates', () {
       final links = ConfigText.extractLinks(
@@ -52,3 +54,42 @@ void main() {
     });
   });
 }
+
+
+void networkConfigTests() {
+  group('NetworkConfig', () {
+    test('overrides DNS while preserving unrelated Xray configuration', () {
+      const source = '{"log":{"loglevel":"warning"},"dns":{"queryStrategy":"UseIP","servers":["9.9.9.9"]},"outbounds":[{"protocol":"freedom"}]}';
+      final decoded = jsonDecode(NetworkConfig.withDns(source, '1.1.1.1'))
+          as Map<String, dynamic>;
+      expect(decoded['log'], {'loglevel': 'warning'});
+      expect(decoded['dns'], {
+        'queryStrategy': 'UseIP',
+        'servers': ['1.1.1.1'],
+      });
+      expect(decoded['outbounds'], [{'protocol': 'freedom'}]);
+    });
+
+    test('rejects invalid custom DNS addresses', () {
+      expect(() => NetworkConfig.withDns('{}', '256.1.1.1'),
+          throwsFormatException);
+      expect(() => NetworkConfig.withDns('{}', '1.1.1'),
+          throwsFormatException);
+    });
+
+    test('routes public IPv4 but leaves private LAN ranges outside VPN', () {
+      expect(NetworkConfig.isCoveredByVpnRoutes('1.1.1.1'), isTrue);
+      expect(NetworkConfig.isCoveredByVpnRoutes('8.8.8.8'), isTrue);
+      expect(NetworkConfig.isCoveredByVpnRoutes('10.0.0.1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('172.16.0.1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('192.168.1.1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('169.254.1.1'), isFalse);
+    });
+
+    test('rejects malformed IPv4 addresses for route checks', () {
+      expect(() => NetworkConfig.isCoveredByVpnRoutes('192.168.1.999'),
+          throwsFormatException);
+    });
+  });
+}
+
