@@ -1,0 +1,72 @@
+import 'dart:convert';
+
+/// Pure helpers for the Xray runtime configuration and Android VPN routes.
+class NetworkConfig {
+  NetworkConfig._();
+
+  /// The plugin interprets these as included VPN routes. Private IPv4 ranges
+  /// are intentionally omitted so local devices remain reachable directly.
+  static const List<String> bypassLanSubnets = <String>[
+    '0.0.0.0/5', '8.0.0.0/7', '11.0.0.0/8', '12.0.0.0/6',
+    '16.0.0.0/4', '32.0.0.0/3', '64.0.0.0/2', '128.0.0.0/3',
+    '160.0.0.0/5', '168.0.0.0/6', '172.0.0.0/12', '172.32.0.0/11',
+    '172.64.0.0/10', '172.128.0.0/9', '173.0.0.0/8', '174.0.0.0/7',
+    '176.0.0.0/4', '192.0.0.0/9', '192.128.0.0/11', '192.160.0.0/13',
+    '192.169.0.0/16', '192.170.0.0/15', '192.172.0.0/14', '192.176.0.0/12',
+    '192.192.0.0/10', '193.0.0.0/8', '194.0.0.0/7', '196.0.0.0/6',
+    '200.0.0.0/5', '208.0.0.0/4', '240.0.0.0/4',
+  ];
+
+  static bool isValidIpv4(String value) {
+    final parts = value.split('.');
+    if (parts.length != 4) return false;
+    for (final part in parts) {
+      if (part.isEmpty || !RegExp(r'^\d{1,3}$').hasMatch(part)) return false;
+      final octet = int.tryParse(part);
+      if (octet == null || octet < 0 || octet > 255) return false;
+    }
+    return true;
+  }
+
+  /// Applies the selected DNS resolver without discarding other Xray settings.
+  static String withDns(String source, String address) {
+    if (!isValidIpv4(address)) {
+      throw const FormatException('آدرس DNS باید IPv4 معتبر باشد');
+    }
+    final decoded = jsonDecode(source);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('ساختار پیکربندی Xray معتبر نیست');
+    }
+    final existingDns = decoded['dns'];
+    final dns = existingDns is Map
+        ? Map<String, dynamic>.from(existingDns)
+        : <String, dynamic>{};
+    dns['servers'] = <String>[address];
+    decoded['dns'] = dns;
+    return jsonEncode(decoded);
+  }
+
+  /// True when an IPv4 address is covered by one of the VPN's included routes.
+  static bool isCoveredByVpnRoutes(String address) {
+    if (!isValidIpv4(address)) {
+      throw const FormatException('آدرس IPv4 معتبر نیست');
+    }
+    final value = _ipv4ToInt(address);
+    for (final subnet in bypassLanSubnets) {
+      final parts = subnet.split('/');
+      final network = _ipv4ToInt(parts[0]);
+      final prefix = int.parse(parts[1]);
+      final mask = prefix == 0 ? 0 : (0xffffffff << (32 - prefix)) & 0xffffffff;
+      if ((value & mask) == (network & mask)) return true;
+    }
+    return false;
+  }
+
+  static int _ipv4ToInt(String address) {
+    var result = 0;
+    for (final part in address.split('.')) {
+      result = (result << 8) | int.parse(part);
+    }
+    return result;
+  }
+}
