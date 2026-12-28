@@ -330,13 +330,17 @@ class _HomePageState extends State<HomePage> {
     if (scanned == null || scanned.trim().isEmpty || !mounted) return;
     final raw = scanned.trim();
     final links = <String>{};
+    final scannedUri = Uri.tryParse(raw);
+    final scannedScheme = scannedUri?.scheme.toLowerCase();
     if (ConfigText.hasSupportedScheme(raw) && _isValidConfig(raw)) {
       links.add(raw);
-    } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    } else if (scannedScheme == 'http' || scannedScheme == 'https') {
       try {
-        if (!raw.startsWith('https://')) throw Exception('لینک اشتراک باید HTTPS باشد');
+        if (scannedScheme != 'https') {
+          throw const FormatException('لینک اشتراک باید HTTPS باشد');
+        }
         final body = ConfigText.decodeSubscription(
-          await _fetchSubscriptionBody(Uri.parse(raw)),
+          await _fetchSubscriptionBody(scannedUri!),
         );
         for (final item in ConfigText.extractLinks(body)) {
           if (_isValidConfig(item)) links.add(item);
