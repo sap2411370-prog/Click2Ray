@@ -617,7 +617,7 @@ class _HomePageState extends State<HomePage> {
         const redirectCodes = {301, 302, 303, 307, 308};
         if (!redirectCodes.contains(response.statusCode)) break;
         final location = response.headers['location'];
-        await response.stream.drain<void>();
+        await response.stream.drain<void>().timeout(const Duration(seconds: 5));
         if (location == null || location.trim().isEmpty || redirect >= 5) {
           throw const FormatException('تغییر مسیر اشتراک معتبر نیست یا بیش از حد مجاز است');
         }
