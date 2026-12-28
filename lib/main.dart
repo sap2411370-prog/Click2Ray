@@ -279,11 +279,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _saveAllConfigs() async {
-    await Future.wait([
-      _writeSecureValue('click2ray_subscription_groups', jsonEncode(nodesByFeed)),
-      _writeSecureValue('click2ray_selected_config', selectedConfig ?? ''),
-      _writeSecureValue('click2ray_previous_config', previousConfig ?? ''),
-    ]);
+    await _writeSecureValue('click2ray_subscription_groups', jsonEncode(nodesByFeed));
+    await _writeSecureValue('click2ray_selected_config', selectedConfig ?? '');
+    await _writeSecureValue('click2ray_previous_config', previousConfig ?? '');
   }
 
   Future<void> _savePersonalConfigs() async {
@@ -659,18 +657,14 @@ class _HomePageState extends State<HomePage> {
           ? requestedSelected
           : restoredAvailable.isEmpty ? null : restoredAvailable.first;
       final prefs = await SharedPreferences.getInstance();
-      await Future.wait([
-        _writeSecureValue('click2ray_subscription_groups', jsonEncode(restoredFeeds)),
-        _writeSecureValue('click2ray_personal_groups', jsonEncode(restoredPersonal)),
-      ]);
+      await _writeSecureValue('click2ray_subscription_groups', jsonEncode(restoredFeeds));
+      await _writeSecureValue('click2ray_personal_groups', jsonEncode(restoredPersonal));
       await prefs.setStringList('click2ray_excluded_apps', restoredApps.toList());
       await prefs.setBool('click2ray_bypass_lan', restoredLan);
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
-      await Future.wait([
-        _writeSecureValue('click2ray_selected_config', restoredSelected ?? ''),
-        _writeSecureValue('click2ray_hidden_nodes', jsonEncode(restoredHidden.toList())),
-      ]);
+      await _writeSecureValue('click2ray_selected_config', restoredSelected ?? '');
+      await _writeSecureValue('click2ray_hidden_nodes', jsonEncode(restoredHidden.toList()));
       if (!mounted) return;
       setState(() {
         nodesByFeed = restoredFeeds;
