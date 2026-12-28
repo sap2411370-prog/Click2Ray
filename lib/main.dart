@@ -4274,6 +4274,31 @@ class _HomePageState extends State<HomePage> {
     ));
   }
 
+  /// Keeps a compact per-source shortlist. Previously measured healthy
+  /// endpoints are ranked first by the app's latency/quality score; structurally
+  /// valid unmeasured endpoints fill remaining slots. Failed endpoints are last.
+  List<String> _selectTopSourceConfigs(List<String> candidates, {int limit = 70}) {
+    final unique = candidates.toSet().where((link) =>
+      const ConfigPreflightValidator().validate(link).valid).toList();
+    unique.sort((a, b) {
+      final aPing = _medianLatency(a) ?? delays[a] ?? -1;
+      final bPing = _medianLatency(b) ?? delays[b] ?? -1;
+      final aHealthy = aPing > 0;
+      final bHealthy = bPing > 0;
+      if (aHealthy != bHealthy) return aHealthy ? -1 : 1;
+      if (aHealthy && bHealthy) {
+        final score = _serverRankCost(a).compareTo(_serverRankCost(b));
+        if (score != 0) return score;
+        return aPing.compareTo(bPing);
+      }
+      final aFailed = delays[a] == -1;
+      final bFailed = delays[b] == -1;
+      if (aFailed != bFailed) return aFailed ? 1 : -1;
+      return a.compareTo(b);
+    });
+    return unique.take(limit).toList(growable: false);
+  }
+
   Future<void> refreshFeeds() async {
     if (_activeUsesAether) { _showAetherDirectProbeNotice(); return; }
     if (loading || connectionBusy) return;
@@ -4344,8 +4369,7 @@ class _HomePageState extends State<HomePage> {
               r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://',
               caseSensitive: false,
             ).hasMatch(item)) continue;
-            if ((sourceIndex == 1 || sourceIndex == 2) &&
-                sourceNodes.length >= 100) break;
+            if (sourceNodes.length >= 240) break;
             sourceNodes.add(item);
           }
 
@@ -4355,8 +4379,9 @@ class _HomePageState extends State<HomePage> {
 
           if (!mounted) return;
           setState(() {
-            nodesByFeed[name] = sourceNodes.toList();
-            feedStatus[name] = 'به‌روزرسانی موفق · ${sourceNodes.length} کانفیگ جدید';
+            final ranked = _selectTopSourceConfigs(sourceNodes.toList(), limit: 70);
+            nodesByFeed[name] = ranked;
+            feedStatus[name] = 'به‌روزرسانی موفق · ${ranked.length} کانفیگ منتخب از ${sourceNodes.length} مورد';
           });
           successCount++;
           completed = true;
@@ -4669,7 +4694,7 @@ class _HomePageState extends State<HomePage> {
       toolbarHeight: 68,
       backgroundColor: const Color(0xEE07111D),
       title: Row(children: [
-        const Click2RayBrandMark(size: 42, glow: true),
+        const Click2RayBrandMark(size: 30, glow: false),
         const SizedBox(width: 12),
         const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Click2Ray', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: .2)),
@@ -4703,7 +4728,7 @@ class _HomePageState extends State<HomePage> {
           boxShadow: const [BoxShadow(color: Color(0x2221B6D7), blurRadius: 18, offset: Offset(0, 7))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Click2RayBrandMark(size: 60),
+          const Click2RayBrandMark(size: 38),
           const SizedBox(height: 14),
           const Text('Click2Ray', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: .3)),
           const SizedBox(height: 3),
@@ -4810,7 +4835,7 @@ class _HomePageState extends State<HomePage> {
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Container(width: 44, height: 44, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0xFF20B9D8).withOpacity(.10), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFF3ACBE8).withOpacity(.28))), child: Click2RayBrandMark(size: 32, glow: connected)),
+            Container(width: 44, height: 44, alignment: Alignment.center, decoration: BoxDecoration(color: const Color(0xFF20B9D8).withOpacity(.10), borderRadius: BorderRadius.circular(15), border: Border.all(color: const Color(0xFF3ACBE8).withOpacity(.28))), child: Click2RayBrandMark(size: 24, glow: false)),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(connected ? 'اتصال برقرار است' : connectionBusy ? 'در حال اتصال…' : 'آماده اتصال', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17, color: connected ? const Color(0xFF6CE3B5) : Colors.white)),
@@ -4905,28 +4930,7 @@ class _HomePageState extends State<HomePage> {
           ]),
           const SizedBox(height: 9),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: githubHunterBusy || configForgeBusy || loading || testing || connectionBusy || _activeUsesAether || !engineReady ? null : runGithubHunter,
-            icon: githubHunterBusy
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.radar_rounded, size: 18),
-            label: Text(githubHunterBusy ? githubHunterStatus : 'شکارچی هوشمند کانفیگ',
-              maxLines: 1, overflow: TextOverflow.ellipsis),
-          )),
           const SizedBox(height: 8),
-          SizedBox(width: double.infinity, child: OutlinedButton.icon(
-            onPressed: configForgeBusy || githubHunterBusy || loading || testing || !engineReady ? null : runConfigForge,
-            icon: configForgeBusy
-              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.auto_fix_high_rounded, size: 18),
-            label: Text(configForgeBusy ? configForgeStatus : 'سازنده هوشمند کانفیگ',
-              maxLines: 1, overflow: TextOverflow.ellipsis),
-          )),
-          OutlinedButton.icon(
-            onPressed: loading ? null : _showEndpointDiagnostics,
-            icon: const Icon(Icons.travel_explore_rounded, size: 17),
-            label: const Text('آزمون دسترسی اینترنت و GitHub'),
-          ),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
               onPressed: loading || connectionBusy || _activeUsesAether ? null : refreshFeeds,
@@ -4955,13 +4959,6 @@ class _HomePageState extends State<HomePage> {
             if (!engineReady) const SizedBox(width: 12, height: 12, child: CircularProgressIndicator(strokeWidth: 1.5)),
           ]),
           const SizedBox(height: 10),
-          Wrap(spacing: 7, runSpacing: 7, children: [
-            _featurePill('IPv6 دوگانه', ipv6Enabled, Icons.public_rounded),
-            _featurePill('Click AI', clickAiEnabled, Icons.psychology_rounded),
-            _featurePill('مسیریابی هوشمند', smartRoutingEnabled, Icons.route_rounded),
-            _featurePill('محافظت نشت IPv6', true, Icons.shield_rounded),
-            _featurePill('زنجیره ' + proxyChainConfigs.length.toString() + ' مرحله‌ای', proxyChainConfigs.length > 1, Icons.account_tree_rounded),
-          ]),
           if (testing) ...[
             const SizedBox(height: 12),
             ClipRRect(borderRadius: BorderRadius.circular(8), child: LinearProgressIndicator(value: _uniqueNodeCount == 0 ? null : testedCount / _uniqueNodeCount, minHeight: 5)),
@@ -5359,7 +5356,7 @@ class _HomePageState extends State<HomePage> {
           border: Border.all(color: const Color(0x3348D8F0)),
         ),
         child: Row(children: [
-          const Click2RayBrandMark(size: 42),
+          const Click2RayBrandMark(size: 30),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('مرکز مدیریت سرورها', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
@@ -5679,7 +5676,7 @@ class _HomePageState extends State<HomePage> {
           border: Border.all(color: const Color(0x4448D8F0)),
         ),
         child: Row(children: [
-          const Click2RayBrandMark(size: 46),
+          const Click2RayBrandMark(size: 32),
           const SizedBox(width: 12),
           const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text('تنظیمات Click2Ray', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
