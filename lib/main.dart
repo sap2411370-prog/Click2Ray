@@ -609,12 +609,12 @@ class _HomePageState extends State<HomePage> {
     for (final address in addresses) {
       Socket? socket;
       try {
-        socket = await Socket.connect(
+        final connectedSocket = await Socket.connect(
           address,
           uri.port,
           timeout: const Duration(seconds: 8),
         );
-        final connectedSocket = socket;
+        socket = connectedSocket;
         if (uri.scheme.toLowerCase() == 'https') {
           final secure = await SecureSocket.secure(
             connectedSocket,
