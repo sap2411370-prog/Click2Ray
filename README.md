@@ -4,7 +4,7 @@ Flutter Android starter for the Click2Ray project.
 
 ## Current build scope
 - Persian-first Flutter UI.
-- Two default subscription URLs.
+- Three default subscription URLs: RadarHub, Verified Iran and Mixed Iran.
 - Fetches plain-text/Base64 subscription feeds.
 - Extracts and de-duplicates VLESS, VMess, Trojan, Shadowsocks, Hysteria2 and TUIC share links.
 - Displays the received server links.
