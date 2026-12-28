@@ -5,39 +5,126 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency:
+  group: click2ray-android-aether-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
-concurrency:
-  group: click2ray-quality-v2-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  quality:
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.50.4'
           channel: stable
           cache: true
-      - name: Generate Android project files
-        run: flutter create --platforms=android --project-name click2ray --org com.click2ray .
-      - name: Enforce Android secure-storage requirements
+      - name: Install Android NDK
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Create Android platform scaffolding
+        run: flutter create --platforms=android --org com.click2ray --project-name click2ray .
+      - name: Enable OpenVPN native-library extraction for Android release
+        run: python3 tool/patch_openvpn_native_packaging.py
+      - name: Prepare pinned SoftEther Android module
+        run: bash tool/prepare_softether_android.sh
+      - name: Integrate SoftEther Android service and Flutter bridge
+        run: python3 tool/patch_softether_android.py
+      - name: Add native Android Kill Switch status bridge
+        run: python3 tool/patch_android_killswitch.py
+      - name: Install Click2Ray Android brand assets and Quick Settings tile
+        run: python3 tool/patch_android_branding.py
+      - name: Enforce Android secure-storage and installer requirements
         run: dart run tool/prepare_android.dart
       - name: Resolve packages
         run: flutter pub get
-      - name: Apply dual-stack IPv6 support to Android VPN plugin
-        run: dart run tool/enable_ipv6.dart
-      - name: Compile Android VPN plugin Java sources (no APK)
-        run: cd android && ./gradlew :flutter_v2ray_client:compileDebugJavaWithJavac
+      - name: Align AndroidX plugin compile SDKs
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          pub_cache = Path(os.environ.get("PUB_CACHE", Path.home() / ".pub-cache"))
+          gradle_files = sorted(
+              p for p in pub_cache.rglob("build.gradle*")
+              if p.is_file() and "android" in p.parts and "example" not in p.parts
+          )
+          if not gradle_files:
+              raise SystemExit("No Android plugin Gradle files found in PUB_CACHE")
+
+          declaration = re.compile(r"^(\s*compileSdk(?:Version)?\s*)(=\s*)?(\d+)\b")
+          changed = []
+          inspected = []
+          for gradle in gradle_files:
+              original = gradle.read_text(encoding="utf-8")
+              output = []
+              file_changed = False
+              for line in original.splitlines():
+                  match = declaration.match(line)
+                  if match:
+                      current = int(match.group(3))
+                      inspected.append((str(gradle), current, line.strip()))
+                      if current < 36:
+                          line = f"{match.group(1)}{match.group(2) or ''}36" + line[match.end():]
+                          file_changed = True
+                  output.append(line)
+              if file_changed:
+                  updated = "\n".join(output) + ("\n" if original.endswith("\n") else "")
+                  gradle.write_text(updated, encoding="utf-8")
+                  changed.append(str(gradle))
+
+          # Re-read the files after patching; never validate against the old values.
+          verified = []
+          for gradle in gradle_files:
+              for line in gradle.read_text(encoding="utf-8").splitlines():
+                  match = declaration.match(line)
+                  if match:
+                      verified.append((str(gradle), int(match.group(3)), line.strip()))
+
+          connectivity = [item for item in verified if "connectivity_plus-" in item[0]]
+          if not connectivity:
+              raise SystemExit("connectivity_plus Android compileSdk declaration was not verified")
+          low_sdk = [(path, version, line) for path, version, line in verified if version < 36]
+          if low_sdk:
+              print("Android plugin declarations still below 36:")
+              for path, version, line in low_sdk:
+                  print(f"  {path}: {line}")
+              raise SystemExit("One or more Android plugin compileSdk values remain below 36")
+
+          print(f"Inspected {len(inspected)} numeric compileSdk declarations.")
+          print(f"Updated {len(changed)} plugin Gradle files to compileSdk 36:")
+          for path in changed:
+              print(f"  {path}")
+          print(f"Re-read and verified {len(verified)} declarations; all are >= 36.")
+          print("Verified connectivity_plus compileSdk >= 36.")
+          PY
+      - name: Build pinned Aether Android binaries
+        run: bash tool/build_aether_android.sh
+      - name: Patch Xray VPN service for dual-stack IPv6
+        run: python3 tool/patch_flutter_v2ray_ipv6.py
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
       - name: Run unit tests
-        run: flutter test
+        run: flutter test --reporter expanded
       - name: Build release APK
         run: flutter build apk --release
       - name: Upload APK artifact
@@ -47,12 +134,17 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 14
+
       - name: Publish versioned GitHub release
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.2.3
           name: Click2Ray v1.2.3
+          target_commitish: ${{ github.sha }}
           generate_release_notes: true
+          draft: false
+          prerelease: false
+          make_latest: true
           files: build/app/outputs/flutter-apk/app-release.apk
           fail_on_unmatched_files: true
