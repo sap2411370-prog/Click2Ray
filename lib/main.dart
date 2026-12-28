@@ -886,21 +886,24 @@ class _HomePageState extends State<HomePage> {
 
   int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
 
-  Future<void> testAllConfigs() async {
+  Future<void> testAllConfigs({bool fullScan = false}) async {
     if (testing || !engineReady || connectionBusy) return;
     final all = <String>{...nodesByFeed.values.expand((x) => x), ...personalGroups.values.expand((x) => x)}.toList();
     if (all.isEmpty) return;
     final now = DateTime.now();
-    final queue = all.where((link) {
+    final pending = all.where((link) {
       final at = _testedAt[link];
-      return (delays[link] ?? -1) <= 0 || at == null || now.difference(at) > const Duration(minutes: 10);
+      if (at == null) return true;
+      final age = now.difference(at);
+      return (delays[link] ?? -1) > 0 ? age > const Duration(minutes: 10) : age > const Duration(minutes: 2);
     }).toList();
-    if (queue.isEmpty) {
+    if (pending.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست هنوز تازه هستند.')));
       return;
     }
+    final queue = fullScan ? pending : pending.take(60).toList();
     cancelTesting = false;
-    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = 'آزمایش سرورها…'; });
+    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = fullScan ? 'آزمایش کامل سرورها…' : 'آزمایش سریع ۶۰ سرور…'; });
     const concurrency = 3;
     for (var offset = 0; offset < queue.length; offset += concurrency) {
       if (cancelTesting || !mounted) break;
@@ -923,7 +926,8 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       testing = false;
       final healthy = queue.where((link) => (delays[link] ?? -1) > 0).length;
-      info = cancelTesting ? 'آزمایش متوقف شد · $testedCount از ${queue.length}' : 'تست پایان یافت · $healthy سرور پاسخ‌گو از $testedCount سرور بررسی‌شده';
+      final remaining = pending.length - queue.length;
+      info = cancelTesting ? 'آزمایش متوقف شد · $testedCount از ${queue.length}' : 'تست پایان یافت · $healthy سرور پاسخ‌گو؛ ${fullScan ? 'بررسی کامل' : '$remaining سرور در نوبت تست کامل'}';
     });
     await _saveTestCache();
     await _saveAllConfigs();
@@ -1056,7 +1060,8 @@ class _HomePageState extends State<HomePage> {
       const SizedBox(height: 20),
       Row(children: [
         const Expanded(child: Text('سرورها و اشتراک‌ها', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900))),
-        TextButton.icon(onPressed: testing ? () => setState(() => cancelTesting = true) : testAllConfigs, icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18), label: Text(testing ? 'توقف تست' : 'تست سرورها')),
+        TextButton.icon(onPressed: testing ? () => setState(() => cancelTesting = true) : () => testAllConfigs(), icon: Icon(testing ? Icons.stop_circle_outlined : Icons.speed_rounded, size: 18), label: Text(testing ? 'توقف تست' : 'تست سریع')),
+        if (!testing) TextButton(onPressed: () => testAllConfigs(fullScan: true), child: const Text('تست کامل')),
       ]),
       TextField(onChanged: (value) => setState(() => searchQuery = value), decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'جست‌وجوی سرور، کشور یا پروتکل', contentPadding: EdgeInsets.symmetric(vertical: 12))),
       const SizedBox(height: 10),
