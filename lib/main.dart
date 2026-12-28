@@ -130,6 +130,7 @@ class _HomePageState extends State<HomePage> {
       var unexpectedDisconnect = false;
       setState(() {
         final wasConnected = connected;
+        final wasActiveConfig = activeConfig;
         final state = status.state.toString().toLowerCase();
         final isDisconnected = state.contains('disconnected') || state.contains('stopped');
         connected = !isDisconnected &&
@@ -151,7 +152,7 @@ class _HomePageState extends State<HomePage> {
         }
         if (isDisconnected && wasConnected &&
             !_userRequestedDisconnect && !failoverInProgress) {
-          final failedLink = selectedConfig;
+          final failedLink = wasActiveConfig ?? selectedConfig;
           if (failedLink != null) {
             delays[failedLink] = -1;
             _testedAt[failedLink] = DateTime.now();
@@ -1523,11 +1524,14 @@ class _HomePageState extends State<HomePage> {
             const Icon(Icons.dns_rounded, color: Color(0xFF59CDE8), size: 20),
             const SizedBox(width: 10),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('سرور انتخاب‌شده', style: TextStyle(fontSize: 10, color: Colors.white54)),
+              Text(connected ? 'سرور متصل' : connectionPending ? 'سرور در حال اتصال' : 'سرور انتخاب‌شده', style: const TextStyle(fontSize: 10, color: Colors.white54)),
               const SizedBox(height: 3),
               Text((connected || connectionPending) && activeConfig != null ? label(activeConfig!, 0) : selectedConfig == null ? 'هنوز سروری انتخاب نشده' : label(selectedConfig!, 0), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
             ])),
-            if (selectedConfig != null && (delays[selectedConfig!] ?? -1) > 0) Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
+            if ((connected || connectionPending) && activeConfig != null && (delays[activeConfig!] ?? -1) > 0)
+              Text('${delays[activeConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11))
+            else if (!connected && !connectionPending && selectedConfig != null && (delays[selectedConfig!] ?? -1) > 0)
+              Text('${delays[selectedConfig!]} ms', style: const TextStyle(color: Color(0xFF70DDB8), fontWeight: FontWeight.w800, fontSize: 11)),
           ])),
           const SizedBox(height: 13),
           SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
