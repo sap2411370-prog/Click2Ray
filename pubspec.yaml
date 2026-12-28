@@ -32,3 +32,4 @@ flutter:
   uses-material-design: true
   assets:
     - LICENSES/
+    - assets/branding/click2ray.png
