@@ -171,7 +171,12 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       setState(() {
         decoded.forEach((key, value) {
-          personalGroups[key] = (value as List).cast<String>();
+          if (value is List) {
+            final links = value.whereType<String>().where(_isValidConfig).toSet().toList();
+            if (key.toString().trim().isNotEmpty && links.isNotEmpty) {
+              personalGroups[key.toString()] = links;
+            }
+          }
         });
       });
     } catch (_) {}
@@ -189,11 +194,12 @@ class _HomePageState extends State<HomePage> {
         for (final feed in feeds) {
           final saved = decoded[feed['name']];
           if (saved is List) {
-            nodesByFeed[feed['name']!] = saved.cast<String>()
-                .where((link) => !hiddenNodes.contains(link)).toList();
+            nodesByFeed[feed['name']!] = saved.whereType<String>()
+                .where(_isValidConfig).toList();
           }
         }
-        final all = nodesByFeed.values.expand((e) => e).toList();
+        final all = nodesByFeed.values.expand((e) => e)
+            .where((link) => !hiddenNodes.contains(link)).toList();
         final savedSelected = prefs.getString('click2ray_selected_config');
         if (savedSelected != null && all.contains(savedSelected)) selectedConfig = savedSelected;
         final savedPrevious = prefs.getString('click2ray_previous_config');
@@ -313,14 +319,23 @@ class _HomePageState extends State<HomePage> {
     if (ok != true) return;
     setState(() {
       final list = personal ? personalGroups[group] : nodesByFeed[group];
-      list?.remove(link);
+      if (personal) list?.remove(link);
       if (!personal) hiddenNodes.add(link);
-      if (selectedConfig == link) selectedConfig = null;
+      if (selectedConfig == link) {
+        selectedConfig = null;
+        final remaining = <String>{
+          ...nodesByFeed.values.expand((items) => items),
+          ...personalGroups.values.expand((items) => items),
+        }.where((item) => !hiddenNodes.contains(item) && item != link);
+        if (remaining.isNotEmpty) selectedConfig = remaining.first;
+      }
+      if (previousConfig == link) previousConfig = null;
       delays.remove(link);
       _testedAt.remove(link);
     });
     if (personal) await _savePersonalConfigs();
     await _saveHiddenNodes();
+    await _saveTestCache();
     await _saveAllConfigs();
   }
 
@@ -411,8 +426,11 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     setState(() {
       bypassLan = prefs.getBool('click2ray_bypass_lan') ?? true;
-      dnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
-      customDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
+      final savedDnsMode = prefs.getString('click2ray_dns_mode') ?? 'cloudflare';
+      dnsMode = ['cloudflare', 'google', 'custom'].contains(savedDnsMode)
+          ? savedDnsMode : 'cloudflare';
+      final savedCustomDns = prefs.getString('click2ray_custom_dns') ?? '1.1.1.1';
+      customDns = _isValidIpv4(savedCustomDns) ? savedCustomDns : '1.1.1.1';
     });
   }
 
@@ -533,11 +551,22 @@ class _HomePageState extends State<HomePage> {
       final restoredApps = data['excludedApps'] is List
           ? (data['excludedApps'] as List).whereType<String>().toSet()
           : <String>{};
-      final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
+      final requestedSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
       final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
+      for (final entry in restoredFeeds.entries) {
+        entry.value.removeWhere(restoredHidden.contains);
+      }
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
-      final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
+      final requestedCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
+      final restoredCustomDns = _isValidIpv4(requestedCustomDns) ? requestedCustomDns : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
+      final restoredAvailable = <String>{
+        ...restoredFeeds.values.expand((items) => items),
+        ...restoredPersonal.values.expand((items) => items),
+      }.where((link) => !restoredHidden.contains(link)).toSet();
+      final restoredSelected = requestedSelected != null && restoredAvailable.contains(requestedSelected)
+          ? requestedSelected
+          : restoredAvailable.isEmpty ? null : restoredAvailable.first;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('click2ray_subscription_groups', jsonEncode(restoredFeeds));
       await prefs.setString('click2ray_personal_groups', jsonEncode(restoredPersonal));
@@ -560,6 +589,8 @@ class _HomePageState extends State<HomePage> {
         delays.clear();
         _testedAt.clear();
       });
+      await _saveTestCache();
+      await _saveAllConfigs();
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان بازیابی شد؛ برای بررسی سرورها «تست همه» را اجرا کنید.')));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('بازیابی انجام نشد: $e')));
@@ -603,7 +634,7 @@ class _HomePageState extends State<HomePage> {
             TextField(controller: custom, decoration: const InputDecoration(labelText: 'IPv4 DNS', border: OutlineInputBorder())),
           ],
           const SizedBox(height: 8),
-          const Text('توجه: DNS و عبور LAN در این نسخه ذخیره می‌شوند، اما هنوز به موتور Xray اعمال نمی‌شوند.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
+          const Text('DNS در پیکربندی Xray اعمال می‌شود و عبور LAN از مسیرهای VPN مستثنا می‌شود.', style: TextStyle(fontSize: 11, color: Colors.white60)),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
@@ -735,7 +766,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   List<String> _healthyServersBySpeed() {
-    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
+    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}
+        .where((link) => !hiddenNodes.contains(link));
     final healthy = all.where((link) => (delays[link] ?? -1) > 0).toList();
     healthy.sort((a, b) => delays[a]!.compareTo(delays[b]!));
     return healthy;
@@ -761,7 +793,8 @@ class _HomePageState extends State<HomePage> {
 
   Future<void> restorePreviousServer() async {
     if (connected || connectionBusy || previousConfig == null) return;
-    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)};
+    final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}
+        .where((link) => !hiddenNodes.contains(link));
     if (!all.contains(previousConfig)) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('سرور قبلی دیگر در فهرست موجود نیست.')));
       return;
@@ -908,8 +941,7 @@ class _HomePageState extends State<HomePage> {
           errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
           continue;
         }
-        grouped[feed['name']!] = sourceNodes
-            .where((node) => !hiddenNodes.contains(node)).toList();
+        grouped[feed['name']!] = sourceNodes.toList();
       } catch (e) {
         errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
       }
@@ -918,7 +950,8 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       nodesByFeed = grouped;
       loading = false;
-      final available = <String>{...grouped.values.expand((e) => e), ...personalGroups.values.expand((e) => e)};
+      final available = <String>{...grouped.values.expand((e) => e), ...personalGroups.values.expand((e) => e)}
+          .where((link) => !hiddenNodes.contains(link)).toSet();
       if (selectedConfig == null || !available.contains(selectedConfig)) {
         selectedConfig = available.isEmpty ? null : available.first;
       }
@@ -932,17 +965,23 @@ class _HomePageState extends State<HomePage> {
   }
 
   int get totalNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}.length;
+  int get healthyNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}
+      .where((link) => !hiddenNodes.contains(link) && (delays[link] ?? -1) > 0).length;
 
   Future<void> testAllConfigs({bool fullScan = false}) async {
     if (testing || !engineReady || connectionBusy) return;
-    final all = <String>{...nodesByFeed.values.expand((x) => x), ...personalGroups.values.expand((x) => x)}.toList();
+    final all = <String>{...nodesByFeed.values.expand((x) => x), ...personalGroups.values.expand((x) => x)}
+        .where((link) => !hiddenNodes.contains(link)).toList();
     if (all.isEmpty) return;
     final now = DateTime.now();
     final pending = all.where((link) {
       final at = _testedAt[link];
       if (at == null) return true;
       final age = now.difference(at);
-      return (delays[link] ?? -1) > 0 ? age > const Duration(minutes: 10) : age > const Duration(minutes: 2);
+      return age.isNegative ||
+          ((delays[link] ?? -1) > 0
+              ? age > const Duration(minutes: 10)
+              : age > const Duration(minutes: 2));
     }).toList();
     if (pending.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست هنوز تازه هستند.')));
@@ -1103,7 +1142,7 @@ class _HomePageState extends State<HomePage> {
       Row(children: [
         Expanded(child: _summaryTile('همه سرورها', '$totalNodes', Icons.dns_rounded)),
         const SizedBox(width: 9),
-        Expanded(child: _summaryTile('سرورهای سالم', '${delays.values.where((value) => value > 0).length}', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
+        Expanded(child: _summaryTile('سرورهای سالم', '$healthyNodes', Icons.check_circle_outline_rounded, tint: const Color(0xFF48D597))),
         const SizedBox(width: 9),
         Expanded(child: _summaryTile('گروه‌ها', '${feeds.length + personalGroups.length}', Icons.folder_copy_outlined, tint: const Color(0xFFF0B967))),
       ]),
@@ -1178,8 +1217,12 @@ class _HomePageState extends State<HomePage> {
                   }
                 });
                 await _saveHiddenNodes();
-              } catch (_) {}
-            }, child: const Text('دوباره تست')))],
+                } catch (_) {
+                  if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('تست مجدد این سرور ناموفق بود')),
+                  );
+                }
+              }, child: const Text('دوباره تست')))],
           ),
         ],
       ),
