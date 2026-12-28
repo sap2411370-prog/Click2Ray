@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:installed_apps/installed_apps.dart';
 import 'package:flutter_v2ray_client/flutter_v2ray.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,6 +34,38 @@ class Click2RayApp extends StatelessWidget {
       dividerColor: const Color(0xFF20384B),
     ),
     home: const HomePage(),
+  );
+}
+
+class _QrScannerPage extends StatefulWidget {
+  const _QrScannerPage();
+  @override State<_QrScannerPage> createState() => _QrScannerPageState();
+}
+
+class _QrScannerPageState extends State<_QrScannerPage> {
+  bool handled = false;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('اسکن QR کانفیگ یا اشتراک')),
+    body: Stack(children: [
+      MobileScanner(onDetect: (capture) {
+        if (handled) return;
+        final value = capture.barcodes
+          .map((barcode) => barcode.rawValue)
+          .whereType<String>()
+          .firstWhere((value) => value.trim().isNotEmpty, orElse: () => '');
+        if (value.trim().isEmpty) return;
+        handled = true;
+        Navigator.of(context).pop(value.trim());
+      }),
+      Align(alignment: Alignment.bottomCenter, child: Container(
+        margin: const EdgeInsets.all(20), padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.black.withOpacity(.7),
+          borderRadius: BorderRadius.circular(14)),
+        child: const Text('QR کد کانفیگ یا لینک اشتراک را داخل کادر دوربین قرار دهید.',
+          textAlign: TextAlign.center, style: TextStyle(color: Colors.white)),
+      )),
+    ]),
   );
 }
 
@@ -139,6 +172,119 @@ class _HomePageState extends State<HomePage> {
   Future<void> _savePersonalConfigs() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('click2ray_personal_groups', jsonEncode(personalGroups));
+  }
+
+  Future<void> scanQrAndImport() async {
+    final scanned = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const _QrScannerPage()),
+    );
+    if (scanned == null || scanned.trim().isEmpty || !mounted) return;
+    final raw = scanned.trim();
+    final configPattern = RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false);
+    final links = <String>{};
+    if (configPattern.hasMatch(raw)) {
+      links.add(raw);
+    } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      try {
+        final response = await http.get(Uri.parse(raw),
+          headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'})
+          .timeout(const Duration(seconds: 20));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          throw Exception('HTTP ${response.statusCode}');
+        }
+        var body = response.body.trim();
+        if (!body.contains('://')) {
+          final compact = body.replaceAll(RegExp(r'\\s+'), '');
+          body = utf8.decode(base64.decode(base64.normalize(compact)), allowMalformed: true);
+        }
+        for (final line in body.split(RegExp(r'\\r?\\n'))) {
+          final item = line.trim();
+          if (configPattern.hasMatch(item)) links.add(item);
+        }
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('خواندن اشتراک QR ناموفق بود: $e')));
+        return;
+      }
+    } else {
+      for (final line in raw.split(RegExp(r'\\r?\\n'))) {
+        final item = line.trim();
+        if (configPattern.hasMatch(item)) links.add(item);
+      }
+    }
+    if (links.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('QR اسکن شد، اما کانفیگ یا لینک اشتراک معتبری نداشت.')));
+      return;
+    }
+    final name = TextEditingController(text: links.length == 1 ? 'کانفیگ QR' : 'گروه QR');
+    final groupName = await showDialog<String>(context: context, builder: (ctx) =>
+      AlertDialog(
+        title: Text(links.length == 1 ? 'ذخیره کانفیگ QR' : 'افزودن گروه از QR'),
+        content: TextField(controller: name, autofocus: true,
+          decoration: const InputDecoration(labelText: 'نام گروه')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, name.text.trim()),
+            child: const Text('ذخیره')),
+        ],
+      ));
+    if (groupName == null || !mounted) return;
+    final key = groupName.isEmpty ? 'کانفیگ‌های QR' : groupName;
+    setState(() {
+      personalGroups.putIfAbsent(key, () => <String>[]);
+      for (final link in links) {
+        if (!personalGroups[key]!.contains(link)) personalGroups[key]!.add(link);
+      }
+    });
+    await _savePersonalConfigs();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${links.length} کانفیگ به گروه «$key» اضافه شد.')));
+  }
+
+  Future<void> _deleteGroup(String title, {required bool personal}) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف گروه'),
+      content: Text('گروه «$title» و تمام کانفیگ‌های داخل آن حذف شود؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true),
+          style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+          child: const Text('حذف گروه')),
+      ],
+    ));
+    if (ok != true) return;
+    setState(() {
+      final removed = personal ? (personalGroups.remove(title) ?? <String>[])
+          : (nodesByFeed.remove(title) ?? <String>[]);
+      if (removed.contains(selectedConfig)) selectedConfig = null;
+      for (final link in removed) { delays.remove(link); hiddenNodes.remove(link); }
+    });
+    if (personal) await _savePersonalConfigs();
+    await _saveAllConfigs();
+  }
+
+  Future<void> _deleteConfig(String group, String link, {required bool personal}) async {
+    final ok = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+      title: const Text('حذف کانفیگ'),
+      content: const Text('این کانفیگ از گروه حذف شود؟'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, true),
+          style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+          child: const Text('حذف')),
+      ],
+    ));
+    if (ok != true) return;
+    setState(() {
+      final list = personal ? personalGroups[group] : nodesByFeed[group];
+      list?.remove(link);
+      if (selectedConfig == link) selectedConfig = null;
+      delays.remove(link);
+      hiddenNodes.remove(link);
+    });
+    if (personal) await _savePersonalConfigs();
+    await _saveAllConfigs();
   }
 
   Future<void> addPersonalConfigs() async {
@@ -877,7 +1023,13 @@ class _HomePageState extends State<HomePage> {
       for (final feed in feeds) _sourceCard(title: feed['name']!, icon: Icons.cloud_download_rounded, nodes: nodesByFeed[feed['name']!] ?? const <String>[], color: const Color(0xFF45BCEB)),
       for (final entry in personalGroups.entries) _sourceCard(title: entry.key, icon: Icons.folder_special_rounded, nodes: entry.value, color: const Color(0xFF48D597), personal: true),
       const SizedBox(height: 10),
-      OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_rounded), label: const Text('افزودن سرور یا گروه شخصی'), style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
+      Row(children: [
+        Expanded(child: OutlinedButton.icon(onPressed: addPersonalConfigs, icon: const Icon(Icons.add_rounded), label: const Text('افزودن دستی'))),
+        const SizedBox(width: 8),
+        Expanded(child: OutlinedButton.icon(onPressed: scanQrAndImport, icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('افزودن با QR'))),
+      ]),
+      /* legacy add button removed */
+      // style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)))),
       const SizedBox(height: 18),
       const Center(child: Text('Click2Ray · کافی‌نت کلیک', style: TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.w600))),
     ])),
@@ -897,6 +1049,12 @@ class _HomePageState extends State<HomePage> {
       child: ExpansionTile(key: PageStorageKey('group-$title'), tilePadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 5), childrenPadding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
         leading: Container(width: 40, height: 40, decoration: BoxDecoration(color: color.withOpacity(.14), borderRadius: BorderRadius.circular(13)), child: Icon(icon, color: color)),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text('${visible.length}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          IconButton(tooltip: 'حذف گروه', icon: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+            onPressed: () => _deleteGroup(title, personal: personal)),
+          const Icon(Icons.expand_more_rounded),
+        ]),
         subtitle: Text('${visible.length} سرور فعال  ·  ${failed.length} سرور مخفی', style: const TextStyle(fontSize: 11, color: Colors.white54)),
         children: [
           if (visible.isEmpty) const Padding(padding: EdgeInsets.all(14), child: Text('سرور فعالی در این گروه وجود ندارد؛ در صورت نیاز تست مجدد را بزنید.', style: TextStyle(color: Colors.white54, fontSize: 12))),
@@ -905,7 +1063,11 @@ class _HomePageState extends State<HomePage> {
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
               subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : '${delays[visible[i]]} ms'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
-              trailing: IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
+                IconButton(tooltip: 'حذف کانفیگ', icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Colors.redAccent),
+                  onPressed: () => _deleteConfig(title, visible[i], personal: personal)),
+              ]),
             )),
           if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
             children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
