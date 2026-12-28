@@ -123,7 +123,7 @@ class _HomePageState extends State<HomePage> {
   List<String> get activeDnsServers => dnsMode == 'google'
       ? const ['8.8.8.8', '2001:4860:4860::8888']
       : dnsMode == 'custom'
-          ? customDns.split(RegExp(r'[,;\\s]+')).map((value) => value.trim())
+          ? customDns.split(RegExp(r'[,;\s]+')).map((value) => value.trim())
               .where((value) => value.isNotEmpty).toSet().toList()
           : const ['1.1.1.1', '2606:4700:4700::1111'];
 
@@ -745,7 +745,7 @@ class _HomePageState extends State<HomePage> {
   bool _isValidIpAddress(String value) => NetworkConfig.isValidIpAddress(value);
 
   bool _isValidDnsList(String value) {
-    final addresses = value.split(RegExp(r'[,;\\s]+'))
+    final addresses = value.split(RegExp(r'[,;\s]+'))
         .map((item) => item.trim()).where((item) => item.isNotEmpty).toList();
     return addresses.isNotEmpty && addresses.length <= 4 &&
         addresses.every(NetworkConfig.isValidIpAddress);
