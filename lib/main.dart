@@ -849,6 +849,13 @@ class _HomePageState extends State<HomePage> {
     return !age.isNegative && age <= const Duration(minutes: 10);
   }
 
+  String _delayLabel(String link) {
+    final delay = delays[link];
+    if (delay == null) return 'در انتظار تست';
+    if (!_hasFreshTest(link)) return 'نیاز به تست مجدد';
+    return delay > 0 ? '$delay ms' : 'پاسخ‌گو نیست';
+  }
+
   List<String> _healthyServersBySpeed() {
     final all = <String>{...nodesByFeed.values.expand((items) => items), ...personalGroups.values.expand((items) => items)}
         .where((link) => !hiddenNodes.contains(link));
@@ -1442,7 +1449,7 @@ class _HomePageState extends State<HomePage> {
             child: ListTile(dense: true, onTap: () async { final chosen = visible[i]; setState(() => selectedConfig = chosen); await _writeSecureValue('click2ray_selected_config', chosen); },
               leading: Icon(selectedConfig == visible[i] ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded, color: selectedConfig == visible[i] ? color : Colors.white38),
               title: Text(label(visible[i], i), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${delays[visible[i]] == null ? 'در انتظار تست' : _hasFreshTest(visible[i]) ? '${delays[visible[i]]} ms' : 'نیاز به تست مجدد'}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+              subtitle: Text('${visible[i].split('://').first.toUpperCase()}  ·  ${_delayLabel(visible[i])}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(tooltip: 'کپی', icon: const Icon(Icons.copy_rounded, size: 17, color: Colors.white54), onPressed: () { Clipboard.setData(ClipboardData(text: visible[i])); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('کانفیگ کپی شد'), duration: Duration(seconds: 1))); }),
                 IconButton(tooltip: 'حذف کانفیگ', icon: const Icon(Icons.delete_outline_rounded, size: 19, color: Colors.redAccent),
