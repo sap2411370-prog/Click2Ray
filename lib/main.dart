@@ -993,10 +993,8 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   }
 
   Future<void> refreshFeeds() async {
-    if (loading) return;
     await _startupLoad;
     if (!mounted || loading) return;
-    await _loadHiddenNodes();
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
     final grouped = <String, List<String>>{ for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]) };
     final errors = <String>[];
