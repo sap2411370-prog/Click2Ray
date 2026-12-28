@@ -1067,7 +1067,7 @@ class _HomePageState extends State<HomePage> {
             .where(_isValidConfig).toSet();
         if (sourceNodes.isEmpty) {
           errors.add('${feed['name']}: کانفیگ معتبری در پاسخ پیدا نشد؛ داده قبلی حفظ شد');
-          continue;
+          return;
         }
         grouped[feed['name']!] = sourceNodes.toList();
       } catch (e) {
