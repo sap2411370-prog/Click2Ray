@@ -11,19 +11,19 @@ class Click2RayBrandMark extends StatelessWidget {
     width: size,
     height: size,
     decoration: BoxDecoration(
-      borderRadius: BorderRadius.circular(size * .30),
-      gradient: const LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [Color(0xFF24201A), Color(0xFF101012), Color(0xFF050608)],
-      ),
-      border: Border.all(color: const Color(0x99FFC21A), width: 1.15),
+      borderRadius: BorderRadius.circular(size * .22),
       boxShadow: glow ? const [
-        BoxShadow(color: Color(0x33FFC21A), blurRadius: 18, spreadRadius: 1),
-        BoxShadow(color: Color(0x18FFC21A), blurRadius: 24, offset: Offset(0, 5)),
+        BoxShadow(color: Color(0x33000000), blurRadius: 12, offset: Offset(0, 3)),
       ] : const [],
     ),
-    child: CustomPaint(painter: _BrandMarkPainter()),
+    clipBehavior: Clip.antiAlias,
+    child: Image.asset(
+      'assets/branding/click2ray.png',
+      width: size,
+      height: size,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+    ),
   );
 }
 
