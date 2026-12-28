@@ -1000,7 +1000,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
     setState(() { loading = true; info = 'در حال دریافت اشتراک‌ها…'; });
     final grouped = <String, List<String>>{ for (final feed in feeds) feed['name']!: List<String>.from(nodesByFeed[feed['name']!] ?? const <String>[]) };
     final errors = <String>[];
-    for (final feed in feeds) {
+    await Future.wait(feeds.map((feed) async {
       try {
         final text = ConfigText.decodeSubscription(
           await _fetchSubscriptionBody(Uri.parse(feed['url']!)),
@@ -1013,9 +1013,9 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
         }
         grouped[feed['name']!] = sourceNodes.toList();
       } catch (e) {
-        errors.add('${feed['name']}: دریافت ناموفق (اتصال یا مهلت پاسخ)');
+        errors.add('${feed['name']}: دریافت ناموفق (اتصال، مهلت پاسخ یا قالب اشتراک)');
       }
-    }
+    }));
     if (!mounted) return;
     setState(() {
       nodesByFeed = grouped;
