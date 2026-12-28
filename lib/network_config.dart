@@ -57,8 +57,21 @@ class NetworkConfig {
     if (bytes.take(12).every((byte) => byte == 0)) return false;
     // Only IPv6 global-unicast space (2000::/3) is accepted.
     if ((bytes[0] & 0xe0) != 0x20) return false;
-    // Exclude special-purpose, documentation, and transition prefixes.
-    if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] <= 0x01) return false;
+    // 2001::/23 is special-purpose, but IANA marks several more-specific
+    // allocations as globally reachable. Permit only those explicit ranges.
+    if (bytes[0] == 0x20 && bytes[1] == 0x01 &&
+        bytes[2] <= 0x01) {
+      final globallyReachable2001 =
+          (bytes[2] == 0 && bytes[3] == 1 &&
+              bytes.sublist(4, 15).every((byte) => byte == 0) &&
+              bytes[15] >= 1 && bytes[15] <= 3) ||
+          (bytes[2] == 0 && bytes[3] == 3) ||
+          (bytes[2] == 0 && bytes[3] == 4 &&
+              bytes[4] == 1 && bytes[5] == 0x12) ||
+          (bytes[2] == 0 && (bytes[3] & 0xf0) == 0x20) ||
+          (bytes[2] == 0 && (bytes[3] & 0xf0) == 0x30);
+      if (!globallyReachable2001) return false;
+    }
     if (bytes[0] == 0x20 && bytes[1] == 0x01 &&
         bytes[2] == 0x0d && bytes[3] == 0xb8) return false;
     if (bytes[0] == 0x20 && bytes[1] == 0x02) return false;
