@@ -1023,6 +1023,9 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
       }
     }));
     if (!mounted) return;
+    final currentFeedLinks = grouped.values.expand((items) => items).toSet();
+    hiddenNodes.removeWhere((link) => !currentFeedLinks.contains(link));
+    await _saveHiddenNodes();
     setState(() {
       nodesByFeed = grouped;
       loading = false;
