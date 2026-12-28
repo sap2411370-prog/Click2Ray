@@ -88,6 +88,7 @@ class _HomePageState extends State<HomePage> {
   bool testing = false;
   bool cancelTesting = false;
   int testTotalCount = 0;
+  int _connectionAttempt = 0;
   int testedCount = 0;
   bool loading = false;
   late final V2ray v2ray;
@@ -123,6 +124,7 @@ class _HomePageState extends State<HomePage> {
     _initializeEngine();
     _loadPersonalConfigs();
     _loadHiddenNodes();
+    _loadTestCache();
     _loadSavedFeeds();
     _loadExcludedApps();
     _loadNetworkSettings();
@@ -137,6 +139,40 @@ class _HomePageState extends State<HomePage> {
   Future<void> _saveHiddenNodes() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('click2ray_hidden_nodes', hiddenNodes.toList());
+  }
+
+  Future<void> _loadTestCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('click2ray_test_cache');
+    if (raw == null) return;
+    try {
+      final data = jsonDecode(raw);
+      if (data is! Map) return;
+      for (final entry in data.entries) {
+        if (entry.value is! Map) continue;
+        final delay = entry.value['delay'];
+        final at = DateTime.tryParse(entry.value['testedAt']?.toString() ?? '');
+        if (delay is int && at != null) {
+          delays[entry.key.toString()] = delay;
+          _testedAt[entry.key.toString()] = at;
+        }
+      }
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  Future<void> _saveTestCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    final data = <String, dynamic>{};
+    for (final entry in delays.entries) {
+      final at = _testedAt[entry.key];
+      if (at != null) data[entry.key] = {'delay': entry.value, 'testedAt': at.toIso8601String()};
+    }
+    await prefs.setString('click2ray_test_cache', jsonEncode(data));
+  }
+
+  bool _isValidConfig(String link) {
+    try { V2ray.parseFromURL(link); return true; } catch (_) { return false; }
   }
 
   Future<void> _loadPersonalConfigs() async {
@@ -329,7 +365,7 @@ class _HomePageState extends State<HomePage> {
     ));
     if (ok != true) return;
     final parsed = links.text.split(RegExp(r'\r?\n')).map((e) => e.trim())
-      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e)).toSet().toList();
+      .where((e) => RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false).hasMatch(e) && _isValidConfig(e)).toSet().toList();
     if (parsed.isEmpty) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('لینک معتبری پیدا نشد')));
       return;
@@ -527,7 +563,7 @@ class _HomePageState extends State<HomePage> {
             TextField(controller: custom, decoration: const InputDecoration(labelText: 'IPv4 DNS', border: OutlineInputBorder())),
           ],
           const SizedBox(height: 8),
-          const Text('پس از ذخیره، اتصال را قطع و دوباره برقرار کنید.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+          const Text('توجه: در این نسخه DNS و عبور LAN ذخیره می‌شوند، اما هنوز به موتور Xray اعمال نمی‌شوند.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
@@ -738,12 +774,15 @@ class _HomePageState extends State<HomePage> {
         remark: parser.remark.isEmpty ? 'Click2Ray' : parser.remark,
         config: _runtimeConfig(parser.getFullConfiguration()),
         blockedApps: excludedApps.toList(),
-        // Do not pass BYPASS_SUBNETS: the plugin currently maps those
-        // entries to included VPN routes, which can route only LAN traffic.
         bypassSubnets: null,
         proxyOnly: false,
       ).timeout(const Duration(seconds: 25));
+      final attempt = ++_connectionAttempt;
       if (mounted) setState(() => connectionInfo = 'درخواست اتصال ارسال شد؛ در انتظار وضعیت موتور…');
+      Future.delayed(const Duration(seconds: 15), () {
+        if (!mounted || attempt != _connectionAttempt || connected) return;
+        setState(() => connectionInfo = 'موتور هنوز اتصال را تأیید نکرده؛ شبکه یا اعتبار کانفیگ را بررسی کنید.');
+      });
     } on TimeoutException {
       // A stalled platform-channel call must not leave the UI permanently busy.
       // Ask the native service to stop in case startup partially succeeded.
@@ -914,6 +953,7 @@ class _HomePageState extends State<HomePage> {
           ? 'آزمایش متوقف شد · $testedCount از ${queue.length}'
           : 'تست پایان یافت · $healthy سرور پاسخ‌گو از $testedCount سرور بررسی‌شده';
     });
+    await _saveTestCache();
     await _saveAllConfigs();
   }
 
