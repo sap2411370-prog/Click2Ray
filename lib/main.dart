@@ -132,28 +132,28 @@ class _HomePageState extends State<HomePage> {
   Future<void> _loadInitialData() async {
     try {
       await _loadHiddenNodes();
-    await Future.wait<void>([
-      _loadPersonalConfigs(),
-      _loadTestCache(),
-      _loadSavedFeeds(),
-      _loadExcludedApps(),
-      _loadNetworkSettings(),
-    ]);
-    if (!mounted) return;
-    final savedSelected = await _readSecureValue('click2ray_selected_config');
-    final savedPrevious = await _readSecureValue('click2ray_previous_config');
-    if (!mounted) return;
-    final available = <String>{
-      ...nodesByFeed.values.expand((items) => items),
-      ...personalGroups.values.expand((items) => items),
-    }.where((link) => !hiddenNodes.contains(link)).toSet();
-    setState(() {
-      selectedConfig = savedSelected != null && available.contains(savedSelected)
-          ? savedSelected
-          : available.isEmpty ? null : available.first;
-      previousConfig = savedPrevious != null && available.contains(savedPrevious)
-          ? savedPrevious : null;
-    });
+      await Future.wait<void>([
+        _loadPersonalConfigs(),
+        _loadTestCache(),
+        _loadSavedFeeds(),
+        _loadExcludedApps(),
+        _loadNetworkSettings(),
+      ]);
+      if (!mounted) return;
+      final savedSelected = await _readSecureValue('click2ray_selected_config');
+      final savedPrevious = await _readSecureValue('click2ray_previous_config');
+      if (!mounted) return;
+      final available = <String>{
+        ...nodesByFeed.values.expand((items) => items),
+        ...personalGroups.values.expand((items) => items),
+      }.where((link) => !hiddenNodes.contains(link)).toSet();
+      setState(() {
+        selectedConfig = savedSelected != null && available.contains(savedSelected)
+            ? savedSelected
+            : available.isEmpty ? null : available.first;
+        previousConfig = savedPrevious != null && available.contains(savedPrevious)
+            ? savedPrevious : null;
+      });
     } catch (e) {
       if (mounted) setState(() {
         connectionInfo = 'بارگذاری تنظیمات امن ناموفق بود: $e';
