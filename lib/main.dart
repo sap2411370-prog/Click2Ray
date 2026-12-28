@@ -789,10 +789,17 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   }
 
   Future<void> connectToBestServer() async {
-    if (connected || connectionBusy) return;
-    final ranked = _healthyServersBySpeed();
+    if (connected || connectionBusy || testing) return;
+    var ranked = _healthyServersBySpeed();
     if (ranked.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('ابتدا «تست همه» را اجرا کنید تا بهترین سرور مشخص شود.')));
+      await testAllConfigs(force: true);
+      if (!mounted) return;
+      ranked = _healthyServersBySpeed();
+    }
+    if (ranked.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('در تست سریع سرور پاسخ‌گو پیدا نشد؛ «تست کامل» را اجرا کنید.')),
+      );
       return;
     }
     final best = ranked.first;
@@ -983,17 +990,28 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
   int get healthyNodes => <String>{...nodesByFeed.values.expand((list) => list), ...personalGroups.values.expand((list) => list)}
       .where((link) => !hiddenNodes.contains(link) && (delays[link] ?? -1) > 0).length;
 
-  Future<void> testAllConfigs({bool fullScan = false}) async {
+  Future<void> testAllConfigs({bool fullScan = false, bool force = false}) async {
     if (testing || !engineReady || connectionBusy) return;
-    final all = <String>{...nodesByFeed.values.expand((x) => x), ...personalGroups.values.expand((x) => x)}
-        .where((link) => !hiddenNodes.contains(link)).toList();
+    final groups = <List<String>>[
+      ...nodesByFeed.values,
+      ...personalGroups.values,
+    ];
+    final interleaved = <String>[];
+    for (var index = 0; groups.any((group) => index < group.length); index++) {
+      for (final group in groups) {
+        if (index < group.length && !hiddenNodes.contains(group[index])) {
+          interleaved.add(group[index]);
+        }
+      }
+    }
+    final all = interleaved.toSet().toList();
     if (all.isEmpty) return;
     final now = DateTime.now();
     final pending = all.where((link) {
       final at = _testedAt[link];
       if (at == null) return true;
       final age = now.difference(at);
-      return age.isNegative ||
+      return force || age.isNegative ||
           ((delays[link] ?? -1) > 0
               ? age > const Duration(minutes: 10)
               : age > const Duration(minutes: 2));
@@ -1002,9 +1020,9 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست هنوز تازه هستند.')));
       return;
     }
-    final queue = fullScan ? pending : pending.take(60).toList();
+    final queue = fullScan ? pending : pending.take(15).toList();
     cancelTesting = false;
-    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = fullScan ? 'آزمایش کامل سرورها…' : 'آزمایش سریع ۶۰ سرور…'; });
+    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = fullScan ? 'آزمایش کامل سرورها…' : 'آزمایش سریع ۱۵ سرور…'; });
     const concurrency = 3;
     for (var offset = 0; offset < queue.length; offset += concurrency) {
       if (cancelTesting || !mounted) break;
@@ -1015,7 +1033,7 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
           final d = await v2ray.getServerDelay(
             config: p.getFullConfiguration(),
             url: 'https://cp.cloudflare.com/generate_204',
-          ).timeout(const Duration(seconds: 7));
+          ).timeout(const Duration(seconds: 5));
           if (!mounted) return;
           setState(() { delays[link] = d > 0 ? d : -1; _testedAt[link] = DateTime.now(); });
         } catch (_) {
