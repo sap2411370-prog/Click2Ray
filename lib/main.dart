@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart' as http_io;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:installed_apps/installed_apps.dart';
@@ -578,7 +579,7 @@ class _HomePageState extends State<HomePage> {
   static const List<String> _bypassLanSubnets =
       NetworkConfig.bypassLanSubnets;
 
-  Future<void> _validateSubscriptionUri(Uri uri) async {
+  Future<List<InternetAddress>> _validateSubscriptionUri(Uri uri) async {
     var host = uri.host.toLowerCase();
     if (host.endsWith('.')) host = host.substring(0, host.length - 1);
     if (uri.scheme.toLowerCase() != 'https' || host.isEmpty ||
@@ -597,15 +598,63 @@ class _HomePageState extends State<HomePage> {
             !NetworkConfig.isPublicInternetAddress(address.address))) {
       throw const FormatException('دسترسی به آدرس‌های محلی یا خصوصی مجاز نیست');
     }
+    return addresses;
+  }
+
+  Future<Socket> _connectPinnedSocket(
+    Uri uri,
+    List<InternetAddress> addresses,
+  ) async {
+    Object? lastError;
+    for (final address in addresses) {
+      Socket? socket;
+      try {
+        socket = await Socket.connect(
+          address,
+          uri.port,
+          timeout: const Duration(seconds: 8),
+        );
+        if (uri.scheme.toLowerCase() == 'https') {
+          final secure = await SecureSocket.secure(
+            socket,
+            host: uri.host,
+            supportedProtocols: const ['http/1.1'],
+          );
+          socket = null;
+          return secure;
+        }
+        return socket;
+      } catch (error) {
+        lastError = error;
+        socket?.destroy();
+      }
+    }
+    if (lastError is Exception) throw lastError;
+    throw const SocketException('اتصال به میزبان اشتراک ممکن نشد');
   }
 
   Future<String> _fetchSubscriptionBody(Uri uri) async {
-    final client = http.Client();
+    var pinnedAddresses = <InternetAddress>[];
+    final nativeClient = HttpClient()
+      ..findProxy = (_) => 'DIRECT'
+      ..connectionFactory = (requestUri, proxyHost, proxyPort) {
+        if (proxyHost != null || proxyPort != null || pinnedAddresses.isEmpty) {
+          throw const SocketException('مسیر اتصال امن اشتراک معتبر نیست');
+        }
+        final socketFuture = _connectPinnedSocket(requestUri, pinnedAddresses);
+        return Future.value(ConnectionTask<Socket>.fromSocket(
+          socketFuture,
+          () {
+            socketFuture.then((socket) => socket.destroy(), onError: (_) {});
+          },
+        ));
+      };
+    final client = http_io.IOClient(nativeClient);
     try {
       var currentUri = uri;
       http.StreamedResponse response;
       for (var redirect = 0; ; redirect++) {
-        await _validateSubscriptionUri(currentUri);
+        pinnedAddresses = await _validateSubscriptionUri(currentUri);
         final request = http.Request('GET', currentUri)
           ..followRedirects = false
           ..headers.addAll(const {
