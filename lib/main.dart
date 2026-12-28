@@ -1148,11 +1148,15 @@ class _HomePageState extends State<HomePage> {
         if (mounted) setState(() => connectionInfo = 'خطا در قطع اتصال: $e');
       } finally {
         if (mounted) setState(() {
-          if (stopped) connected = false;
+          if (stopped) {
+            connected = false;
+            activeConfig = null;
+          }
           connectionBusy = false;
           if (stopped) connectionInfo = 'اتصال قطع شد';
         });
       }
+      if (stopped) await _writeSecureValue('click2ray_active_config', '');
       return;
     }
     final link = selectedConfig;
