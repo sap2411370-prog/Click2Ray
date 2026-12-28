@@ -223,12 +223,14 @@ class _HomePageState extends State<HomePage> {
       links.add(raw);
     } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
       try {
+        if (!raw.startsWith('https://')) throw Exception('لینک اشتراک باید HTTPS باشد');
         final response = await http.get(Uri.parse(raw),
           headers: const {'User-Agent': 'Click2Ray/1.0', 'Accept': 'text/plain,*/*'})
           .timeout(const Duration(seconds: 20));
         if (response.statusCode < 200 || response.statusCode >= 300) {
           throw Exception('HTTP ${response.statusCode}');
         }
+        if (response.bodyBytes.length > 2 * 1024 * 1024) throw Exception('حجم اشتراک بیشتر از ۲ مگابایت است');
         var body = response.body.trim();
         if (!body.contains('://')) {
           final compact = body.replaceAll(RegExp(r'\s+'), '');
@@ -437,6 +439,7 @@ class _HomePageState extends State<HomePage> {
       'subscriptionGroups': nodesByFeed,
       'personalGroups': personalGroups,
       'selectedConfig': selectedConfig,
+      'hiddenNodes': hiddenNodes.toList(),
       'excludedApps': excludedApps.toList(),
       'bypassLan': bypassLan,
       'dnsMode': dnsMode,
@@ -472,6 +475,7 @@ class _HomePageState extends State<HomePage> {
           ? (data['excludedApps'] as List).whereType<String>().toSet()
           : <String>{};
       final restoredSelected = data['selectedConfig'] is String ? data['selectedConfig'] as String : null;
+      final restoredHidden = data['hiddenNodes'] is List ? (data['hiddenNodes'] as List).whereType<String>().toSet() : <String>{};
       final restoredDns = ['cloudflare', 'google', 'custom'].contains(data['dnsMode']) ? data['dnsMode'] as String : 'cloudflare';
       final restoredCustomDns = data['customDns'] is String ? data['customDns'] as String : '1.1.1.1';
       final restoredLan = data['bypassLan'] == true;
@@ -483,6 +487,7 @@ class _HomePageState extends State<HomePage> {
       await prefs.setString('click2ray_dns_mode', restoredDns);
       await prefs.setString('click2ray_custom_dns', restoredCustomDns);
       await prefs.setString('click2ray_selected_config', restoredSelected ?? '');
+      await prefs.setStringList('click2ray_hidden_nodes', restoredHidden.toList());
       if (!mounted) return;
       setState(() {
         nodesByFeed = restoredFeeds;
@@ -492,6 +497,7 @@ class _HomePageState extends State<HomePage> {
         dnsMode = restoredDns;
         customDns = restoredCustomDns;
         selectedConfig = restoredSelected;
+        hiddenNodes..clear()..addAll(restoredHidden);
         delays.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('پشتیبان بازیابی شد؛ برای بررسی سرورها «تست همه» را اجرا کنید.')));
@@ -537,7 +543,7 @@ class _HomePageState extends State<HomePage> {
             TextField(controller: custom, decoration: const InputDecoration(labelText: 'IPv4 DNS', border: OutlineInputBorder())),
           ],
           const SizedBox(height: 8),
-          const Text('پس از ذخیره، اتصال را قطع و دوباره برقرار کنید.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+          const Text('توجه: DNS و عبور LAN در این نسخه ذخیره می‌شوند، اما هنوز به موتور Xray اعمال نمی‌شوند.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),
         ])),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
