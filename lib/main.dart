@@ -1067,7 +1067,11 @@ restore hidden retention      final restoredDns = ['cloudflare', 'google', 'cust
     final host = u?.host ?? 'Server';
     final tag = u?.fragment;
     final country = _allowedCountry(uri) ?? '';
-    final name = tag != null && tag.isNotEmpty ? Uri.decodeComponent(tag) : '$protocol · $host · ${index + 1}';
+    var decodedTag = tag ?? '';
+    if (tag != null && tag.isNotEmpty) {
+      try { decodedTag = Uri.decodeComponent(tag); } catch (_) {}
+    }
+    final name = decodedTag.isNotEmpty ? decodedTag : '$protocol · $host · ${index + 1}';
     return country.isEmpty ? name : '$country · $name';
   }
 
