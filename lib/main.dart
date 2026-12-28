@@ -859,6 +859,12 @@ class _HomePageState extends State<HomePage> {
   Future<void> connectToBestServer() async {
     await _startupLoad;
     if (!mounted || connected || connectionBusy || connectionPending || testing) return;
+    if (!engineReady) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('موتور اتصال هنوز آماده نشده است.')),
+      );
+      return;
+    }
     var ranked = _healthyServersBySpeed();
     if (ranked.isEmpty) {
       await testAllConfigs(force: true);
@@ -1149,9 +1155,9 @@ class _HomePageState extends State<HomePage> {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('نتایج تست هنوز تازه هستند.')));
       return;
     }
-    final queue = fullScan ? pending : pending.take(15).toList();
+    final queue = fullScan ? pending : pending.take(6).toList();
     cancelTesting = false;
-    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = fullScan ? 'آزمایش کامل سرورها…' : 'آزمایش سریع ۱۵ سرور…'; });
+    setState(() { testing = true; testedCount = 0; testTotalCount = queue.length; info = fullScan ? 'آزمایش کامل سرورها…' : 'آزمایش سریع ۶ سرور…'; });
     const concurrency = 3;
     for (var offset = 0; offset < queue.length; offset += concurrency) {
       if (cancelTesting || !mounted) break;
@@ -1162,7 +1168,7 @@ class _HomePageState extends State<HomePage> {
           final d = await v2ray.getServerDelay(
             config: _runtimeConfig(p.getFullConfiguration()),
             url: 'https://cp.cloudflare.com/generate_204',
-          ).timeout(const Duration(seconds: 5));
+          ).timeout(const Duration(seconds: 4));
           if (!mounted) return;
           setState(() { delays[link] = d > 0 ? d : -1; _testedAt[link] = DateTime.now(); });
         } catch (_) {
