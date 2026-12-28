@@ -84,6 +84,7 @@ void networkConfigTests() {
       expect(NetworkConfig.isCoveredByVpnRoutes('172.16.0.1'), isFalse);
       expect(NetworkConfig.isCoveredByVpnRoutes('192.168.1.1'), isFalse);
       expect(NetworkConfig.isCoveredByVpnRoutes('169.254.1.1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('127.0.0.1'), isFalse);
     });
 
     test('rejects malformed IPv4 addresses for route checks', () {
