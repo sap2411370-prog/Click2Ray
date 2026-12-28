@@ -79,6 +79,31 @@ void networkConfigTests() {
           throwsFormatException);
     });
 
+    test('accepts IPv6 DNS and enables dual-stack DNS resolution', () {
+      const source = '{"dns":{"queryStrategy":"UseIPv4","servers":["1.1.1.1"],"disableFallback":true},"outbounds":[]}';
+      final decoded = jsonDecode(NetworkConfig.withDnsServers(
+        source,
+        ['2606:4700:4700::1111', '1.1.1.1'],
+      )) as Map<String, dynamic>;
+      expect(decoded['dns']['servers'],
+          ['2606:4700:4700::1111', '1.1.1.1']);
+      expect(decoded['dns']['queryStrategy'], 'UseIP');
+      expect(decoded['dns']['disableFallback'], isTrue);
+      expect(decoded['outbounds'], isEmpty);
+    });
+
+    test('rejects malformed, scoped, and bracketed custom IPv6 DNS', () {
+      for (final address in [
+        '2001:db8:::1',
+        'fe80::1%wlan0',
+        '[2606:4700:4700::1111]',
+        '1.1.1.999',
+      ]) {
+        expect(() => NetworkConfig.withDns('{}', address),
+            throwsFormatException, reason: address);
+      }
+    });
+
     test('routes public IPv4 but leaves private LAN ranges outside VPN', () {
       expect(NetworkConfig.isCoveredByVpnRoutes('1.1.1.1'), isTrue);
       expect(NetworkConfig.isCoveredByVpnRoutes('8.8.8.8'), isTrue);
@@ -92,6 +117,16 @@ void networkConfigTests() {
     test('rejects malformed IPv4 addresses for route checks', () {
       expect(() => NetworkConfig.isCoveredByVpnRoutes('192.168.1.999'),
           throwsFormatException);
+    });
+
+    test('routes global IPv6 through VPN and preserves local IPv6 ranges', () {
+      expect(NetworkConfig.isCoveredByVpnRoutes('2001:4860:4860::8888'), isTrue);
+      expect(NetworkConfig.isCoveredByVpnRoutes('2606:4700:4700::1111'), isTrue);
+      expect(NetworkConfig.isCoveredByVpnRoutes('2001:20::1'), isTrue);
+      expect(NetworkConfig.isCoveredByVpnRoutes('fc00::1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('fe80::1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('::1'), isFalse);
+      expect(NetworkConfig.isCoveredByVpnRoutes('ff02::1'), isFalse);
     });
 
     test('allows public subscription hosts and rejects private or special IPs', () {
@@ -108,6 +143,10 @@ void networkConfigTests() {
       expect(NetworkConfig.isPublicInternetAddress('2001:20::1'), isTrue);
       expect(NetworkConfig.isPublicInternetAddress('2001:30::1'), isTrue);
       expect(NetworkConfig.isPublicInternetAddress('2606:4700:4700::1111'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:4860:4860::8888'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:4860:4860::8844'), isTrue);
+      expect(NetworkConfig.isValidIpAddress('2606:4700:4700::1111'), isTrue);
+      expect(NetworkConfig.isValidIpAddress('fe80::1%wlan0'), isFalse);
       for (final address in [
         '10.0.0.1',
         '100.64.0.1',
