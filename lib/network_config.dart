@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// Pure helpers for Xray runtime configuration and Android VPN routes.
+/// Pure helpers for Xray runtime configuration and dual-stack VPN routes.
 class NetworkConfig {
   NetworkConfig._();
 
-  /// Public IPv4 routes included by the plugin so private LAN ranges stay direct.
+  /// Included routes used when local-network bypass is enabled.
+  /// IPv4 public ranges are retained; IPv6 global-unicast space is included
+  /// without capturing ULA, link-local, loopback, or multicast destinations.
   static const List<String> bypassLanSubnets = <String>[
     '0.0.0.0/5', '8.0.0.0/7', '11.0.0.0/8', '12.0.0.0/6',
     '16.0.0.0/4', '32.0.0.0/3',
@@ -21,6 +23,7 @@ class NetworkConfig {
     '192.169.0.0/16', '192.170.0.0/15', '192.172.0.0/14', '192.176.0.0/12',
     '192.192.0.0/10', '193.0.0.0/8', '194.0.0.0/7', '196.0.0.0/6',
     '200.0.0.0/5', '208.0.0.0/4', '240.0.0.0/4',
+    '2000::/3',
   ];
 
   static bool isValidIpv4(String value) {
@@ -38,16 +41,33 @@ class NetworkConfig {
     return true;
   }
 
+  /// Accepts a literal IPv4 or IPv6 address, but not a scoped or bracketed URI host.
+  static bool isValidIpAddress(String value) {
+    final input = value.trim();
+    if (input.isEmpty || input.contains('%') ||
+        input.startsWith('[') || input.endsWith(']')) return false;
+    final address = InternetAddress.tryParse(input);
+    if (address == null) return false;
+    if (address.type == InternetAddressType.IPv4) {
+      return isValidIpv4(input);
+    }
+    return address.type == InternetAddressType.IPv6 &&
+        address.rawAddress.length == 16;
+  }
+
   /// Rejects local, private, reserved, and non-routable subscription hosts.
   static bool isPublicInternetAddress(String value) {
-    final address = InternetAddress.tryParse(value);
-    if (address == null || address.isLoopback || address.isLinkLocal ||
-        address.isMulticast) return false;
+    if (!isValidIpAddress(value)) return false;
+    final address = InternetAddress.tryParse(value)!;
+    if (address.isLoopback || address.isLinkLocal || address.isMulticast) {
+      return false;
+    }
     final bytes = address.rawAddress;
     if (address.type == InternetAddressType.IPv4) {
       return _isPublicIpv4(bytes);
     }
     if (bytes.length != 16 || bytes.every((byte) => byte == 0)) return false;
+
     // IPv4-mapped IPv6 addresses inherit the embedded IPv4 classification.
     if (bytes.take(10).every((byte) => byte == 0) &&
         bytes[10] == 255 && bytes[11] == 255) {
@@ -55,10 +75,12 @@ class NetworkConfig {
     }
     // IPv4-compatible and other ::/96 special forms are not destinations.
     if (bytes.take(12).every((byte) => byte == 0)) return false;
+
     // Only IPv6 global-unicast space (2000::/3) is accepted.
     if ((bytes[0] & 0xe0) != 0x20) return false;
-    // 2001::/23 is special-purpose, but IANA marks several more-specific
-    // allocations as globally reachable. Permit only those explicit ranges.
+
+    // 2001::/23 is special-purpose. Permit only IANA allocations marked
+    // globally reachable by the current special-purpose address registry.
     if (bytes[0] == 0x20 && bytes[1] == 0x01 &&
         bytes[2] <= 0x01) {
       final globallyReachable2001 =
@@ -72,6 +94,7 @@ class NetworkConfig {
           (bytes[2] == 0 && (bytes[3] & 0xf0) == 0x30);
       if (!globallyReachable2001) return false;
     }
+    // Documentation and transition prefixes are not public destinations.
     if (bytes[0] == 0x20 && bytes[1] == 0x01 &&
         bytes[2] == 0x0d && bytes[3] == 0xb8) return false;
     if (bytes[0] == 0x20 && bytes[1] == 0x02) return false;
@@ -95,10 +118,14 @@ class NetworkConfig {
     return true;
   }
 
-  /// Applies the selected DNS resolver without discarding other Xray settings.
-  static String withDns(String source, String address) {
-    if (!isValidIpv4(address)) {
-      throw const FormatException('آدرس DNS باید IPv4 معتبر باشد');
+  /// Applies one or more IPv4/IPv6 DNS resolvers and enables A + AAAA lookups.
+  static String withDns(String source, String address) =>
+      withDnsServers(source, <String>[address]);
+
+  static String withDnsServers(String source, List<String> addresses) {
+    final servers = addresses.map((address) => address.trim()).toSet().toList();
+    if (servers.isEmpty || servers.any((address) => !isValidIpAddress(address))) {
+      throw const FormatException('آدرس DNS باید IPv4 یا IPv6 معتبر باشد');
     }
     final decoded = jsonDecode(source);
     if (decoded is! Map<String, dynamic>) {
@@ -108,25 +135,47 @@ class NetworkConfig {
     final dns = existingDns is Map
         ? Map<String, dynamic>.from(existingDns)
         : <String, dynamic>{};
-    dns['servers'] = <String>[address];
+    dns['servers'] = servers;
+    dns['queryStrategy'] = 'UseIP';
     decoded['dns'] = dns;
     return jsonEncode(decoded);
   }
 
-  /// True when an IPv4 address is covered by one of the VPN's included routes.
+  /// True when an IPv4 or IPv6 address is covered by the included VPN routes.
   static bool isCoveredByVpnRoutes(String address) {
-    if (!isValidIpv4(address)) {
-      throw const FormatException('آدرس IPv4 معتبر نیست');
+    if (!isValidIpAddress(address)) {
+      throw const FormatException('آدرس IP معتبر نیست');
     }
-    final value = _ipv4ToInt(address);
+    final parsed = InternetAddress.tryParse(address)!;
     for (final subnet in bypassLanSubnets) {
       final parts = subnet.split('/');
-      final network = _ipv4ToInt(parts[0]);
+      final network = InternetAddress.tryParse(parts[0]);
+      if (network == null || network.type != parsed.type) continue;
       final prefix = int.parse(parts[1]);
-      final mask = prefix == 0 ? 0 : (0xffffffff << (32 - prefix)) & 0xffffffff;
-      if ((value & mask) == (network & mask)) return true;
+      if (parsed.type == InternetAddressType.IPv4) {
+        final value = _ipv4ToInt(address);
+        final networkValue = _ipv4ToInt(parts[0]);
+        final mask = prefix == 0 ? 0 :
+            (0xffffffff << (32 - prefix)) & 0xffffffff;
+        if ((value & mask) == (networkValue & mask)) return true;
+      } else if (_isInIpv6Subnet(parsed.rawAddress, network.rawAddress, prefix)) {
+        return true;
+      }
     }
     return false;
+  }
+
+  static bool _isInIpv6Subnet(List<int> address, List<int> network, int prefix) {
+    if (address.length != 16 || network.length != 16 ||
+        prefix < 0 || prefix > 128) return false;
+    final fullBytes = prefix ~/ 8;
+    final remainingBits = prefix % 8;
+    for (var i = 0; i < fullBytes; i++) {
+      if (address[i] != network[i]) return false;
+    }
+    if (remainingBits == 0) return true;
+    final mask = (0xff << (8 - remainingBits)) & 0xff;
+    return (address[fullBytes] & mask) == (network[fullBytes] & mask);
   }
 
   static int _ipv4ToInt(String address) {
