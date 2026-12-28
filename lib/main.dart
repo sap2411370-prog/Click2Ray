@@ -132,7 +132,10 @@ class _HomePageState extends State<HomePage> {
         final isDisconnected = state.contains('disconnected') || state.contains('stopped');
         connected = !isDisconnected &&
             (state.contains('connected') || state.contains('running'));
-        if (connected || isDisconnected) {
+        // A startup-time "disconnected" event is not proof that the new
+        // attempt has finished. Only a real connected state or a transition
+        // from connected to disconnected may release the connection lock.
+        if (connected || (isDisconnected && wasConnected)) {
           connectionPending = false;
           connectionBusy = false;
         }
