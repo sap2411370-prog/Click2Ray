@@ -491,11 +491,16 @@ class _HomePageState extends State<HomePage> {
     if (_autoReconnectScheduled || _automaticReconnectAttempts >= 2 ||
         _userRequestedDisconnect || failoverInProgress) return;
     _autoReconnectScheduled = true;
-    _automaticReconnectAttempts++;
     Future.delayed(const Duration(seconds: 3), () async {
       _autoReconnectScheduled = false;
-      if (!mounted || connected || _userRequestedDisconnect ||
-          failoverInProgress || connectionBusy || connectionPending) return;
+      if (!mounted || connected || _userRequestedDisconnect || failoverInProgress) return;
+      // Do not consume a retry while another connection attempt is still
+      // settling; wait and retry the scheduler after its lock is released.
+      if (connectionBusy || connectionPending) {
+        _scheduleAutomaticReconnect();
+        return;
+      }
+      _automaticReconnectAttempts++;
       setState(() {
         connectionInfo = 'اتصال ناخواسته قطع شد؛ تلاش مجدد $_automaticReconnectAttempts از ۲…';
       });
