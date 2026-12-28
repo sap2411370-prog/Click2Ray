@@ -877,15 +877,77 @@ class _HomePageState extends State<HomePage> {
       );
       return;
     }
-    final best = ranked.first;
-    final old = selectedConfig;
-    if (old != null && old != best) previousConfig = old;
+    final originalSelection = selectedConfig;
+    final originalPrevious = previousConfig;
+    final candidates = ranked.take(3).toList();
+    for (var index = 0; index < candidates.length; index++) {
+      if (!mounted) return;
+      final candidate = candidates[index];
+      setState(() {
+        selectedConfig = candidate;
+        connectionInfo = 'تلاش ${index + 1} از ${candidates.length} · سرور با تأخیر ${delays[candidate]} ms';
+      });
+      await _saveAllConfigs();
+      await toggleConnection();
+      if (!mounted) return;
+      if (connectionInfo == 'مجوز VPN داده نشد') break;
+      final connectedInTime = await _waitForConnectionConfirmation();
+      if (connectedInTime) {
+        if (originalSelection != null && originalSelection != candidate) {
+          previousConfig = originalSelection;
+          await _saveAllConfigs();
+        }
+        return;
+      }
+      if (index < candidates.length - 1) {
+        _connectionAttempt++;
+        try {
+          await v2ray.stopV2Ray().timeout(const Duration(seconds: 8));
+        } catch (_) {}
+        if (!mounted) return;
+        setState(() {
+          connected = false;
+          connectionPending = false;
+          connectionBusy = false;
+          connectionInfo = 'این سرور اتصال را تأیید نکرد؛ سرور بعدی آزمایش می‌شود…';
+        });
+      }
+    }
+    if (!mounted) return;
     setState(() {
-      selectedConfig = best;
-      connectionInfo = 'بهترین سرور آزمایش‌شده انتخاب شد · ${delays[best]} ms';
+      selectedConfig = originalSelection;
+      previousConfig = originalPrevious;
+      connected = false;
+      connectionPending = false;
+      connectionBusy = false;
+      if (connectionInfo != 'مجوز VPN داده نشد') {
+        connectionInfo = 'اتصال به سه سرور برتر ناموفق بود؛ تست کامل سرورها را اجرا کنید.';
+      }
     });
     await _saveAllConfigs();
-    await toggleConnection();
+    if (connectionInfo != 'مجوز VPN داده نشد') {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('سه سرور سریع اول متصل نشدند؛ می‌توانید تست کامل را اجرا کنید.'),
+      ));
+    }
+  }
+
+  Future<bool> _waitForConnectionConfirmation() async {
+    final startedAt = DateTime.now();
+    final deadline = startedAt.add(const Duration(seconds: 16));
+    while (mounted && DateTime.now().isBefore(deadline)) {
+      if (connected) return true;
+      if (connectionInfo == 'مجوز VPN داده نشد' ||
+          connectionInfo.startsWith('خطا در اتصال:')) {
+        return false;
+      }
+      if (!connectionPending && !connectionBusy &&
+          DateTime.now().difference(startedAt) >= const Duration(seconds: 5)) {
+        return false;
+      }
+      await Future.delayed(const Duration(milliseconds: 250));
+    }
+    return mounted && connected;
   }
 
   Future<void> restorePreviousServer() async {
