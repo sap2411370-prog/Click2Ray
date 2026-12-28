@@ -28,6 +28,7 @@ class NetworkConfig {
     if (parts.length != 4) return false;
     for (final part in parts) {
       if (part.isEmpty || part.length > 3 ||
+          (part.length > 1 && part.startsWith('0')) ||
           !part.codeUnits.every((unit) => unit >= 48 && unit <= 57)) {
         return false;
       }
