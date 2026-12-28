@@ -222,9 +222,8 @@ class _HomePageState extends State<HomePage> {
     );
     if (scanned == null || scanned.trim().isEmpty || !mounted) return;
     final raw = scanned.trim();
-    final configPattern = RegExp(r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://', caseSensitive: false);
     final links = <String>{};
-    if (configPattern.hasMatch(raw) && _isValidConfig(raw)) {
+    if (ConfigText.hasSupportedScheme(raw) && _isValidConfig(raw)) {
       links.add(raw);
     } else if (raw.startsWith('http://') || raw.startsWith('https://')) {
       try {
@@ -241,9 +240,8 @@ class _HomePageState extends State<HomePage> {
         return;
       }
     } else {
-      for (final line in raw.split(RegExp(r'\r?\n'))) {
-        final item = line.trim();
-        if (configPattern.hasMatch(item)) links.add(item);
+      for (final item in ConfigText.extractLinks(raw)) {
+        if (_isValidConfig(item)) links.add(item);
       }
     }
     if (links.isEmpty) {
@@ -960,7 +958,10 @@ class _HomePageState extends State<HomePage> {
       await Future.wait(batch.map((link) async {
         try {
           final p = V2ray.parseFromURL(link);
-          final d = await v2ray.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 7));
+          final d = await v2ray.getServerDelay(
+            config: p.getFullConfiguration(),
+            url: 'https://cp.cloudflare.com/generate_204',
+          ).timeout(const Duration(seconds: 7));
           if (!mounted) return;
           setState(() { delays[link] = d > 0 ? d : -1; _testedAt[link] = DateTime.now(); });
         } catch (_) {
@@ -1163,7 +1164,21 @@ class _HomePageState extends State<HomePage> {
             )),
           if (failed.isNotEmpty) ExpansionTile(tilePadding: EdgeInsets.zero, title: Text('سرورهای مخفی و ناموفق (${failed.length})', style: const TextStyle(fontSize: 12, color: Colors.orangeAccent)),
             children: [for (final link in failed) ListTile(dense: true, title: Text(label(link, 0), maxLines: 1, overflow: TextOverflow.ellipsis), trailing: TextButton(onPressed: testing ? null : () async {
-              try { final p = V2ray.parseFromURL(link); final d = await v2ray.getServerDelay(config: p.getFullConfiguration()).timeout(const Duration(seconds: 8)); if (!mounted) return; setState(() { if (d > 0) { delays[link] = d; hiddenNodes.remove(link); } }); } catch (_) {}
+              try {
+                final p = V2ray.parseFromURL(link);
+                final d = await v2ray.getServerDelay(
+                  config: p.getFullConfiguration(),
+                  url: 'https://cp.cloudflare.com/generate_204',
+                ).timeout(const Duration(seconds: 8));
+                if (!mounted) return;
+                setState(() {
+                  if (d > 0) {
+                    delays[link] = d;
+                    hiddenNodes.remove(link);
+                  }
+                });
+                await _saveHiddenNodes();
+              } catch (_) {}
             }, child: const Text('دوباره تست')))],
           ),
         ],
