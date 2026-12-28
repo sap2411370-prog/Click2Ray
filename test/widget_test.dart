@@ -94,6 +94,10 @@ void networkConfigTests() {
 
     test('allows public subscription hosts and rejects private or special IPs', () {
       expect(NetworkConfig.isPublicInternetAddress('1.1.1.1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('192.31.196.1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('192.52.193.1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('192.175.48.1'), isTrue);
+      expect(NetworkConfig.isPublicInternetAddress('2001:4860:4860::8888'), isTrue);
       expect(NetworkConfig.isPublicInternetAddress('2606:4700:4700::1111'), isTrue);
       for (final address in [
         '10.0.0.1',
@@ -105,15 +109,14 @@ void networkConfigTests() {
         '192.0.2.1',
         '198.18.0.1',
         '203.0.113.1',
-        '192.31.196.1',
-        '192.52.193.1',
-        '192.175.48.1',
         '224.0.0.1',
         '::',
         '::1',
         'fe80::1',
         'fc00::1',
         '2001:0000::1',
+        '2001:0100::1',
+        '2001:0020::1',
         '2001:db8::1',
         '2002::1',
         '3fff::1',
