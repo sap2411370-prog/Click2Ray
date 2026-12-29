@@ -4440,9 +4440,11 @@ class _HomePageState extends State<HomePage> {
       }
     });
     await _saveAllConfigs();
-    if (totalNodes > 0) {
+    if (totalNodes > 0 && engineReady && _activeVpnEngine != 'openvpn' &&
+        !_activeUsesAether && !testing && testingGroups.isEmpty &&
+        testingSingleConfigs.isEmpty) {
       await testAllConfigs();
-      if (mounted) {
+      if (mounted && !testWasCancelled) {
         setState(_finalizeSourceShortlists);
         await _saveAllConfigs();
       }
