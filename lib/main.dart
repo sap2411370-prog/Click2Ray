@@ -4369,7 +4369,6 @@ class _HomePageState extends State<HomePage> {
               r'^(vless|vmess|trojan|ss|hy2|hysteria2|tuic)://',
               caseSensitive: false,
             ).hasMatch(item)) continue;
-            if (sourceNodes.length >= 240) break;
             sourceNodes.add(item);
           }
 
