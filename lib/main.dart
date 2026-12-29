@@ -4303,13 +4303,15 @@ class _HomePageState extends State<HomePage> {
     return unique.take(limit).toList(growable: false);
   }
 
-  void _finalizeSourceShortlists() {
+  void _finalizeSourceShortlists({
+    Map<String, List<String>>? candidatesByFeed,
+  }) {
     for (final feed in feeds) {
       final name = feed['name']!;
-      final previous = nodesByFeed[name] ?? const <String>[];
-      final ranked = _selectTopSourceConfigs(previous, limit: 70);
+      final candidates = candidatesByFeed?[name] ?? nodesByFeed[name] ?? const <String>[];
+      final ranked = _selectTopSourceConfigs(candidates, limit: 70);
       nodesByFeed[name] = ranked;
-      feedStatus[name] = 'نهایی شد · ${ranked.length} سرور پاسخ‌گو از ${previous.length} مورد آزموده‌شده';
+      feedStatus[name] = 'نهایی شد · ${ranked.length} سرور پاسخ‌گو از ${candidates.length} مورد آزموده‌شده';
     }
   }
 
@@ -4326,6 +4328,7 @@ class _HomePageState extends State<HomePage> {
 
     var successCount = 0;
     var failedCount = 0;
+    final candidatesByFeed = <String, List<String>>{};
     for (final feed in feeds) {
       final name = feed['name']!;
       final previousNodes = List<String>.from(nodesByFeed[name] ?? const <String>[]);
@@ -4392,26 +4395,14 @@ class _HomePageState extends State<HomePage> {
 
           if (!mounted) return;
           setState(() {
-            // Sample across the complete feed instead of taking its first
-            // entries; this avoids bias toward the provider's file ordering.
+            // Keep the complete valid feed in a private in-memory candidate
+            // pool. It is not added to the visible/saved source list until
+            // every candidate has been probed and the best 70 are selected.
             final candidates = sourceNodes
                 .where((link) => const ConfigPreflightValidator().validate(link).valid)
                 .toList(growable: false);
-            // Hard cap each provider's visible/imported list at 70.
-            // Sample evenly across the full feed so later entries are not
-            // systematically excluded when a provider publishes a long list.
-            const sourceLimit = 70;
-            final candidatePool = candidates.length <= sourceLimit
-                ? candidates
-                : List<String>.generate(
-                    sourceLimit,
-                    (index) => candidates[
-                      ((index * (candidates.length - 1)) / (sourceLimit - 1)).round()
-                    ],
-                    growable: false,
-                  );
-            nodesByFeed[name] = candidatePool;
-            feedStatus[name] = 'دریافت موفق · حداکثر ${candidatePool.length} نامزد از ${sourceNodes.length} مورد';
+            candidatesByFeed[name] = candidates;
+            feedStatus[name] = 'دریافت شد · ${candidates.length} نامزد معتبر؛ در انتظار آزمون کیفیت';
           });
           successCount++;
           completed = true;
@@ -4464,16 +4455,28 @@ class _HomePageState extends State<HomePage> {
         selectedConfig = allAvailable.isEmpty ? null : allAvailable.first;
       }
     });
-    await _saveAllConfigs();
-    if (totalNodes > 0 && engineReady && _activeVpnEngine != 'openvpn' &&
+    final hasFreshCandidates = candidatesByFeed.values.any((items) => items.isNotEmpty);
+    if (hasFreshCandidates && engineReady && _activeVpnEngine != 'openvpn' &&
         !_activeUsesAether && !testing && testingGroups.isEmpty &&
         testingSingleConfigs.isEmpty) {
-      await testAllConfigs();
+      await testAllConfigs(candidatesByFeed: candidatesByFeed);
       if (mounted && !testWasCancelled) {
-        setState(_finalizeSourceShortlists);
-        await _saveAllConfigs();
+        setState(() => _finalizeSourceShortlists(candidatesByFeed: candidatesByFeed));
+      } else if (mounted) {
+        setState(() {
+          for (final entry in candidatesByFeed.entries) {
+            feedStatus[entry.key] = 'آزمون ناقص ماند · فهرست قبلی حفظ شد';
+          }
+        });
       }
+    } else if (hasFreshCandidates) {
+      if (mounted) setState(() {
+        for (final entry in candidatesByFeed.entries) {
+          feedStatus[entry.key] = 'دریافت شد · برای انتخاب بهترین ۷۰، موتور آزمون باید آماده باشد';
+        }
+      });
     }
+    await _saveAllConfigs();
   }
 
   int get healthyNodeCount => <String>{
@@ -4489,7 +4492,9 @@ class _HomePageState extends State<HomePage> {
     ...personalGroups.values.expand((items) => items),
   }.length;
 
-  Future<void> testAllConfigs() async {
+  Future<void> testAllConfigs({
+    Map<String, List<String>>? candidatesByFeed,
+  }) async {
     if (_activeVpnEngine == 'openvpn') {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('تست تأخیر سرورهای Xray هنگام فعال بودن OpenVPN اجرا نمی‌شود.'),
@@ -4501,6 +4506,7 @@ class _HomePageState extends State<HomePage> {
     final all = <String>{
       ...nodesByFeed.values.expand((items) => items),
       ...personalGroups.values.expand((items) => items),
+      ...?candidatesByFeed?.values.expand((items) => items),
     }.toList();
     if (all.isEmpty) return;
     setState(() { testing = true; stopTestingRequested = false; testWasCancelled = false; testedCount = 0; info = 'شروع تست پرسرعت همه سرورها…'; });
