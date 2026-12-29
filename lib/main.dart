@@ -1073,7 +1073,13 @@ class _HomePageState extends State<HomePage> {
       setState(() {
         for (final feed in feeds) {
           final saved = decoded[feed['name']];
-          if (saved is List) nodesByFeed[feed['name']!] = saved.cast<String>();
+          if (saved is List) {
+            nodesByFeed[feed['name']!] = saved
+                .whereType<String>()
+                .toSet()
+                .take(70)
+                .toList(growable: false);
+          }
         }
         final all = nodesByFeed.values.expand((e) => e).toList();
         final savedSelected = prefs.getString('click2ray_selected_config');
@@ -2594,7 +2600,13 @@ class _HomePageState extends State<HomePage> {
       if (sourceData is Map) {
         for (final feed in feeds) {
           final values = sourceData[feed['name']];
-          if (values is List) restoredFeeds[feed['name']!] = values.whereType<String>().toList();
+          if (values is List) {
+            restoredFeeds[feed['name']!] = values
+                .whereType<String>()
+                .toSet()
+                .take(70)
+                .toList(growable: false);
+          }
         }
       }
       final restoredPersonal = <String, List<String>>{};
