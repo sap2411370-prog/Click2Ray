@@ -4274,29 +4274,31 @@ class _HomePageState extends State<HomePage> {
     ));
   }
 
-  /// Keeps a compact per-source shortlist. Previously measured healthy
-  /// endpoints are ranked first by the app's latency/quality score; structurally
-  /// valid unmeasured endpoints fill remaining slots. Failed endpoints are last.
+  /// Ranks only endpoints that have a successful latency observation.
+  /// The refresh pipeline probes a bounded candidate pool first, then keeps
+  /// at most 70 healthy endpoints per source. Untested and failed entries
+  /// are never promoted into the final source shortlist.
   List<String> _selectTopSourceConfigs(List<String> candidates, {int limit = 70}) {
     final unique = candidates.toSet().where((link) =>
-      const ConfigPreflightValidator().validate(link).valid).toList();
+      const ConfigPreflightValidator().validate(link).valid &&
+      (delays[link] ?? -1) > 0).toList();
     unique.sort((a, b) {
-      final aPing = _medianLatency(a) ?? delays[a] ?? -1;
-      final bPing = _medianLatency(b) ?? delays[b] ?? -1;
-      final aHealthy = aPing > 0;
-      final bHealthy = bPing > 0;
-      if (aHealthy != bHealthy) return aHealthy ? -1 : 1;
-      if (aHealthy && bHealthy) {
-        final score = _serverRankCost(a).compareTo(_serverRankCost(b));
-        if (score != 0) return score;
-        return aPing.compareTo(bPing);
-      }
-      final aFailed = delays[a] == -1;
-      final bFailed = delays[b] == -1;
-      if (aFailed != bFailed) return aFailed ? 1 : -1;
-      return a.compareTo(b);
+      final score = _serverRankCost(a).compareTo(_serverRankCost(b));
+      if (score != 0) return score;
+      return (_medianLatency(a) ?? delays[a] ?? 1)
+          .compareTo(_medianLatency(b) ?? delays[b] ?? 1);
     });
     return unique.take(limit).toList(growable: false);
+  }
+
+  void _finalizeSourceShortlists() {
+    for (final feed in feeds) {
+      final name = feed['name']!;
+      final previous = nodesByFeed[name] ?? const <String>[];
+      final ranked = _selectTopSourceConfigs(previous, limit: 70);
+      nodesByFeed[name] = ranked;
+      feedStatus[name] = 'نهایی شد · ${ranked.length} سرور پاسخ‌گو از ${previous.length} مورد آزموده‌شده';
+    }
   }
 
   Future<void> refreshFeeds() async {
@@ -4378,9 +4380,13 @@ class _HomePageState extends State<HomePage> {
 
           if (!mounted) return;
           setState(() {
-            final ranked = _selectTopSourceConfigs(sourceNodes.toList(), limit: 70);
-            nodesByFeed[name] = ranked;
-            feedStatus[name] = 'به‌روزرسانی موفق · ${ranked.length} کانفیگ منتخب از ${sourceNodes.length} مورد';
+            final ranked = sourceNodes
+                .where((link) => const ConfigPreflightValidator().validate(link).valid)
+                .toList()
+              ..sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
+            final candidatePool = ranked.take(140).toList(growable: false);
+            nodesByFeed[name] = candidatePool;
+            feedStatus[name] = 'دریافت موفق · ${candidatePool.length} نامزد برای آزمون از ${sourceNodes.length} مورد';
           });
           successCount++;
           completed = true;
@@ -4434,7 +4440,13 @@ class _HomePageState extends State<HomePage> {
       }
     });
     await _saveAllConfigs();
-    if (totalNodes > 0) await testAllConfigs();
+    if (totalNodes > 0) {
+      await testAllConfigs();
+      if (mounted) {
+        setState(_finalizeSourceShortlists);
+        await _saveAllConfigs();
+      }
+    }
   }
 
   int get healthyNodeCount => <String>{
@@ -4727,7 +4739,7 @@ class _HomePageState extends State<HomePage> {
           boxShadow: const [BoxShadow(color: Color(0x2221B6D7), blurRadius: 18, offset: Offset(0, 7))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Click2RayBrandMark(size: 38),
+          const Click2RayBrandMark(size: 30),
           const SizedBox(height: 14),
           const Text('Click2Ray', style: TextStyle(fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: .3)),
           const SizedBox(height: 3),
@@ -4928,8 +4940,6 @@ class _HomePageState extends State<HomePage> {
             ],
           ]),
           const SizedBox(height: 9),
-          const SizedBox(height: 8),
-          const SizedBox(height: 8),
           Row(children: [
             Expanded(child: OutlinedButton.icon(
               onPressed: loading || connectionBusy || _activeUsesAether ? null : refreshFeeds,
