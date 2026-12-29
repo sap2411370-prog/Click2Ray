@@ -5478,7 +5478,7 @@ class _HomePageState extends State<HomePage> {
           leading: const Icon(Icons.cloud_sync_rounded, color: Click2RayTheme.cyanBright),
           title: const Text('وضعیت منابع اشتراک', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
           subtitle: Text(
-            loading ? 'در حال بررسی منابع…' : '${feedStatus.values.where((status) => status.(startsWith('نهایی شد') || startsWith('دریافت موفق'))).length} منبع موفق از ${feeds.length}',
+            loading ? 'در حال بررسی منابع…' : '${feedStatus.values.where((status) => (status.startsWith('نهایی شد') || status.startsWith('دریافت موفق'))).length} منبع موفق از ${feeds.length}',
             style: const TextStyle(fontSize: 11, color: Colors.white60),
           ),
           children: [
@@ -5486,12 +5486,12 @@ class _HomePageState extends State<HomePage> {
               ListTile(
                 dense: true,
                 leading: Icon(
-                  (feedStatus[feed['name']!] ?? '').(startsWith('نهایی شد') || startsWith('دریافت موفق'))
+                  ((feedStatus[feed['name']!] ?? '').startsWith('نهایی شد') || (feedStatus[feed['name']!] ?? '').startsWith('دریافت موفق'))
                       ? Icons.check_circle_outline_rounded
                       : (feedStatus[feed['name']!] ?? '').contains('ناموفق')
                           ? Icons.warning_amber_rounded
                           : Icons.hourglass_empty_rounded,
-                  color: (feedStatus[feed['name']!] ?? '').(startsWith('نهایی شد') || startsWith('دریافت موفق'))
+                  color: ((feedStatus[feed['name']!] ?? '').startsWith('نهایی شد') || (feedStatus[feed['name']!] ?? '').startsWith('دریافت موفق'))
                       ? const Color(0xFF70DDB8)
                       : (feedStatus[feed['name']!] ?? '').contains('ناموفق')
                           ? Colors.orangeAccent
