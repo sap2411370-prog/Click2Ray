@@ -4385,17 +4385,21 @@ class _HomePageState extends State<HomePage> {
             final candidates = sourceNodes
                 .where((link) => const ConfigPreflightValidator().validate(link).valid)
                 .toList(growable: false);
-            final candidatePool = candidates.length <= 140
+            // Hard cap each provider's visible/imported list at 70.
+            // Sample evenly across the full feed so later entries are not
+            // systematically excluded when a provider publishes a long list.
+            const sourceLimit = 70;
+            final candidatePool = candidates.length <= sourceLimit
                 ? candidates
                 : List<String>.generate(
-                    140,
+                    sourceLimit,
                     (index) => candidates[
-                      ((index * (candidates.length - 1)) / 139).round()
+                      ((index * (candidates.length - 1)) / (sourceLimit - 1)).round()
                     ],
                     growable: false,
                   );
             nodesByFeed[name] = candidatePool;
-            feedStatus[name] = 'دریافت موفق · ${candidatePool.length} نامزد برای آزمون از ${sourceNodes.length} مورد';
+            feedStatus[name] = 'دریافت موفق · حداکثر ${candidatePool.length} نامزد از ${sourceNodes.length} مورد';
           });
           successCount++;
           completed = true;
