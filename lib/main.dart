@@ -4281,7 +4281,7 @@ class _HomePageState extends State<HomePage> {
   List<String> _selectTopSourceConfigs(List<String> candidates, {int limit = 70}) {
     final unique = candidates.toSet().where((link) =>
       const ConfigPreflightValidator().validate(link).valid &&
-      (delays[link] ?? -1) > 0).toList();
+      (_medianLatency(link) ?? delays[link] ?? -1) > 0).toList();
     unique.sort((a, b) {
       final score = _serverRankCost(a).compareTo(_serverRankCost(b));
       if (score != 0) return score;
@@ -4380,11 +4380,20 @@ class _HomePageState extends State<HomePage> {
 
           if (!mounted) return;
           setState(() {
-            final ranked = sourceNodes
+            // Sample across the complete feed instead of taking its first
+            // entries; this avoids bias toward the provider's file ordering.
+            final candidates = sourceNodes
                 .where((link) => const ConfigPreflightValidator().validate(link).valid)
-                .toList()
-              ..sort((a, b) => _serverRankCost(a).compareTo(_serverRankCost(b)));
-            final candidatePool = ranked.take(140).toList(growable: false);
+                .toList(growable: false);
+            final candidatePool = candidates.length <= 140
+                ? candidates
+                : List<String>.generate(
+                    140,
+                    (index) => candidates[
+                      ((index * (candidates.length - 1)) / 139).round()
+                    ],
+                    growable: false,
+                  );
             nodesByFeed[name] = candidatePool;
             feedStatus[name] = 'دریافت موفق · ${candidatePool.length} نامزد برای آزمون از ${sourceNodes.length} مورد';
           });
